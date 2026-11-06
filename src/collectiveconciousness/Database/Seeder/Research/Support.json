@@ -1,0 +1,19 @@
+{
+    "Supplier": {
+        "UnitID": 1000,
+        "Parent": null,
+        "Unlocked": true
+    },
+
+    "Field Medic": {
+        "UnitID": 1001,
+        "Parent": "Supplier",
+        "Unlocked": false
+    },
+
+    "Builder": {
+        "UnitID": 1002,
+        "Parent": "Supplier",
+        "Unlocked": false
+    }
+}

@@ -1,0 +1,44 @@
+{
+    "Trooper": {
+        "UnitID": 4000,
+        "Stats": {
+            "AbilityIDs": [1000],
+            "Passives": ["Bulky-15"],
+            "Health": 100,
+            "Armor": 3,
+            "Movement": 1,
+            "RetreatCashback": 50,
+            "Price": 100,
+            "Veterancy": 0,
+            "Morale": 10
+        }
+    },
+    "Medium Gunner": {
+        "UnitID": 4001,
+        "Stats": {
+            "AbilityIDs": [1003],
+            "Passives": ["HeavyGrip-10"],
+            "Health": 140,
+            "Armor": 4,
+            "Movement": 1,
+            "RetreatCashback": 60,
+            "Price": 150,
+            "Veterancy": 0,
+            "Morale": 12
+        }
+    },
+    "Recon Jeep": {
+        "UnitID": 4002,
+        "Stats": {
+            "AbilityIDs": [4000],
+            "Passives": ["FastScout-20"],
+            "Health": 180,
+            "Armor": 5,
+            "Movement": 3,
+            "RetreatCashback": 80,
+            "Price": 200,
+            "Veterancy": 0,
+            "Morale": 15
+        }
+    }
+}

@@ -1,0 +1,19 @@
+{
+    "Riflemen": {
+        "UnitID": 2000,
+        "Parent": null,
+        "Unlocked": true
+    },
+
+    "Light Gunner": {
+        "UnitID": 2001,
+        "Parent": "Riflemen",
+        "Unlocked": false
+    },
+
+    "Sniper Team": {
+        "UnitID": 2002,
+        "Parent": "Riflemen",
+        "Unlocked": false
+    }
+}

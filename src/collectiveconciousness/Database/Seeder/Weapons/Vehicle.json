@@ -1,0 +1,12 @@
+{
+    "Machine Gun": {
+        "AbilityID": 4000,
+        "Damage": 15,
+        "Iteration": 3,
+        "FireRate": 0.125,
+        "Range": 4,
+        "ArmorPenetration": 6,
+        "Ammo": 6,
+        "Target": ["Enemy-Infantry", "Enemy-Vehicle"]
+    }
+}

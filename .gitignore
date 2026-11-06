@@ -1,0 +1,87 @@
+# ==============================================================================
+# 1. UV / VIRTUAL ENVIRONMENT (Wajib untuk uv venv)
+# ==============================================================================
+.venv/
+venv/
+ENV/
+env/
+
+# NOTE: Jangan pernah mengabaikan (ignore) uv.lock dan pyproject.toml. 
+# Kedua file ini wajib dicommit ke Git agar dependensi proyek tetap konsisten.
+
+# ==============================================================================
+# 2. PYTHON (Cache, Kompilasi, dan Distribusi)
+# ==============================================================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ==============================================================================
+# 3. TESTING, COVERAGE, & QUALITY ASSURANCE (QA)
+# ==============================================================================
+.htmlcov/
+.tox/
+.nosenv/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.mytopo
+.pytest_cache/
+.history/
+.ruff_cache/
+.mypy_cache/
+
+# ==============================================================================
+# 4. ENVIRONMENT VARIABLES & CREDENTIALS (Keamanan)
+# ==============================================================================
+.env
+.env.[a-zA-Z]*
+*.env
+.venv
+pypirc
+.pypirc
+
+# ==============================================================================
+# 5. IDE & EDITOR (Opsional, sesuaikan dengan editor Anda)
+# ==============================================================================
+# VS Code
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/code-workspace
+
+# PyCharm / IntelliJ
+.idea/
+
+# File sistem cadangan
+.DS_Store
+Thumbs.db

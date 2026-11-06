@@ -1,0 +1,19 @@
+{
+    "Mortar Team": {
+        "UnitID": 3000,
+        "Parent": null,
+        "Unlocked": true
+    },
+
+    "Field Engineer": {
+        "UnitID": 3001,
+        "Parent": null,
+        "Unlocked": false
+    },
+
+    "Combat Medic": {
+        "UnitID": 3002,
+        "Parent": "Field Engineer",
+        "Unlocked": false
+    }
+}

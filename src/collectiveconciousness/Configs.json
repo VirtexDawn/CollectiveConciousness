@@ -1,0 +1,93 @@
+{
+    "window": {
+        "width": 1280,
+        "height": 720,
+        "title": "Collective Consciousness",
+        "bg_color": [18, 22, 28],
+        "resizable": true,
+        "fps_target": 60
+    },
+    "audio": {
+        "default_bgm_volume": 0.4,
+        "default_sfx_volume": 1.0
+    },
+    "style_scope": {
+        "font_name": "Segoe UI",
+        "colors": {
+            "text_main": [245, 245, 245],
+            "text_sub": [140, 145, 155],
+            "text_highlight": [80, 200, 240],
+            "gold": [255, 195, 0],
+            "panel_bg": [26, 29, 35],
+            "accent_cyan": [80, 200, 240],
+            "accent_green": [50, 220, 100],
+            "accent_red": [240, 80, 80]
+        },
+        "button": {
+            "normal": {
+                "bg": [32, 36, 44],
+                "border": [55, 62, 75],
+                "border_width": 1,
+                "font_color": [220, 225, 230]
+            },
+            "hover": {
+                "bg": [45, 52, 64],
+                "border": [80, 200, 240],
+                "border_width": 1,
+                "font_color": [255, 255, 255]
+            },
+            "press": {
+                "bg": [22, 25, 31],
+                "border": [40, 45, 55],
+                "border_width": 1,
+                "font_color": [160, 165, 175]
+            }
+        },
+        "card_button": {
+            "normal": {
+                "bg": [28, 32, 40],
+                "border": [50, 56, 68],
+                "border_width": 1,
+                "font_color": [230, 230, 230]
+            },
+            "hover": {
+                "bg": [38, 44, 56],
+                "border": [80, 200, 240],
+                "border_width": 2,
+                "font_color": [255, 255, 255]
+            },
+            "press": {
+                "bg": [20, 23, 29],
+                "border": [40, 45, 55],
+                "border_width": 1,
+                "font_color": [160, 165, 175]
+            },
+            "active": {
+                "bg": [35, 42, 52],
+                "border": [80, 200, 240],
+                "border_width": 1,
+                "font_color": [255, 255, 255]
+            }
+        },
+        "nav_button": {
+            "normal": {
+                "bg": [24, 27, 34],
+                "border": [45, 50, 60],
+                "border_width": 1,
+                "font_color": [190, 195, 205]
+            },
+            "hover": {
+                "bg": [40, 46, 58],
+                "border": [80, 200, 240],
+                "border_width": 1,
+                "font_color": [255, 255, 255]
+            },
+            "press": {
+                "bg": [18, 20, 25],
+                "border": [35, 40, 48],
+                "border_width": 1,
+                "font_color": [140, 140, 140]
+            }
+        }
+    }
+}

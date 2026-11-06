@@ -1,0 +1,44 @@
+{
+    "Supplier": {
+        "UnitID": 1000,
+        "Stats": {
+            "AbilityIDs": [2002, 1001],
+            "Passives": ["SupplyPack-20"],
+            "Health": 100,
+            "Armor": 2,
+            "Movement": 2,
+            "RetreatCashback": 30,
+            "Price": 75,
+            "Veterancy": 0,
+            "Morale": 10
+        }
+    },
+    "Field Medic": {
+        "UnitID": 1001,
+        "Stats": {
+            "AbilityIDs": [2000, 3002],
+            "Passives": ["AuraHeal-10"],
+            "Health": 85,
+            "Armor": 1,
+            "Movement": 2,
+            "RetreatCashback": 40,
+            "Price": 95,
+            "Veterancy": 0,
+            "Morale": 10
+        }
+    },
+    "Builder": {
+        "UnitID": 1002,
+        "Stats": {
+            "AbilityIDs": [2001, 3001],
+            "Passives": ["Fortify-15"],
+            "Health": 110,
+            "Armor": 3,
+            "Movement": 1,
+            "RetreatCashback": 50,
+            "Price": 120,
+            "Veterancy": 0,
+            "Morale": 10
+        }
+    }
+}

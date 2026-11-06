@@ -1,0 +1,32 @@
+{
+    "Medkit": {
+        "AbilityID": 2000,
+        "Damage": 20,
+        "Iteration": 1,
+        "FireRate": 0.1,
+        "Range": 3,
+        "ArmorPenetration": 15,
+        "Ammo": 10,
+        "Target": ["Friendly-Infantry"]
+    },
+    "Shield": {
+        "AbilityID": 2001,
+        "Damage": 40,
+        "Iteration": 1,
+        "FireRate": 0.1,
+        "Range": 2,
+        "ArmorPenetration": 30,
+        "Ammo": 4,
+        "Target": ["Friendly"]
+    },
+    "Resupply": {
+        "AbilityID": 2002,
+        "Damage": 30,
+        "Iteration": 1,
+        "FireRate": 0.1,
+        "Range": 3,
+        "ArmorPenetration": 15,
+        "Ammo": 6,
+        "Target": ["Friendly"]
+    }
+}

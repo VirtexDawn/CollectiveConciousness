@@ -1,0 +1,124 @@
+{
+    "Host Game": {
+        "title": "Campaign",
+        "subtitle": "Play The Main Campaign",
+        "icon": "[C]",
+        "color": [240, 240, 240],
+        "sub_campaigns": [
+            {
+                "title": "Introduction 1952",
+                "difficulty": "Beginner",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Invasion of Vioela 1953",
+                "difficulty": "Medium",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Fall of Almezure 1954",
+                "difficulty": "Medium",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Aurelian-Tangalese War 1952",
+                "difficulty": "Medium",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Sangro-Velkurian Conflict 1951",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Frozen Ashes 1924",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Code silver 1960",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            }
+        ]
+    },
+    "PvP": {
+        "title": "Co-op Operations",
+        "subtitle": "Bones of fighting bots?\nCompete against players!",
+        "icon": "[X]",
+        "color": [240, 90, 90],
+        "sub_campaigns": [
+            {
+                "title": "Tales From The Bottle",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Community Maps",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Skirmish (Non-canon)",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Urban Skirmish 1955",
+                "difficulty": "Medium",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            }
+        ]
+    },
+    "Tutorials": {
+        "title": "Tutorials+",
+        "subtitle": "Learn new mechanics,\nget free resources!",
+        "icon": "[T]",
+        "color": [220, 220, 100],
+        "sub_campaigns": [
+            {
+                "title": "Tutorials",
+                "difficulty": "Tutorial",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Basic Mechanics & Movement",
+                "difficulty": "Tutorial",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Firing Range & Ballistics",
+                "difficulty": "Tutorial",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Vehicle & Armor Operations",
+                "difficulty": "Beginner",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            }
+        ]
+    },
+    "Endgame": {
+        "title": "Endgame Fronts",
+        "subtitle": "Challenging level\nrewards & endgame",
+        "icon": "[E]",
+        "color": [230, 140, 60],
+        "sub_campaigns": [
+            {
+                "title": "Red Line Siege",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Fortress Tangale",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            },
+            {
+                "title": "Operation Cold Front",
+                "difficulty": "Hard",
+                "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"
+            }
+        ]
+    }
+}

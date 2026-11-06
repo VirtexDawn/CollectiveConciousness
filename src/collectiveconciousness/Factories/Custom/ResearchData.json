@@ -1,0 +1,54 @@
+{
+    "Infantry": [
+        {
+            "id": "paratroopers", "name": "Paratroopers", "tier": "IV", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+            "children": [
+                {
+                    "id": "irregulars", "name": "Irregulars", "tier": "IV", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+                    "children": [
+                        {"id": "raiders", "name": "Raiders", "tier": "II", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg", "children": [
+                            {"id": "marines", "name": "Marines", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"}
+                        ]}
+                    ]
+                },
+                {
+                    "id": "at_rifle", "name": "AT Rifle", "tier": "III", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+                    "children": [
+                        {"id": "am_rifle", "name": "AM Rifle", "tier": "III", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg", "children": [
+                            {"id": "recon_team", "name": "Recon Team", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"}
+                        ]}
+                    ]
+                },
+                {
+                    "id": "fusiliers", "name": "Fusiliers", "tier": "II", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+                    "children": [
+                        {"id": "sapper", "name": "Sapper", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"}
+                    ]
+                }
+            ]
+        }
+    ],
+    "Support": [
+        {
+            "id": "combat_engineers", "name": "Combat Engineers", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+            "children": [
+                {
+                    "id": "battle_angels", "name": "Battle Angels", "tier": "II", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+                    "children": [
+                        {"id": "arv", "name": "ARV", "tier": "III", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg", "children": [
+                            {"id": "constructors", "name": "Constructors", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"}
+                        ]}
+                    ]
+                },
+                {
+                    "id": "watchman", "name": "Watchman", "tier": "II", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
+                    "children": [
+                        {"id": "signaler", "name": "Signaler", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg", "children": [
+                            {"id": "radio_tech", "name": "Radio Tech", "tier": "I", "image_path": "src/collectiveconciousness/Decals/Background/MainMenu.jpg"}
+                        ]}
+                    ]
+                }
+            ]
+        }
+    ]
+}

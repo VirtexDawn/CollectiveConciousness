@@ -1,0 +1,32 @@
+{
+    "Mortar": {
+        "AbilityID": 3000,
+        "Damage": 20,
+        "Iteration": 2,
+        "FireRate": 0.5,
+        "Range": 9,
+        "ArmorPenetration": 5,
+        "Ammo": 8,
+        "Target": ["Enemy-Vehicle", "Enemy-Infantry"]
+    },
+    "Repair": {
+        "AbilityID": 3001,
+        "Damage": 35,
+        "Iteration": 1,
+        "FireRate": 0.1,
+        "Range": 2,
+        "ArmorPenetration": 50,
+        "Ammo": 10,
+        "Target": ["Friendly-Vehicle"]
+    },
+    "Heal": {
+        "AbilityID": 3002,
+        "Damage": 16,
+        "Iteration": 5,
+        "FireRate": 0.15,
+        "Range": 4,
+        "ArmorPenetration": 5,
+        "Ammo": 4,
+        "Target": ["Self-Infantry", "Friendly-Infantry"]
+    }
+}
