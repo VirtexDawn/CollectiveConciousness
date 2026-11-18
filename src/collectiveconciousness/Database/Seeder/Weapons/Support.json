@@ -1,32 +1,38 @@
 {
     "Medkit": {
-        "AbilityID": 2000,
-        "Damage": 20,
-        "Iteration": 1,
-        "FireRate": 0.1,
-        "Range": 3,
-        "ArmorPenetration": 15,
-        "Ammo": 10,
-        "Target": ["Friendly-Infantry"]
-    },
-    "Shield": {
-        "AbilityID": 2001,
+        "AbilityID": 3000,
         "Damage": 40,
         "Iteration": 1,
-        "FireRate": 0.1,
-        "Range": 2,
-        "ArmorPenetration": 30,
-        "Ammo": 4,
-        "Target": ["Friendly"]
+        "ArmorPenetration": 5,
+        "Cost": 1,
+        "Trait": ["Target-Any"],
+        "Target": ["Ally", "Self"]
     },
-    "Resupply": {
-        "AbilityID": 2002,
+    "Bandage": {
+        "AbilityID": 3001,
+        "Damage": 25,
+        "Iteration": 1,
+        "ArmorPenetration": 3,
+        "Cost": 0,
+        "Trait": ["Target-Any"],
+        "Target": ["Ally", "Self"]
+    },
+    "Advanced IFAK": {
+        "AbilityID": 3002,
+        "Damage": 100,
+        "Iteration": 3,
+        "ArmorPenetration": 0,
+        "Cost": 3,
+        "Trait": ["Target-Any"],
+        "Target": ["Ally", "Self"]
+    },
+    "Hunker Down": {
+        "AbilityID": 3003,
         "Damage": 30,
         "Iteration": 1,
-        "FireRate": 0.1,
-        "Range": 3,
-        "ArmorPenetration": 15,
-        "Ammo": 6,
-        "Target": ["Friendly"]
+        "ArmorPenetration": 0,
+        "Cost": 1,
+        "Trait": ["Target-Any"],
+        "Target": ["Self"]
     }
 }

@@ -1,0 +1,7 @@
+{
+    "Regen": "Regen [X]% of Health every turn.",
+    "Persistent": "Ignore Suppression",
+    "Resistance": "Reduce incoming Damage by [X]%.",
+    "Ambush": "Automatically use Offensive Ability [X] times on enemy after every turn Towards [Y] Target.",
+    "Shielded": "Gain [X]% More Shield."
+}

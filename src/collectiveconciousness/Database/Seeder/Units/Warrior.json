@@ -1,0 +1,41 @@
+{
+    "Guard": {
+        "Name": "Guard",
+        "UnitID": 1000,
+        "Stats": {
+            "AbilityIDs": [1000, 3003],
+            "Passives": ["Resistance-15"],
+            "Class": ["Warrior"],
+            "Health": 120,
+            "Armor": 6,
+            "Point": 1
+        },
+        "Portrait": ""
+    },
+    "Raider": {
+        "Name": "Raider",
+        "UnitID": 1001,
+        "Stats": {
+            "AbilityIDs": [1001, 3003, 2004],
+            "Passives": ["Shieldbreaker-50", "Shielded-30"],
+            "Class": ["Warrior"],
+            "Health": 80,
+            "Armor": 6,
+            "Point": 3
+        },
+        "Portrait": ""
+    },
+    "Vanguard": {
+        "Name": "Vanguard",
+        "UnitID": 1002,
+        "Stats": {
+            "AbilityIDs": [1002, 2005],
+            "Passives": ["Shieldbreaker-50", "Resistance-15"],
+            "Class": ["Warrior"],
+            "Health": 100,
+            "Armor": 4,
+            "Point": 2
+        },
+        "Portrait": ""
+    }
+}

@@ -1,0 +1,29 @@
+{
+    "Machete": {
+        "AbilityID": 1000,
+        "Damage": 18,
+        "Iteration": 3,
+        "ArmorPenetration": 4,
+        "Cost": 1,
+        "Trait": ["Target-Frontline"],
+        "Target": ["Enemy"]
+    },
+    "Chain Sword": {
+        "AbilityID": 1001,
+        "Damage": 60,
+        "Iteration": 1,
+        "ArmorPenetration": 6,
+        "Cost": 1,
+        "Trait": ["Target-Frontline"],
+        "Target": ["Enemy"]
+    },
+    "Tackle": {
+        "AbilityID": 1002,
+        "Damage": 15,
+        "Iteration": 1,
+        "ArmorPenetration": 2,
+        "Cost": 0,
+        "Trait": ["Target-Frontline", "Suppression-60"],
+        "Target": ["Enemy"]
+    }
+}

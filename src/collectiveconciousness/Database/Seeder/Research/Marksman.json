@@ -1,0 +1,24 @@
+{
+    "Trooper": {
+        "UnitID": 2000,
+        "Cost": {},
+        "Parent": null,
+        "Unlocked": true
+    },
+    "Shock Trooper": {
+        "UnitID": 2001,
+        "Cost": {},
+        "Parent": "Guard",
+        "Unlocked": false
+    },
+    "Commando": {
+        "UnitID": 2002,
+        "Cost": {
+            "Blueprint": 30,
+            "Diamond": 30,
+            "Cash": 2500
+        },
+        "Parent": null,
+        "Unlocked": false
+    }
+}

@@ -1,19 +1,24 @@
 {
-    "Supplier": {
-        "UnitID": 1000,
+    "FieldMedic": {
+        "UnitID": 3000,
+        "Cost": {},
         "Parent": null,
         "Unlocked": true
     },
-
-    "Field Medic": {
-        "UnitID": 1001,
-        "Parent": "Supplier",
+    "CombatMedic": {
+        "UnitID": 3001,
+        "Cost": {},
+        "Parent": "FieldMedic",
         "Unlocked": false
     },
-
-    "Builder": {
-        "UnitID": 1002,
-        "Parent": "Supplier",
+    "BattleAngel": {
+        "UnitID": 3002,
+        "Cost": {
+            "Blueprint": 10,
+            "Diamond": 20,
+            "Cash": 2500
+        },
+        "Parent": null,
         "Unlocked": false
     }
 }

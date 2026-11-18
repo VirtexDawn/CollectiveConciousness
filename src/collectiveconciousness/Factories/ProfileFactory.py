@@ -1,29 +1,93 @@
 import pygame
 import os
 import getpass
-from typing import Optional, Dict, Tuple
-from .UIFactory import UIFactory, UIWidget, UILabel
+from typing import Optional, Dict, Tuple, List
+from .UIFactory import (
+    UIFactory,
+    UIWidget,
+    UILabel,
+    ZZZ_PALETTE,
+    draw_diagonal_stripes,
+    draw_zzz_box,
+    draw_skew_tag,
+)
 from ..Database.Database import read_db
 
 _AVATAR_CACHE: Dict[Tuple[str, int, int], pygame.Surface] = {}
 
+
 def get_cached_avatar(img_path: str, w: int, h: int) -> Optional[pygame.Surface]:
-    key = (img_path, w, h)
+    """Memuat dan menskalakan avatar menggunakan metode fit (aspect-ratio preserved)."""
+    target_w = max(1, int(w))
+    target_h = max(1, int(h))
+    key = (img_path, target_w, target_h)
     if key in _AVATAR_CACHE:
         return _AVATAR_CACHE[key]
     if img_path and os.path.exists(img_path):
         try:
             img = pygame.image.load(img_path).convert_alpha()
-            scaled = pygame.transform.smoothscale(img, (w, h))
-            _AVATAR_CACHE[key] = scaled
-            return scaled
+            src_w, src_h = img.get_size()
+            canvas = pygame.Surface((target_w, target_h), pygame.SRCALPHA)
+            if src_w > 0 and src_h > 0:
+                scale = min(target_w / src_w, target_h / src_h)
+                new_w = max(1, int(round(src_w * scale)))
+                new_h = max(1, int(round(src_h * scale)))
+                scaled = pygame.transform.smoothscale(img, (new_w, new_h))
+                canvas.blit(scaled, ((target_w - new_w) // 2, (target_h - new_h) // 2))
+            _AVATAR_CACHE[key] = canvas
+            return canvas
         except Exception as e:
             print(f"[ProfileCard] Warning: Gagal memuat avatar '{img_path}': {e}")
     return None
 
 
+class ProxyStatTileWidget(UIWidget):
+    """Kotak statistik individual pada kartu identitas Proxy bergaya ZZZ."""
+
+    def __init__(
+        self,
+        title: str,
+        value_str: str,
+        accent_color: Tuple[int, int, int],
+        width: int = 186,
+        height: int = 62,
+        style_scope: Optional[dict] = None
+    ):
+        super().__init__(width=width, height=height)
+        self.accent_color = accent_color
+        self.style_scope = style_scope or {}
+
+        self._lbl_title = UILabel(
+            text=title.upper(),
+            font_size=10,
+            text_color=ZZZ_PALETTE["text_muted"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._lbl_val = UILabel(
+            text=value_str,
+            font_size=18,
+            text_color=ZZZ_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self.add(self._lbl_title)
+        self.add(self._lbl_val)
+        self.reposition_children()
+
+    def reposition_children(self):
+        self._lbl_title.set_position(self.x + 14, self.y + 8)
+        self._lbl_val.set_position(self.x + 14, self.y + 27)
+
+    def do_render(self, surface: pygame.Surface):
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (self.x + 2, self.y + 2, self.width, self.height), border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], self.rect, border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=10)
+        pygame.draw.rect(surface, self.accent_color, (self.x + 1, self.y + 10, 5, self.height - 20), border_radius=3)
+
+
 class ProfileCardWidget(UIWidget):
-    """Panel Card Profil Pemain (Aspect Ratio Square 1:1)."""
+    """Kartu Profil Pemain bergaya Zenless Zone Zero Inter-Knot Proxy License."""
 
     def __init__(
         self,
@@ -33,77 +97,133 @@ class ProfileCardWidget(UIWidget):
         total_production: int = 0,
         starting_resource: int = 0,
         avatar_image_path: Optional[str] = None,
-        width: int = 560,
-        height: int = 250,
+        width: int = 620,
+        height: int = 296,
         style_scope: Optional[dict] = None
     ):
         super().__init__(width=width, height=height)
         self.style_scope = style_scope or {}
         self.player_name = player_name
-        self.total_kills = total_kills
-        self.total_deaths = total_deaths
-        self.total_production = total_production
-        self.starting_resource = starting_resource
 
-        self.av_size = 140
-        self._avatar_surface = get_cached_avatar(avatar_image_path, self.av_size, self.av_size)
+        # Area gambar dalam: (136 - 4) x (180 - 4) = 132 x 176 (Rasio 3:4)
+        self.av_w = 136
+        self.av_h = 180
+        self._avatar_surface = get_cached_avatar(avatar_image_path, self.av_w - 4, self.av_h - 4)
 
-        # 1. Header Title Label
-        self._header_title = UILabel(text="Profile", font_size=16, text_color=(230, 235, 240), is_bold=True, style_scope=self.style_scope)
+        # Header Labels
+        self._header_title = UILabel(
+            text="PROXY LICENSE  //  DOSSIER",
+            font_size=15,
+            text_color=ZZZ_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._badge_lbl = UILabel(
+            text="VERIFIED",
+            font_size=10,
+            text_color=ZZZ_PALETTE["ink_black"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
 
-        # 2. Stats Labels (Dari Database)
-        self._lbl_name = UILabel(text=f"Name:  {player_name}", font_size=13, text_color=(245, 245, 245), is_bold=True, style_scope=self.style_scope)
-        self._lbl_kills = UILabel(text=f"Total Kills:  {total_kills:,}", font_size=12, text_color=(80, 220, 120), is_bold=True, style_scope=self.style_scope)
-        self._lbl_deaths = UILabel(text=f"Total Death:  {total_deaths:,}", font_size=12, text_color=(240, 90, 90), is_bold=True, style_scope=self.style_scope)
-        self._lbl_prod = UILabel(text=f"Total Production:  {total_production:,}", font_size=12, text_color=(80, 200, 240), is_bold=True, style_scope=self.style_scope)
-        self._lbl_res = UILabel(text=f"Starting Resource:  {starting_resource:,}", font_size=12, text_color=(245, 215, 90), is_bold=True, style_scope=self.style_scope)
+        # Avatar Sticker & Name Banner
+        self._av_tag = UILabel(
+            text="PROXY ID",
+            font_size=9,
+            text_color=ZZZ_PALETTE["ink_black"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._lbl_name = UILabel(
+            text=player_name.upper(),
+            font_size=17,
+            text_color=ZZZ_PALETTE["volt_lime"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._lbl_role = UILabel(
+            text="COMMANDER // INTER-KNOT NETWORK",
+            font_size=10,
+            text_color=ZZZ_PALETTE["text_muted"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
 
         self.add(self._header_title)
+        self.add(self._badge_lbl)
+        self.add(self._av_tag)
         self.add(self._lbl_name)
-        self.add(self._lbl_kills)
-        self.add(self._lbl_deaths)
-        self.add(self._lbl_prod)
-        self.add(self._lbl_res)
+        self.add(self._lbl_role)
+
+        # 4 Stat Tiles (Grid 2x2)
+        stat_defs = [
+            ("TOTAL KILLS", f"{total_kills:,}", ZZZ_PALETTE["volt_lime"]),
+            ("TOTAL DEATHS", f"{total_deaths:,}", ZZZ_PALETTE["hot_coral"]),
+            ("PRODUCTION", f"{total_production:,}", ZZZ_PALETTE["electric_cyan"]),
+            ("STARTING RES", f"{starting_resource:,}", ZZZ_PALETTE["street_orange"]),
+        ]
+        self._stat_tiles: List[ProxyStatTileWidget] = []
+        for s_title, s_val, s_col in stat_defs:
+            tile = ProxyStatTileWidget(
+                title=s_title,
+                value_str=s_val,
+                accent_color=s_col,
+                width=192,
+                height=62,
+                style_scope=self.style_scope
+            )
+            self._stat_tiles.append(tile)
+            self.add(tile)
 
         self.reposition_children()
 
     def reposition_children(self):
-        self._header_title.set_position(self.x + 16, self.y + 12)
+        self._header_title.set_position(self.x + 20, self.y + 13)
+        self._badge_lbl.set_position(self.x + self.width - self._badge_lbl.width - 24, self.y + 15)
 
-        start_x = self.x + 175
-        start_y = self.y + 50
-        spacing = 28
+        av_x = self.x + 26
+        av_y = self.y + 58
+        self._av_tag.set_position(
+            av_x + (self.av_w - self._av_tag.width) // 2,
+            av_y + self.av_h + 8 + (22 - self._av_tag.height) // 2
+        )
 
-        self._lbl_name.set_position(start_x, start_y)
-        self._lbl_kills.set_position(start_x, start_y + spacing * 1)
-        self._lbl_deaths.set_position(start_x, start_y + spacing * 2)
-        self._lbl_prod.set_position(start_x, start_y + spacing * 3)
-        self._lbl_res.set_position(start_x, start_y + spacing * 4)
+        right_x = self.x + 196
+        self._lbl_name.set_position(right_x, self.y + 62)
+        self._lbl_role.set_position(right_x, self.y + 88)
+
+        grid_y = self.y + 120
+        for idx, tile in enumerate(self._stat_tiles):
+            r = idx // 2
+            c = idx % 2
+            tile.set_position(right_x + c * 204, grid_y + r * 74)
 
     def do_render(self, surface: pygame.Surface):
-        x, y = self.x, self.y
-        w, h = self.width, self.height
+        x, y, w, h = self.x, self.y, self.width, self.height
 
-        colors_cfg = self.style_scope.get("colors", {})
-        bg_color = tuple(colors_cfg.get("panel_bg", [22, 27, 34]))
-        accent_cyan = tuple(colors_cfg.get("accent_cyan", [80, 200, 240]))
-        border_color = (55, 68, 85)
+        draw_zzz_box(surface, self.rect, bg_color=ZZZ_PALETTE["asphalt_panel"], border_color=ZZZ_PALETTE["border_rim"], shadow_offset=5, border_radius=14)
 
-        pygame.draw.rect(surface, bg_color, (x, y, w, h), border_radius=6)
-        pygame.draw.rect(surface, border_color, (x, y, w, h), width=1, border_radius=6)
+        # Diagonal Hazard Header Bar
+        header_rect = pygame.Rect(x + 2, y + 2, w - 4, 42)
+        draw_diagonal_stripes(surface, header_rect, ZZZ_PALETTE["card_surface"], (25, 27, 34), stripe_w=8, gap=8, border_radius=12)
+        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 44), (x + w - 2, y + 44), 2)
 
-        pygame.draw.line(surface, (45, 55, 68), (x + 2, y + 38), (x + w - 2, y + 38), 1)
-        pygame.draw.line(surface, accent_cyan, (x + 4, y), (x + w - 4, y), 2)
+        # Top Right Skewed Verified Pill
+        pill_w = self._badge_lbl.width + 22
+        pill_rect = pygame.Rect(x + w - pill_w - 14, y + 11, pill_w, 20)
+        draw_skew_tag(surface, pill_rect, ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=6)
 
-        av_x, av_y = x + 16, y + 50
-        av_w = av_h = self.av_size
+        # Avatar Frame 3:4 with Offset Shadow
+        av_x, av_y = x + 26, y + 58
+        av_rect = pygame.Rect(av_x, av_y, self.av_w, self.av_h)
+        draw_zzz_box(surface, av_rect, bg_color=ZZZ_PALETTE["asphalt_dark"], border_color=ZZZ_PALETTE["volt_lime"], shadow_offset=3, border_radius=12)
 
         if self._avatar_surface:
-            surface.blit(self._avatar_surface, (av_x, av_y))
-        else:
-            pygame.draw.rect(surface, (30, 36, 46), (av_x, av_y, av_w, av_h))
+            surface.blit(self._avatar_surface, (av_x + 2, av_y + 2))
 
-        pygame.draw.rect(surface, (60, 75, 95), (av_x, av_y, av_w, av_h), width=1)
+        # Skewed Sticker Below Avatar
+        tag_rect = pygame.Rect(av_x + 18, av_y + self.av_h + 8, self.av_w - 36, 22)
+        draw_skew_tag(surface, tag_rect, ZZZ_PALETTE["street_orange"], ZZZ_PALETTE["ink_black"], skew=6)
 
 
 class ProfileFactory:
@@ -130,16 +250,14 @@ class ProfileFactory:
         elif not isinstance(profile_data, dict):
             profile_data = {}
 
-        profile_card = ProfileCardWidget(
+        return ProfileCardWidget(
             player_name=player_name,
             total_kills=profile_data.get("TotalKills", 0),
             total_deaths=profile_data.get("TotalDeath", 0),
             total_production=profile_data.get("TotalProduction", 0),
             starting_resource=profile_data.get("StartingResource", 0),
             avatar_image_path=self.avatar_path,
-            width=560,
-            height=250,
+            width=620,
+            height=296,
             style_scope=self.factory.style_scope
         )
-
-        return profile_card

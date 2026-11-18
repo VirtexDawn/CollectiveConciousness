@@ -1,0 +1,41 @@
+{
+    "Trooper": {
+        "Name": "Trooper",
+        "UnitID": 2000,
+        "Stats": {
+            "AbilityIDs": [2000, 3003],
+            "Passives": ["Crit-25-15"],
+            "Class": ["Marksman"],
+            "Health": 120,
+            "Armor": 6,
+            "Point": 1
+        },
+        "Portrait": ""
+    },
+    "ShockTrooper": {
+        "Name": "Shock Trooper",
+        "UnitID": 2001,
+        "Stats": {
+            "AbilityIDs": [2001, 2003],
+            "Passives": ["Suppression-30", "Persistent"],
+            "Class": ["Marksman"],
+            "Health": 90,
+            "Armor": 4,
+            "Point": 2
+        },
+        "Portrait": ""
+    },
+    "Commando": {
+        "Name": "Commando",
+        "UnitID": 2002,
+        "Stats": {
+            "AbilityIDs": [2002, 1000],
+            "Passives": ["Ambush-Frontline"],
+            "Class": ["Marksman"],
+            "Health": 100,
+            "Armor": 3,
+            "Point": 3
+        },
+        "Portrait": ""
+    }
+}

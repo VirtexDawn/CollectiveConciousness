@@ -1,74 +1,228 @@
 import pygame
-import os
-import json
-from typing import Optional, Dict, List, Tuple, Callable
-from .UIFactory import UIFactory, UIWidget, UILabel
+import hashlib
+from typing import Optional, Dict, List, Tuple, Callable, Any
+from .UIFactory import (
+    UIFactory,
+    UIWidget,
+    UILabel,
+    ZZZ_PALETTE,
+    draw_diagonal_stripes,
+    draw_zzz_box,
+    draw_skew_tag,
+)
 from .LoadoutFactory import UnitCardSlotWidget
-from ..Essentials.JSONManager import JSONManager
-from ..Database.Database import read_db, UnitConstruct, WeaponConstruct
+from ..Essentials.DecalManager import get_decal_manager
+from ..Database.Database import read_db, UnitConstruct
 
 # ==============================================================================
-# CONFIGURATIONS & LAYOUT METRICS (RESEARCH / TECH TREE)
+# CONFIGURATIONS & LAYOUT METRICS (UNIT ALMANAC & PROGRESSION TREE - ZZZ STYLE)
 # ==============================================================================
-RESEARCH_CONFIG = {
+# Area gambar dalam kartu tree: (124 - 4) x (188 - 28) = 120 x 160 (Rasio 3:4)
+ALMANAC_CONFIG = {
     "texts": {
-        "title": "Tech Tree & Research",
+        "title": "UNIT ARCHIVE  //  ALMANAC",
+        "subtitle": "DIVISION DIRECTORY & PROGRESSION TREE  //  SELECT CARD FOR INTEL",
     },
 
-    "modal_width": 920,
-    "modal_height": 540,
-    "card_width": 140,
-    "card_height": 65,
-    
-    "branch_spacing_x": 190,  # Jarak horizontal (Parent -> Child Column)
-    "branch_spacing_y": 16,   # Jarak vertikal antar kartu unit sejajar
-    "category_spacing_y": 35, # Jarak vertikal antar kategori
-    
+    "modal_width": 940,
+    "modal_height": 520,
+    "card_width": 124,
+    "card_height": 188,
+
+    "branch_spacing_x": 176,
+    "branch_spacing_y": 16,
+    "category_spacing_y": 34,
+
     "scroll_speed": 28.0,
-    "unlocked_line_color": (80, 200, 240), # Cyan/Biru jika Unlocked
-    "locked_line_color": (70, 80, 95),     # Abu-abu jika Locked
-    "line_width": 2
+    "unlocked_line_color": ZZZ_PALETTE["volt_lime"],
+    "locked_line_color": (68, 74, 88),
+    "line_width": 3
 }
+
+RESEARCH_CONFIG = ALMANAC_CONFIG
 
 ROMAN_NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 
+PREFERRED_CATEGORY_ORDER: List[str] = [
+    "Warrior",
+    "Marksman",
+    "Support",
+    "Infantry",
+    "Auxiliary",
+    "Armored",
+    "Hero",
+]
+
+KNOWN_CATEGORY_COLORS: Dict[str, Tuple[int, int, int]] = {
+    "warrior": ZZZ_PALETTE["street_orange"],
+    "marksman": ZZZ_PALETTE["electric_cyan"],
+    "support": ZZZ_PALETTE["volt_lime"],
+    "infantry": ZZZ_PALETTE["street_orange"],
+    "auxiliary": ZZZ_PALETTE["electric_cyan"],
+    "armored": (195, 110, 255),
+    "hero": (255, 205, 55),
+}
+
+AUTO_CATEGORY_PALETTE: List[Tuple[int, int, int]] = [
+    ZZZ_PALETTE["hot_coral"],
+    ZZZ_PALETTE["electric_cyan"],
+    (175, 135, 255),
+    ZZZ_PALETTE["street_orange"],
+    ZZZ_PALETTE["volt_lime"],
+]
+
+
+def get_category_accent_color(category_name: str) -> Tuple[int, int, int]:
+    key = category_name.strip().lower()
+    if key in KNOWN_CATEGORY_COLORS:
+        return KNOWN_CATEGORY_COLORS[key]
+
+    digest = hashlib.md5(key.encode("utf-8")).hexdigest()
+    idx = int(digest[:8], 16) % len(AUTO_CATEGORY_PALETTE)
+    return AUTO_CATEGORY_PALETTE[idx]
+
+
 def get_roman_tier(depth: int) -> str:
-    """Konversi kedalaman kedudukan tree (1-indexed) ke Angka Romawi."""
     if 1 <= depth <= len(ROMAN_NUMERALS):
         return ROMAN_NUMERALS[depth - 1]
     return str(depth)
 
 
-class ResearchPanelWidget(UIWidget):
-    """Panel Modal Tech Tree HD dengan penanganan event click presisi."""
+class AlmanacCategoryHeaderWidget(UIWidget):
+    """Header banner chunky bergaya ZZZ untuk tiap sub_domain unit di dalam Almanac."""
+
+    def __init__(
+        self,
+        category_name: str,
+        unit_count: int,
+        accent_color: Tuple[int, int, int],
+        width: int = 860,
+        height: int = 30,
+        style_scope: Optional[dict] = None
+    ):
+        super().__init__(width=width, height=height)
+        self.category_name = category_name
+        self.unit_count = unit_count
+        self.accent_color = accent_color
+        self.style_scope = style_scope or {}
+
+        self._title_lbl = UILabel(
+            text=category_name.upper(),
+            font_size=12,
+            text_color=ZZZ_PALETTE["ink_black"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._count_lbl = UILabel(
+            text=f"{unit_count} UNIT{'S' if unit_count != 1 else ''}",
+            font_size=10,
+            text_color=ZZZ_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+
+        self.add(self._title_lbl)
+        self.add(self._count_lbl)
+        self.reposition_children()
+
+    def set_position(self, x: int, y: int):
+        super().set_position(x, y)
+        self.reposition_children()
+
+    def reposition_children(self):
+        self._title_lbl.set_position(self.x + 18, self.y + (self.height - self._title_lbl.height) // 2)
+        self._count_lbl.set_position(
+            self.x + self.width - self._count_lbl.width - 16,
+            self.y + (self.height - self._count_lbl.height) // 2
+        )
+
+    def do_render(self, surface: pygame.Surface):
+        x, y, w, h = self.x, self.y, self.width, self.height
+
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (x, y, w, h), border_radius=8)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (x, y, w, h), width=1, border_radius=8)
+
+        tag_w = max(116, self._title_lbl.width + 28)
+        tag_rect = pygame.Rect(x + 2, y + 2, tag_w, h - 4)
+        draw_skew_tag(surface, tag_rect, self.accent_color, ZZZ_PALETTE["ink_black"], skew=8)
+
+
+class AlmanacPanelWidget(UIWidget):
+    """Panel Modal Almanac & Progression Tree bergaya Zenless Zone Zero."""
 
     def __init__(
         self,
         categories_data: Dict[str, List[Dict]],
         on_unit_select: Optional[Callable[[Dict], None]] = None,
-        width: int = RESEARCH_CONFIG["modal_width"],
-        height: int = RESEARCH_CONFIG["modal_height"],
+        width: int = ALMANAC_CONFIG["modal_width"],
+        height: int = ALMANAC_CONFIG["modal_height"],
         style_scope: Optional[dict] = None
     ):
         super().__init__(width=width, height=height)
         self.on_unit_select = on_unit_select
         self.style_scope = style_scope or {}
         self.categories_data = categories_data
-        self.cfg = RESEARCH_CONFIG
+        self.cfg = ALMANAC_CONFIG
         txt_cfg = self.cfg["texts"]
-        
+
         self.scroll_y: float = 0.0
         self.max_scroll_y: float = 0.0
 
         self.node_connections: List[Tuple[UnitCardSlotWidget, List[UnitCardSlotWidget]]] = []
-        self.content_container = UIWidget(width=width - 30, height=height - 60)
+        self.content_container = UIWidget(width=width - 36, height=height - 76)
 
-        self._title = UILabel(text=txt_cfg["title"], font_size=18, text_color=(230, 235, 240), is_bold=True, style_scope=self.style_scope)
+        total_units, unlocked_units = self._count_units()
+
+        self._title = UILabel(
+            text=txt_cfg["title"],
+            font_size=17,
+            text_color=ZZZ_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._subtitle = UILabel(
+            text=txt_cfg["subtitle"],
+            font_size=10,
+            text_color=ZZZ_PALETTE["text_muted"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+        self._counter_lbl = UILabel(
+            text=f"CATALOGED  {unlocked_units} / {total_units}",
+            font_size=10,
+            text_color=ZZZ_PALETTE["ink_black"],
+            is_bold=True,
+            style_scope=self.style_scope
+        )
+
         self.add(self._title)
+        self.add(self._subtitle)
+        self.add(self._counter_lbl)
 
         self._build_tree()
         self.add(self.content_container)
         self.reposition_children()
+
+    def _count_tree_nodes(self, nodes: List[Dict]) -> Tuple[int, int]:
+        total = 0
+        unlocked = 0
+        for n in nodes:
+            total += 1
+            if n.get("Unlocked", False):
+                unlocked += 1
+            sub_t, sub_u = self._count_tree_nodes(n.get("children", []))
+            total += sub_t
+            unlocked += sub_u
+        return total, unlocked
+
+    def _count_units(self) -> Tuple[int, int]:
+        total = 0
+        unlocked = 0
+        for root_nodes in self.categories_data.values():
+            t, u = self._count_tree_nodes(root_nodes)
+            total += t
+            unlocked += u
+        return total, unlocked
 
     def set_position(self, x: int, y: int):
         super().set_position(x, y)
@@ -76,46 +230,57 @@ class ResearchPanelWidget(UIWidget):
 
     def _build_tree(self):
         self.node_connections.clear()
-        start_x = 25
-        curr_y = 15
-
-        category_colors = {
-            "Infantry": (245, 170, 60),
-            "Support": (80, 210, 110),
-            "Auxiliary": (80, 180, 230),
-            "Armored": (220, 110, 240)
-        }
+        start_x = 20
+        curr_y = 14
 
         for cat_name, root_nodes in self.categories_data.items():
             if not root_nodes:
                 continue
 
-            color = category_colors.get(cat_name, (220, 225, 230))
-            cat_lbl = UILabel(text=cat_name, font_size=15, text_color=color, is_bold=True, style_scope=self.style_scope)
-            cat_lbl._rel_x = start_x
-            cat_lbl._rel_y = curr_y
-            self.content_container.add(cat_lbl)
-            curr_y += 30
+            color = get_category_accent_color(cat_name)
+            cat_total, _ = self._count_tree_nodes(root_nodes)
+
+            cat_header = AlmanacCategoryHeaderWidget(
+                category_name=cat_name,
+                unit_count=cat_total,
+                accent_color=color,
+                width=self.width - 76,
+                height=30,
+                style_scope=self.style_scope
+            )
+            cat_header._rel_x = start_x
+            cat_header._rel_y = curr_y
+            self.content_container.add(cat_header)
+            curr_y += 40
 
             for root_node in root_nodes:
-                root_w, next_y = self._layout_branch(root_node, col_x=start_x, start_y=curr_y, depth=1)
+                root_node["sub_domain"] = root_node.get("sub_domain") or cat_name
+                _, next_y = self._layout_branch(root_node, col_x=start_x, start_y=curr_y, depth=1, category_name=cat_name)
                 curr_y = next_y
 
             curr_y += self.cfg["category_spacing_y"]
 
-        self.max_scroll_y = max(0.0, float(curr_y - (self.height - 70)))
+        self.max_scroll_y = max(0.0, float(curr_y - (self.height - 86)))
 
-    def _layout_branch(self, node: Dict, col_x: int, start_y: int, depth: int = 1) -> Tuple[UnitCardSlotWidget, int]:
+    def _layout_branch(
+        self,
+        node: Dict,
+        col_x: int,
+        start_y: int,
+        depth: int = 1,
+        category_name: str = ""
+    ) -> Tuple[UnitCardSlotWidget, int]:
         card_w = self.cfg["card_width"]
         card_h = self.cfg["card_height"]
         step_x = self.cfg["branch_spacing_x"]
         spacing_y = self.cfg["branch_spacing_y"]
 
         node["Tier"] = get_roman_tier(depth)
+        if category_name and not node.get("sub_domain"):
+            node["sub_domain"] = category_name
 
         children = node.get("children", [])
-        
-        # Buat UnitCardSlotWidget SEKALI saja dengan Callback yang Terhubung Tepat
+
         node_widget = UnitCardSlotWidget(
             unit_data=node,
             slot_index=None,
@@ -136,7 +301,13 @@ class ResearchPanelWidget(UIWidget):
         child_center_ys = []
 
         for child in children:
-            child_w, next_y = self._layout_branch(child, col_x + step_x, curr_y, depth=depth + 1)
+            child_w, next_y = self._layout_branch(
+                child,
+                col_x + step_x,
+                curr_y,
+                depth=depth + 1,
+                category_name=category_name
+            )
             child_widgets.append(child_w)
             child_center_ys.append(child_w._rel_y + (card_h // 2))
             curr_y = next_y
@@ -147,15 +318,17 @@ class ResearchPanelWidget(UIWidget):
         self.content_container.add(node_widget)
 
         self.node_connections.append((node_widget, child_widgets))
-        
+
         end_y = max(curr_y, parent_y + card_h + spacing_y)
         return node_widget, end_y
 
     def reposition_children(self):
-        self._title.set_position(self.x + 20, self.y + 14)
+        self._title.set_position(self.x + 22, self.y + 12)
+        self._subtitle.set_position(self.x + 22, self.y + 38)
+        self._counter_lbl.set_position(self.x + self.width - self._counter_lbl.width - 28, self.y + 19)
 
-        base_x = self.x + 20
-        base_y = self.y + 52 + int(self.scroll_y)
+        base_x = self.x + 18
+        base_y = self.y + 66 + int(self.scroll_y)
         self.content_container.set_position(base_x, base_y)
 
         for child in self.content_container.children:
@@ -182,8 +355,10 @@ class ResearchPanelWidget(UIWidget):
 
         self.do_render(surface)
         self._title.draw(surface)
+        self._subtitle.draw(surface)
+        self._counter_lbl.draw(surface)
 
-        clip_rect = pygame.Rect(self.x + 2, self.y + 48, self.width - 4, self.height - 52)
+        clip_rect = pygame.Rect(self.x + 4, self.y + 62, self.width - 8, self.height - 68)
         old_clip = surface.get_clip()
         surface.set_clip(clip_rect)
 
@@ -207,141 +382,152 @@ class ResearchPanelWidget(UIWidget):
                 pygame.draw.line(surface, line_color, (p_x, p_y), (mid_x, p_y), line_w)
                 pygame.draw.line(surface, line_color, (mid_x, p_y), (mid_x, c_y), line_w)
                 pygame.draw.line(surface, line_color, (mid_x, c_y), (c_x, c_y), line_w)
+                pygame.draw.circle(surface, line_color, (mid_x, p_y), 4)
+                pygame.draw.circle(surface, line_color, (mid_x, c_y), 4)
 
         self.content_container.draw(surface)
         surface.set_clip(old_clip)
 
     def do_render(self, surface: pygame.Surface):
-        x, y = self.x, self.y
-        w, h = self.width, self.height
+        x, y, w, h = self.x, self.y, self.width, self.height
 
-        colors_cfg = self.style_scope.get("colors", {})
-        bg_color = tuple(colors_cfg.get("panel_bg", [22, 27, 34]))
-        accent_cyan = tuple(colors_cfg.get("accent_cyan", [80, 200, 240]))
+        draw_zzz_box(surface, self.rect, bg_color=ZZZ_PALETTE["asphalt_panel"], border_color=ZZZ_PALETTE["border_rim"], shadow_offset=5, border_radius=14)
 
-        pygame.draw.rect(surface, bg_color, (x, y, w, h), border_radius=6)
-        pygame.draw.rect(surface, (55, 68, 85), (x, y, w, h), width=1, border_radius=6)
-        pygame.draw.line(surface, accent_cyan, (x + 4, y), (x + w - 4, y), 2)
-        pygame.draw.line(surface, (45, 55, 68), (x + 2, y + 46), (x + w - 2, y + 46), 1)
+        header_rect = pygame.Rect(x + 2, y + 2, w - 4, 58)
+        draw_diagonal_stripes(surface, header_rect, ZZZ_PALETTE["card_surface"], (25, 27, 34), stripe_w=8, gap=8, border_radius=12)
+        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 60), (x + w - 2, y + 60), 2)
+
+        pill_w = self._counter_lbl.width + 24
+        pill_rect = pygame.Rect(x + w - pill_w - 16, y + 15, pill_w, 22)
+        draw_skew_tag(surface, pill_rect, ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=6)
 
 
-class ResearchFactory:
-    """Factory khusus untuk mengelola Halaman Tech Tree / Research terintegrasi Database."""
+class AlmanacFactory:
+    """Factory modular untuk mengelola Halaman Almanac langsung dari RAM Cache Database ('research' & 'units')."""
 
     def __init__(self, ui_factory: UIFactory):
         self.factory = ui_factory
 
+    def _normalize_db_items(self, raw_db_result: Any) -> List[Dict]:
+        if isinstance(raw_db_result, list):
+            return [r for r in raw_db_result if isinstance(r, dict)]
+        if isinstance(raw_db_result, dict):
+            if "sub_domain" in raw_db_result:
+                return [raw_db_result]
+            collected = []
+            for v in raw_db_result.values():
+                if isinstance(v, list):
+                    collected.extend([x for x in v if isinstance(x, dict)])
+                elif isinstance(v, dict):
+                    collected.append(v)
+            return collected
+        return []
+
+    def _format_category_name(self, raw_cat: str) -> str:
+        cleaned = str(raw_cat).strip()
+        for pref in PREFERRED_CATEGORY_ORDER:
+            if pref.lower() == cleaned.lower():
+                return pref
+        return cleaned[:1].upper() + cleaned[1:] if cleaned else "General"
+
+    def _sort_categories(self, discovered_keys: List[str]) -> List[str]:
+        priority_map = {name.lower(): idx for idx, name in enumerate(PREFERRED_CATEGORY_ORDER)}
+        return sorted(
+            discovered_keys,
+            key=lambda c: (priority_map.get(c.lower(), len(PREFERRED_CATEGORY_ORDER)), c.lower())
+        )
+
     def get_research_tree_data(self) -> Dict[str, List[Dict]]:
-        categories = ["Infantry", "Support", "Auxiliary", "Armored"]
-        raw_rows_by_cat = {cat: [] for cat in categories}
+        raw_rows_by_cat: Dict[str, List[Dict]] = {}
+        decal_mgr = get_decal_manager()
 
-        # 1. Pembacaan SQLite DB domain 'research'
         try:
-            db_rows = read_db('research')
-            items = []
-            if isinstance(db_rows, list):
-                items = [r for r in db_rows if isinstance(r, dict)]
-            elif isinstance(db_rows, dict):
-                if 'sub_domain' in db_rows:
-                    items = [db_rows]
-                else:
-                    for k, v in db_rows.items():
-                        if isinstance(v, list):
-                            items.extend([x for x in v if isinstance(x, dict)])
-                        elif isinstance(v, dict):
-                            items.append(v)
-
-            for r in items:
-                sub = r.get('sub_domain') or r.get('subDomain') or r.get('Sub_Domain')
-                for cat in categories:
-                    if sub and str(sub).strip().lower() == cat.lower():
-                        raw_rows_by_cat[cat].append(r)
+            research_items = self._normalize_db_items(read_db("research"))
+            for r in research_items:
+                sub = r.get("sub_domain")
+                if sub:
+                    cat_name = self._format_category_name(sub)
+                    raw_rows_by_cat.setdefault(cat_name, []).append(r)
         except Exception as e:
-            print(f"[ResearchFactory] DB Read error: {e}")
+            print(f"[AlmanacFactory] DB 'research' read error: {e}")
 
-        # 2. Pembacaan File JSON jika SQLite DB Kosong
-        factories_dir = os.path.dirname(os.path.abspath(__file__))
-        for cat in categories:
-            if not raw_rows_by_cat[cat]:
-                possible_paths = [
-                    os.path.join(factories_dir, "Custom", f"{cat}.json"),
-                    os.path.join("src", "collectiveconciousness", "Factories", "Custom", f"{cat}.json"),
-                    os.path.join("Factories", "Custom", f"{cat}.json"),
-                ]
-                for p in possible_paths:
-                    if os.path.exists(p):
-                        try:
-                            mgr = JSONManager(default_filepath=p)
-                            cfg = mgr.load_config()
-                            if cfg and isinstance(cfg, dict):
-                                for u_name, u_info in cfg.items():
-                                    if isinstance(u_info, dict):
-                                        raw_rows_by_cat[cat].append({
-                                            "name": u_name,
-                                            "sub_domain": cat,
-                                            "parent_id": u_info.get("Parent"),
-                                            "unlocked": u_info.get("Unlocked", False),
-                                            "attributes": {"UnitID": u_info.get("UnitID", 0)}
-                                        })
-                                break
-                        except Exception as e:
-                            print(f"[ResearchFactory] JSON load error '{p}': {e}")
+        # Fallback: jika tabel 'research' belum memiliki node, bangun direktori dari tabel 'units'
+        if not raw_rows_by_cat:
+            try:
+                unit_items = self._normalize_db_items(read_db("units"))
+                for u in unit_items:
+                    sub = u.get("sub_domain") or "Combat"
+                    cat_name = self._format_category_name(sub)
+                    raw_rows_by_cat.setdefault(cat_name, []).append({
+                        "id": u.get("id"),
+                        "name": u.get("Name") or u.get("name"),
+                        "sub_domain": cat_name,
+                        "unlocked": True,
+                        "UnitID": u.get("UnitID"),
+                        "Portrait": u.get("Portrait", ""),
+                    })
+            except Exception as e:
+                print(f"[AlmanacFactory] DB 'units' fallback read error: {e}")
 
-        # 3. Hubungkan Parent (id int / name string) ke Children & Integrasikan UnitConstruct
-        category_trees = {cat: [] for cat in categories}
+        ordered_categories = self._sort_categories(list(raw_rows_by_cat.keys()))
+        category_trees: Dict[str, List[Dict]] = {cat: [] for cat in ordered_categories}
 
-        for cat in categories:
-            raw_list = raw_rows_by_cat[cat]
+        for cat in ordered_categories:
+            raw_list = raw_rows_by_cat.get(cat, [])
             if not raw_list:
                 continue
 
             normalized_nodes = []
             for r in raw_list:
-                node_id = r.get('id') or r.get('ID')
-                name = r.get('name') or r.get('Name') or 'Unit'
-                
-                p_ref = r.get('parent_id')
-                if p_ref is None:
-                    p_ref = r.get('Parent') or r.get('parent')
-                
-                attrs = r.get('attributes') or r.get('Attributes') or {}
-                if isinstance(attrs, str):
-                    try:
-                        attrs = json.loads(attrs)
-                    except Exception:
-                        attrs = {}
-                if isinstance(attrs, dict) and p_ref is None:
-                    p_ref = attrs.get('Parent') or attrs.get('parent_id') or attrs.get('parent')
-
-                if str(p_ref).strip() in ['', 'NULL', 'None', 'null', 'none']:
-                    p_ref = None
-
-                unlocked = bool(r.get('unlocked', r.get('Unlocked', False)))
-                unit_id = attrs.get('UnitID', r.get('UnitID', 0)) if isinstance(attrs, dict) else r.get('UnitID', 0)
+                node_id = r.get("id")
+                raw_key_name = r.get("name") or r.get("Name") or "Unit"
+                p_ref = r.get("parent") if r.get("parent") is not None else r.get("parent_id")
+                unlocked = bool(r.get("unlocked", r.get("Unlocked", False)))
+                unit_id = r.get("UnitID", 0)
 
                 constructor_data = {}
-                if unit_id:
-                    try:
-                        res = UnitConstruct(unit_id)
-                        if isinstance(res, dict):
-                            constructor_data = res
-                    except Exception:
-                        pass
+                try:
+                    if unit_id:
+                        res_by_id = UnitConstruct(unit_id)
+                        if isinstance(res_by_id, dict):
+                            constructor_data = res_by_id
+                    if not constructor_data and raw_key_name:
+                        res_by_name = UnitConstruct(raw_key_name)
+                        if isinstance(res_by_name, dict):
+                            constructor_data = res_by_name
+                except Exception:
+                    pass
+
+                display_name = constructor_data.get("Name") or raw_key_name
+                portrait_url = (
+                    r.get("Portrait")
+                    or constructor_data.get("Portrait")
+                    or r.get("image_path")
+                    or constructor_data.get("image_path")
+                    or ""
+                )
+                resolved_img = decal_mgr.resolve_portrait_path({
+                    "Name": display_name,
+                    "raw_key": raw_key_name,
+                    "Portrait": portrait_url,
+                })
 
                 n_dict = {
                     "id": node_id,
-                    "name": name,
+                    "raw_key": raw_key_name,
+                    "name": display_name,
+                    "Name": display_name,
+                    "sub_domain": cat,
                     "parent_ref": p_ref,
                     "Unlocked": unlocked,
-                    "UnitID": unit_id,
-                    "Price": constructor_data.get("Price", constructor_data.get("Cost", 0)),
-                    "image_path": constructor_data.get("image_path"),
+                    "UnitID": constructor_data.get("UnitID", unit_id),
+                    "Portrait": portrait_url,
+                    "image_path": resolved_img,
                     "children": []
                 }
-                
-                # Gabungkan data atribut tambahan dari database
+
                 for k, v in constructor_data.items():
-                    if k not in n_dict:
+                    if k not in n_dict and k not in ("Price", "price", "Cost", "cost"):
                         n_dict[k] = v
 
                 normalized_nodes.append(n_dict)
@@ -357,6 +543,9 @@ class ResearchFactory:
                         if candidate is node:
                             continue
                         if candidate["id"] is not None and str(candidate["id"]).strip().lower() == p_ref_str:
+                            parent_node = candidate
+                            break
+                        if candidate["raw_key"].strip().lower() == p_ref_str:
                             parent_node = candidate
                             break
                         if candidate["name"].strip().lower() == p_ref_str:
@@ -375,12 +564,19 @@ class ResearchFactory:
 
         return category_trees
 
-    def create_research_page(self, on_unit_select: Optional[Callable[[Dict], None]] = None) -> UIWidget:
+    def create_almanac_page(self, on_unit_select: Optional[Callable[[Dict], None]] = None) -> UIWidget:
         categories_data = self.get_research_tree_data()
-        return ResearchPanelWidget(
+        return AlmanacPanelWidget(
             categories_data=categories_data,
             on_unit_select=on_unit_select,
-            width=RESEARCH_CONFIG["modal_width"],
-            height=RESEARCH_CONFIG["modal_height"],
+            width=ALMANAC_CONFIG["modal_width"],
+            height=ALMANAC_CONFIG["modal_height"],
             style_scope=self.factory.style_scope
         )
+
+    def create_research_page(self, on_unit_select: Optional[Callable[[Dict], None]] = None) -> UIWidget:
+        return self.create_almanac_page(on_unit_select=on_unit_select)
+
+
+ResearchPanelWidget = AlmanacPanelWidget
+ResearchFactory = AlmanacFactory

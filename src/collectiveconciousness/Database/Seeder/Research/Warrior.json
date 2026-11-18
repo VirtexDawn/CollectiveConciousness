@@ -1,0 +1,24 @@
+{
+    "Guard": {
+        "UnitID": 1000,
+        "Cost": {},
+        "Parent": null,
+        "Unlocked": true
+    },
+    "Raider": {
+        "UnitID": 1001,
+        "Cost": {},
+        "Parent": "Guard",
+        "Unlocked": false
+    },
+    "Vanguard": {
+        "UnitID": 1002,
+        "Cost": {
+            "Blueprint": 15,
+            "Diamond": 10,
+            "Cash": 2500
+        },
+        "Parent": null,
+        "Unlocked": false
+    }
+}

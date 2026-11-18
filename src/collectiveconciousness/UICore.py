@@ -1,5 +1,5 @@
 import pygame
-from typing import Optional
+from typing import Optional, Tuple
 from .MusicManager import MusicManager
 from .SFXManager import SFXManager
 from .Factories.UIFactory import UIFactory, UIAnchorLayout, UIWidget
@@ -23,6 +23,7 @@ class UICore:
 
         db_bgm = read_db('settings', sub_domain='Sound', key='Music')
         db_sfx = read_db('settings', sub_domain='Sound', key='SFX')
+        db_fullscreen = read_db('settings', sub_domain='Game', key='Fullscreen')
 
         bgm_vol = (float(db_bgm) / 100.0) if db_bgm is not None else 0.4
         sfx_vol = (float(db_sfx) / 100.0) if db_sfx is not None else 1.0
@@ -40,15 +41,19 @@ class UICore:
             "bg_color": [18, 22, 28]
         })
 
-        self.width = win_cfg["width"]
-        self.height = win_cfg["height"]
+        self.windowed_size: Tuple[int, int] = (win_cfg["width"], win_cfg["height"])
+        self.width, self.height = self.windowed_size
         self.title = win_cfg["title"]
         self.bg_color = tuple(win_cfg["bg_color"])
-        self.fullscreen = False
+
+        if db_fullscreen is not None:
+            self.fullscreen = bool(db_fullscreen)
+        else:
+            self.fullscreen = bool(win_cfg.get("fullscreen", False))
 
         self.bg_image: Optional[pygame.Surface] = None
 
-        self.screen = pygame.display.set_mode((self.width, self.height), pygame.RESIZABLE)
+        self._apply_display_mode(rebuild=False)
         pygame.display.set_caption(self.title)
 
         self.music_mgr = MusicManager(default_volume=bgm_vol)
@@ -65,7 +70,7 @@ class UICore:
         self.loadout_factory = LoadoutFactory(ui_factory=self.factory)
         self.profile_factory = ProfileFactory(ui_factory=self.factory)
         self.research_show_factory = ResearchShowFactory(ui_factory=self.factory)
-        
+
         # State menyimpan modal overlay yang aktif
         self.active_research_show_modal: Optional[UIWidget] = None
 
@@ -79,20 +84,53 @@ class UICore:
 
         self._rebuild_ui()
 
+    def _apply_display_mode(self, rebuild: bool = True):
+        """Menerapkan mode Windowed (RESIZABLE) atau Fullscreen (Native Desktop)."""
+        if self.fullscreen:
+            try:
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            except pygame.error:
+                # Fallback jika driver memerlukan resolusi eksplisit
+                info = pygame.display.Info()
+                self.screen = pygame.display.set_mode((info.current_w, info.current_h), pygame.FULLSCREEN)
+        else:
+            w, h = self.windowed_size
+            self.screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
+
+        self.width, self.height = self.screen.get_size()
+        if rebuild:
+            self._rebuild_ui()
+
+    def set_fullscreen(self, enabled: bool):
+        """Mengatur mode layar secara eksplisit (True = Fullscreen, False = Windowed)."""
+        enabled = bool(enabled)
+        if self.fullscreen == enabled:
+            return
+
+        if enabled:
+            # Simpan ukuran windowed terakhir sebelum masuk fullscreen
+            self.windowed_size = (self.width, self.height)
+
+        self.fullscreen = enabled
+        try:
+            write_db('settings', sub_domain='Game', key='Fullscreen', value=self.fullscreen)
+        except Exception:
+            pass
+
+        self._apply_display_mode(rebuild=True)
+
     def _rebuild_ui(self):
         """Pembersihan total & Regenerasi UI."""
         self.root_anchor = UIAnchorLayout(width=self.width, height=self.height)
 
-        # Auto Load & Scale Background Image via DecalManager
-        self.bg_image = self.decal_mgr.get_decal(
-            "src/collectiveconciousness/Decals/Background/MainMenu.jpg",
-            size=(self.width, self.height),
-            use_alpha=False
+        self.bg_image = self.decal_mgr.get_background(
+            "MainMenu.jpg",
+            size=(self.width, self.height)
         )
 
-        # 1. Top Bar Navigation (Centered Horizontal di Atas Layar)
+        # 1. Navigation Dock (Bottom Full-Screen Bar + Top Currency Strip)
         top_bar = self.main_menu_factory.create_top_bar(on_nav_click=self.switch_main_page)
-        self.root_anchor.add(anchor_x="center", anchor_y="top", align_x=0, align_y=12, child=top_bar)
+        self.root_anchor.add(anchor_x="center", anchor_y="bottom", align_x=0, align_y=0, child=top_bar)
 
         # 2. Main Content View per Page
         if self.current_main_page == "Lobby":
@@ -105,38 +143,40 @@ class UICore:
 
         elif self.current_main_page == "Profile":
             content_widget = self.profile_factory.create_profile_page()
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=15, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
 
         elif self.current_main_page == "Loadout":
             content_widget = self.loadout_factory.create_loadout_page()
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=15, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
 
         elif self.current_main_page == "Research":
             content_widget = self.research_factory.create_research_page(on_unit_select=self._on_unit_selected_from_tree)
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=15, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
             if self.active_research_show_modal:
                 self.root_anchor.add(
                     anchor_x="center",
                     anchor_y="center",
                     align_x=0,
-                    align_y=15,
+                    align_y=-10,
                     child=self.active_research_show_modal
                 )
 
         elif self.current_main_page == "Shop":
             content_widget = self.shop_factory.create_shop_page()
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=15, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
 
         elif self.current_main_page == "Settings":
             content_widget = self.settings_factory.create_settings_page(
                 current_bgm_vol=self.music_mgr.volume,
                 current_sfx_vol=self.sfx_mgr.volume,
+                is_fullscreen=self.fullscreen,
+                on_toggle_fullscreen=self.set_fullscreen,
                 on_music_volume_change=self._on_change_music_volume,
                 on_sfx_volume_change=self._on_change_sfx_volume,
                 on_close=lambda e=None: self.switch_main_page("Lobby"),
                 on_refresh=self._rebuild_ui
             )
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=15, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
 
         else:
             content_widget = self.factory.create_label("PAGE NOT FOUND", font_size=18)
@@ -159,6 +199,8 @@ class UICore:
             widget = self.settings_factory.create_settings_page(
                 current_bgm_vol=self.music_mgr.volume,
                 current_sfx_vol=self.sfx_mgr.volume,
+                is_fullscreen=self.fullscreen,
+                on_toggle_fullscreen=self.set_fullscreen,
                 on_music_volume_change=self._on_change_music_volume,
                 on_sfx_volume_change=self._on_change_sfx_volume,
                 on_close=lambda e=None: self.switch_main_page("Lobby"),
@@ -196,12 +238,9 @@ class UICore:
     def _on_action_click(self, event):
         print("[ACTION] Tombol diklik!")
 
-    def _on_toggle_fullscreen(self, event):
-        self.fullscreen = not self.fullscreen
-        if self.fullscreen:
-            self.screen = pygame.display.set_mode((self.width, self.height), pygame.FULLSCREEN)
-        else:
-            self.screen = pygame.display.set_mode((self.width, self.height), pygame.RESIZABLE)
+    def _on_toggle_fullscreen(self, event=None):
+        """Toggle antara mode Windowed dan Fullscreen."""
+        self.set_fullscreen(not self.fullscreen)
 
     def _on_change_music_volume(self, vol: float):
         self.music_mgr.set_volume(vol)
@@ -234,11 +273,11 @@ class UICore:
 
         # FPS Upper Right
         fps_surf = font.render(f"FPS {self.fps_counter}", True, (220, 220, 220))
-        self.screen.blit(fps_surf, (self.width - fps_surf.get_width() - 12, 10))
+        self.screen.blit(fps_surf, (self.width - fps_surf.get_width() - 12, 46))
 
-        # Version Bottom Right
-        ver_surf = font.render(self.version_text, True, (80, 110, 140))
-        self.screen.blit(ver_surf, (self.width - ver_surf.get_width() - 12, self.height - 22))
+        # Version Bottom Right (di atas Bottom Navigation Dock)
+        ver_surf = font.render(self.version_text, True, (140, 150, 168))
+        self.screen.blit(ver_surf, (self.width - ver_surf.get_width() - 14, self.height - 88))
 
     def on_draw(self):
         if getattr(self, 'bg_image', None):
@@ -263,9 +302,18 @@ class UICore:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
+                elif event.type == pygame.KEYDOWN:
+                    # F11 atau Alt+Enter untuk toggle Fullscreen / Windowed
+                    if event.key == pygame.K_F11 or (
+                        event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)
+                    ):
+                        self._on_toggle_fullscreen()
+                        continue
                 elif event.type == pygame.VIDEORESIZE:
-                    self.width, self.height = event.w, event.h
-                    self._rebuild_ui()
+                    if not self.fullscreen:
+                        self.width, self.height = event.w, event.h
+                        self.windowed_size = (self.width, self.height)
+                        self._rebuild_ui()
 
                 if self.root_anchor:
                     self.root_anchor.handle_event(event)
