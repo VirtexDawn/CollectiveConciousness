@@ -9,8 +9,7 @@
             "Health": 120,
             "Armor": 1,
             "Point": 1
-        },
-        "Portrait": ""
+        }
     },
     "CombatMedic": {
         "Name": "Combat Medic",
@@ -22,8 +21,7 @@
             "Health": 100,
             "Armor": 3,
             "Point": 3
-        },
-        "Portrait": ""
+        }
     },
     "BattleAngel": {
         "Name": "Battle Angel",
@@ -35,7 +33,6 @@
             "Health": 100,
             "Armor": 5,
             "Point": 2
-        },
-        "Portrait": ""
+        }
     }
 }

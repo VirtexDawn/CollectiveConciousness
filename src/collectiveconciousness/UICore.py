@@ -319,7 +319,7 @@ class UICore:
         self._rebuild_ui()
 
     def setup(self):
-        self.music_mgr.play("Menu")
+        self.music_mgr.play("Novo")
 
     def _draw_overlays(self):
         if self.fps_counter != self._last_fps_drawn:

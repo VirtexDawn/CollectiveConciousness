@@ -9,8 +9,7 @@
             "Health": 120,
             "Armor": 6,
             "Point": 1
-        },
-        "Portrait": ""
+        }
     },
     "ShockTrooper": {
         "Name": "Shock Trooper",
@@ -22,20 +21,18 @@
             "Health": 90,
             "Armor": 4,
             "Point": 2
-        },
-        "Portrait": ""
+        }
     },
     "Commando": {
         "Name": "Commando",
         "UnitID": 2002,
         "Stats": {
             "AbilityIDs": [2002, 1000],
-            "Passives": ["Ambush-Frontline"],
-            "Class": ["Marksman"],
+            "Passives": ["Ambush-1-Frontline"],
+            "Class": ["Marksman", "Warrior"],
             "Health": 100,
             "Armor": 3,
             "Point": 3
-        },
-        "Portrait": ""
+        }
     }
 }

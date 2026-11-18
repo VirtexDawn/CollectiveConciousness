@@ -28,12 +28,13 @@ ZZZ_PALETTE = {
 # CENTRALIZED PYGAME-CE ASSET & SURFACE CACHE (STARTUP WARMUP READY)
 # ==============================================================================
 class UIAssetCache:
-    """Global RAM Cache untuk Font, Gambar Fit/Fill, Stripe, dan Gradient Pygame-CE."""
+    """Global RAM Cache untuk Font, Gambar Fit/Fill, Ikon, Stripe, dan Gradient Pygame-CE."""
 
     _fonts: Dict[Tuple[str, int, bool], pygame.font.Font] = {}
     _raw_images: Dict[str, pygame.Surface] = {}
     _fitted_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
     _filled_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
+    _icons: Dict[Tuple[str, int, int], pygame.Surface] = {}
     _stripes: Dict[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], int, int, int], pygame.Surface] = {}
     _gradients: Dict[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], int], pygame.Surface] = {}
 
@@ -75,6 +76,22 @@ class UIAssetCache:
         if raw_surf is not None:
             cls._raw_images[norm_path] = raw_surf
         return raw_surf
+
+    @classmethod
+    def get_icon(cls, icon_name: str, width: int, height: int) -> Optional[pygame.Surface]:
+        if not icon_name:
+            return None
+        tw, th = max(1, int(width)), max(1, int(height))
+        key = (str(icon_name).strip(), tw, th)
+        cached = cls._icons.get(key)
+        if cached is not None:
+            return cached
+
+        decal_mgr = get_decal_manager()
+        surf = decal_mgr.get_icon(icon_name, size=(tw, th), smooth=True)
+        if surf is not None:
+            cls._icons[key] = surf
+        return surf
 
     @classmethod
     def get_fitted_image(cls, img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
@@ -205,6 +222,10 @@ def resolve_portrait_path(unit_data: Dict) -> Optional[str]:
 
 def get_cached_unit_image(img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
     return UIAssetCache.get_fitted_image(img_path, width, height)
+
+
+def get_cached_icon(icon_name: str, size: int = 16) -> Optional[pygame.Surface]:
+    return UIAssetCache.get_icon(icon_name, size, size)
 
 
 def draw_diagonal_stripes(
@@ -446,6 +467,109 @@ class UILabel(UIWidget):
             curr_y += surf.get_height() + 4
 
 
+class CurrencyCostRowWidget(UIWidget):
+    """Widget baris ikon mata uang (Blueprint, Diamond, Cash) + nilai angka."""
+
+    SHORT_FALLBACKS: Dict[str, str] = {
+        "Blueprint": "BP",
+        "Diamond": "DM",
+        "Cash": "CASH",
+    }
+
+    def __init__(
+        self,
+        amounts: Optional[Dict[str, int]] = None,
+        icon_size: int = 16,
+        font_size: int = 13,
+        text_color: Tuple[int, int, int] = ZZZ_PALETTE["off_white"],
+        item_spacing: int = 12,
+        icon_gap: int = 4,
+        show_zero: bool = False,
+        empty_text: str = "FREE",
+        style_scope: Optional[dict] = None
+    ):
+        super().__init__()
+        self.icon_size = icon_size
+        self.font_size = font_size
+        self.text_color = text_color
+        self.item_spacing = item_spacing
+        self.icon_gap = icon_gap
+        self.show_zero = show_zero
+        self.empty_text = empty_text
+        self.style_scope = style_scope or {}
+        self._entries: List[Tuple[Optional[pygame.Surface], UILabel]] = []
+        self._empty_lbl: Optional[UILabel] = None
+        self.set_amounts(amounts or {})
+
+    def set_amounts(self, amounts: Dict[str, int]):
+        self.clear()
+        self._entries.clear()
+        self._empty_lbl = None
+
+        for cur_name, raw_val in (amounts or {}).items():
+            val = int(raw_val)
+            if not self.show_zero and val <= 0:
+                continue
+            icon_surf = get_cached_icon(cur_name, self.icon_size)
+            txt = f"{val:,}" if icon_surf is not None else f"{self.SHORT_FALLBACKS.get(cur_name, cur_name.upper())} {val:,}"
+            lbl = UILabel(txt, font_size=self.font_size, text_color=self.text_color, is_bold=True, style_scope=self.style_scope)
+            self.add(lbl)
+            self._entries.append((icon_surf, lbl))
+
+        if not self._entries and self.empty_text:
+            self._empty_lbl = UILabel(self.empty_text, font_size=self.font_size, text_color=self.text_color, is_bold=True, style_scope=self.style_scope)
+            self.add(self._empty_lbl)
+
+        self.reposition_children()
+
+    def set_text_color(self, color: Tuple[int, int, int]):
+        self.text_color = color
+        for _, lbl in self._entries:
+            lbl.set_color(color)
+        if self._empty_lbl:
+            self._empty_lbl.set_color(color)
+
+    def reposition_children(self):
+        if self._empty_lbl:
+            self._empty_lbl.set_position(self.x, self.y)
+            self.width = self._empty_lbl.width
+            self.height = self._empty_lbl.height
+            return
+
+        if not self._entries:
+            self.width, self.height = 0, 0
+            return
+
+        max_h = max(
+            max(self.icon_size if icon is not None else 0, lbl.height)
+            for icon, lbl in self._entries
+        )
+        cursor_x = self.x
+        for idx, (icon, lbl) in enumerate(self._entries):
+            if idx > 0:
+                cursor_x += self.item_spacing
+            if icon is not None:
+                cursor_x += self.icon_size + self.icon_gap
+            lbl.set_position(cursor_x, self.y + (max_h - lbl.height) // 2)
+            cursor_x += lbl.width
+
+        self.width = max(0, cursor_x - self.x)
+        self.height = max_h
+
+    def do_render(self, surface: pygame.Surface):
+        if not self._entries:
+            return
+        max_h = self.height
+        cursor_x = self.x
+        for idx, (icon, lbl) in enumerate(self._entries):
+            if idx > 0:
+                cursor_x += self.item_spacing
+            if icon is not None:
+                surface.blit(icon, (cursor_x, self.y + (max_h - self.icon_size) // 2))
+                cursor_x += self.icon_size + self.icon_gap
+            cursor_x += lbl.width
+
+
 # ==============================================================================
 # LAYOUT CONTAINERS & SCROLL VIEWPORT
 # ==============================================================================
@@ -540,6 +664,12 @@ class ZZZScrollContainer(UIWidget):
         self.scroll_offset = max(0.0, min(self.max_scroll, self.scroll_offset))
         self.reposition_children()
 
+    def scroll_by(self, delta: float):
+        if self.max_scroll <= 0:
+            return
+        self.scroll_offset = max(0.0, min(self.max_scroll, self.scroll_offset + float(delta)))
+        self.reposition_children()
+
     def reposition_children(self):
         ox = -int(self.scroll_offset) if self.axis == "horizontal" else 0
         oy = -int(self.scroll_offset) if self.axis == "vertical" else 0
@@ -554,8 +684,8 @@ class ZZZScrollContainer(UIWidget):
 
         if event.type == pygame.MOUSEWHEEL and self.max_scroll > 0:
             if self.rect.collidepoint(pygame.mouse.get_pos()):
-                self.scroll_offset = max(0.0, min(self.max_scroll, self.scroll_offset - event.y * self.scroll_speed))
-                self.reposition_children()
+                delta = event.x if (self.axis == "horizontal" and getattr(event, "x", 0) != 0) else event.y
+                self.scroll_by(-delta * self.scroll_speed)
                 return True
 
         if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
@@ -572,14 +702,24 @@ class ZZZScrollContainer(UIWidget):
         super().draw(surface)
         surface.set_clip(old_clip)
 
-        if self.show_scrollbar and self.axis == "vertical" and self.max_scroll > 0 and self.total_content_size > self.height:
-            track_x = self.x + self.width - 7
-            track_y = self.y + 8
-            track_h = self.height - 16
-            thumb_h = max(32, int(track_h * (self.height / self.total_content_size)))
-            ratio = self.scroll_offset / max(1.0, self.max_scroll)
-            thumb_y = track_y + int((track_h - thumb_h) * ratio)
-            pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (track_x, thumb_y, 4, thumb_h), border_radius=2)
+        if self.show_scrollbar and self.max_scroll > 0:
+            if self.axis == "vertical" and self.total_content_size > self.height:
+                track_x = self.x + self.width - 7
+                track_y = self.y + 8
+                track_h = self.height - 16
+                thumb_h = max(32, int(track_h * (self.height / self.total_content_size)))
+                ratio = self.scroll_offset / max(1.0, self.max_scroll)
+                thumb_y = track_y + int((track_h - thumb_h) * ratio)
+                pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (track_x, thumb_y, 4, thumb_h), border_radius=2)
+            elif self.axis == "horizontal" and self.total_content_size > self.width:
+                track_x = self.x + 12
+                track_y = self.y + self.height - 7
+                track_w = self.width - 24
+                thumb_w = max(44, int(track_w * (self.width / self.total_content_size)))
+                ratio = self.scroll_offset / max(1.0, self.max_scroll)
+                thumb_x = track_x + int((track_w - thumb_w) * ratio)
+                pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (track_x, track_y, track_w, 4), border_radius=2)
+                pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (thumb_x, track_y, thumb_w, 4), border_radius=2)
 
 
 # ==============================================================================
@@ -1216,6 +1356,10 @@ class UIFactory:
             for sz in (11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26):
                 for bold in (False, True):
                     UIAssetCache.get_font(f_name, sz, bold)
+
+        for icon_name in ("Blueprint", "Diamond", "Cash"):
+            for sz in (14, 16, 18, 20):
+                UIAssetCache.get_icon(icon_name, sz, sz)
 
         p_sizes = list(portrait_sizes)
         for p_path in set(filter(None, portrait_paths)):

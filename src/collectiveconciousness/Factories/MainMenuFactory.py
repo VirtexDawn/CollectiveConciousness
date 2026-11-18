@@ -7,6 +7,7 @@ from .UIFactory import (
     ZZZModalPanel,
     UILabel,
     ZZZ_PALETTE,
+    get_cached_icon,
 )
 from ..Campaign.Reader import CampaignReader
 from ..Database.Database import read_db
@@ -147,6 +148,8 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
 class ZZZBottomSelectionDock(UIWidget):
     """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip (1080p)."""
 
+    ICON_SIZE = 20
+
     def __init__(
         self,
         nav_buttons: List[Dict],
@@ -173,13 +176,15 @@ class ZZZBottomSelectionDock(UIWidget):
             MAIN_MENU_CONFIG["texts"]["game_title"], font_size=tb_cfg["title_font_size"], text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope
         )
         self._currency_items = []
-        for tag, val, col in [
-            ("BP", blueprint, ZZZ_PALETTE["electric_cyan"]),
-            ("DM", diamond, ZZZ_PALETTE["hot_coral"]),
-            ("CASH", cash, ZZZ_PALETTE["volt_lime"]),
+        for cur_key, short_tag, val, col in [
+            ("Blueprint", "BP", blueprint, ZZZ_PALETTE["electric_cyan"]),
+            ("Diamond", "DM", diamond, ZZZ_PALETTE["hot_coral"]),
+            ("Cash", "CASH", cash, ZZZ_PALETTE["volt_lime"]),
         ]:
-            lbl = UILabel(f"{tag}  {val:,}", font_size=tb_cfg["stats_font_size"], text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-            self._currency_items.append([tag, col, lbl])
+            icon_surf = get_cached_icon(cur_key, self.ICON_SIZE)
+            text_str = f"{val:,}" if icon_surf is not None else f"{short_tag}  {val:,}"
+            lbl = UILabel(text_str, font_size=tb_cfg["stats_font_size"], text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+            self._currency_items.append([cur_key, short_tag, col, icon_surf, lbl])
 
         self.tab_widgets: List[ZZZBottomTabItem] = []
         for btn_info in nav_buttons:
@@ -198,11 +203,15 @@ class ZZZBottomSelectionDock(UIWidget):
         self._relayout_full_screen(sw, sh)
 
     def refresh_currencies(self, blueprint: int, diamond: int, cash: int):
-        vals = {"BP": blueprint, "DM": diamond, "CASH": cash}
+        vals = {"Blueprint": blueprint, "Diamond": diamond, "Cash": cash}
         for item in self._currency_items:
-            tag, _, lbl = item
-            if tag in vals:
-                lbl.set_text(f"{tag}  {vals[tag]:,}")
+            cur_key, short_tag, _, icon_surf, lbl = item
+            if icon_surf is None:
+                icon_surf = get_cached_icon(cur_key, self.ICON_SIZE)
+                item[3] = icon_surf
+            if cur_key in vals:
+                v = int(vals[cur_key])
+                lbl.set_text(f"{v:,}" if icon_surf is not None else f"{short_tag}  {v:,}")
         self._relayout_full_screen(*_get_screen_size())
 
     def _on_tab_selected(self, page_key: str):
@@ -227,10 +236,11 @@ class ZZZBottomSelectionDock(UIWidget):
 
         self._game_title.set_position(28, (self.top_h - self._game_title.height) // 2)
         cursor_x = screen_w - 22
-        for _, _, lbl in reversed(self._currency_items):
-            pill_w = lbl.width + 32
+        for _, _, _, icon_surf, lbl in reversed(self._currency_items):
+            left_lead = (10 + self.ICON_SIZE + 8) if icon_surf is not None else 19
+            pill_w = left_lead + lbl.width + 14
             cursor_x -= pill_w
-            lbl.set_position(cursor_x + 19, (self.top_h - lbl.height) // 2)
+            lbl.set_position(cursor_x + left_lead, (self.top_h - lbl.height) // 2)
             cursor_x -= 14
 
         if self.tab_widgets:
@@ -266,12 +276,17 @@ class ZZZBottomSelectionDock(UIWidget):
         pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (16, 12, 5, self.top_h - 24), border_radius=3)
         self._game_title.draw(surface)
 
-        for _, accent_col, lbl in self._currency_items:
-            pill_x = lbl.x - 19
-            pill_rect = pygame.Rect(pill_x, 9, lbl.width + 32, self.top_h - 18)
+        for _, _, accent_col, icon_surf, lbl in self._currency_items:
+            left_lead = (10 + self.ICON_SIZE + 8) if icon_surf is not None else 19
+            pill_x = lbl.x - left_lead
+            pill_w = left_lead + lbl.width + 14
+            pill_rect = pygame.Rect(pill_x, 9, pill_w, self.top_h - 18)
             pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], pill_rect, border_radius=16)
             pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], pill_rect, width=1, border_radius=16)
-            pygame.draw.circle(surface, accent_col, (pill_x + 11, self.top_h // 2), 5)
+            if icon_surf is not None:
+                surface.blit(icon_surf, (pill_x + 10, (self.top_h - self.ICON_SIZE) // 2))
+            else:
+                pygame.draw.circle(surface, accent_col, (pill_x + 11, self.top_h // 2), 5)
             lbl.draw(surface)
 
         dock_y = sh - self.dock_h

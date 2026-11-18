@@ -40,7 +40,7 @@ RESEARCH_SHOW_CONFIG = ALMANAC_SHOW_CONFIG
 PRIMARY_STAT_BLOCKS = [
     ("Health", "HEALTH", "HP", 300.0, ZZZ_PALETTE["volt_lime"]),
     ("Armor", "ARMOR", "ARM", 20.0, ZZZ_PALETTE["electric_cyan"]),
-    ("Point", "DEPLOY POINT", "PTS", 10.0, ZZZ_PALETTE["street_orange"]),
+    ("Point", "ACTION POINT", "PTS", 10.0, ZZZ_PALETTE["street_orange"]),
     ("Movement", "MOVEMENT", "TILE", 8.0, (120, 225, 255)),
     ("Shield", "SHIELD", "SHD", 300.0, (165, 235, 255)),
     ("Damage", "FIREPOWER", "DMG", 200.0, ZZZ_PALETTE["hot_coral"]),

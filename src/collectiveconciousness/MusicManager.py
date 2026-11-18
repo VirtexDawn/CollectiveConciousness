@@ -24,7 +24,8 @@ AUDIO_CONFIG = {
         "Japanese2": "Music/JapaneseBeat/MidnightIncantation.ogg",
         "Japanese3": "Music/JapaneseBeat/OrchestraOfTheLastMarch.ogg",
         "Japanese4": "Music/JapaneseBeat/StormOfTheShogun.ogg",
-        "Combat1": "Music/UM/UMEndingThemeTheSundayAfterTheStorm.ogg"
+        "Combat1": "Music/UM/UMEndingThemeTheSundayAfterTheStorm.ogg",
+        "Novo": "Music/Distrokid/Novo.ogg"
     }
 }
 

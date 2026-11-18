@@ -6,7 +6,7 @@ from typing import Optional, Tuple, Dict, List, Union
 
 
 class DecalManager:
-    """Mengelola pemuatan, resolusi path/URL, caching, dan penskalaan aset gambar (Background & Portrait)."""
+    """Mengelola pemuatan, resolusi path/URL, caching, dan penskalaan aset gambar (Background, Portrait, & Icons)."""
 
     _ESSENTIALS_DIR = os.path.dirname(os.path.abspath(__file__))
     _PACKAGE_DIR = os.path.dirname(_ESSENTIALS_DIR)                  # .../src/collectiveconciousness
@@ -23,11 +23,13 @@ class DecalManager:
 
         self.background_dir = os.path.join(self.default_dir, "Background")
         self.portrait_dir = os.path.join(self.default_dir, "Portrait")
+        self.icons_dir = os.path.join(self.default_dir, "Icons")
         self._url_cache_dir = os.path.join(self.portrait_dir, "_url_cache")
 
         self.cache: Dict[str, pygame.Surface] = {}
         self._scaled_cache: Dict[Tuple[str, Tuple[int, int], bool], pygame.Surface] = {}
         self._portrait_path_cache: Dict[str, Optional[str]] = {}
+        self._icon_path_cache: Dict[str, Optional[str]] = {}
 
     def _download_url_if_needed(self, url: str) -> Optional[str]:
         """Mengunduh gambar dari URL HTTP/HTTPS ke cache lokal jika diberikan URL web pada JSON."""
@@ -87,6 +89,7 @@ class DecalManager:
                 if not subdir:
                     candidates.append(os.path.join(self.background_dir, clean_path))
                     candidates.append(os.path.join(self.portrait_dir, clean_path))
+                    candidates.append(os.path.join(self.icons_dir, clean_path))
             candidates.append(clean_path)
 
         for cand in candidates:
@@ -116,7 +119,6 @@ class DecalManager:
                 if os.path.isfile(candidate):
                     return candidate
 
-        # Fallback: file gambar pertama di dalam folder unit jika namanya berbeda
         try:
             for entry in sorted(os.listdir(folder_path)):
                 if os.path.splitext(entry)[1].lower() in self.SUPPORTED_EXTS:
@@ -127,13 +129,45 @@ class DecalManager:
             pass
         return None
 
+    def resolve_icon_path(self, icon_name: str) -> Optional[str]:
+        """Mencari file ikon dari `src/collectiveconciousness/Assets/Icons/<icon_name>.png`."""
+        if not icon_name:
+            return None
+
+        raw_name = str(icon_name).strip()
+        if raw_name in self._icon_path_cache:
+            cached = self._icon_path_cache[raw_name]
+            if cached and os.path.isfile(cached):
+                return cached
+
+        resolved = self.resolve_path(raw_name, subdir="Icons")
+        if resolved and os.path.isfile(resolved):
+            self._icon_path_cache[raw_name] = resolved
+            return resolved
+
+        # Case-insensitive fallback di folder Assets/Icons
+        target_stem = os.path.splitext(os.path.basename(raw_name))[0].lower()
+        if os.path.isdir(self.icons_dir):
+            try:
+                for entry in os.listdir(self.icons_dir):
+                    stem, ext = os.path.splitext(entry)
+                    if stem.lower() == target_stem and ext.lower() in self.SUPPORTED_EXTS:
+                        full_path = os.path.join(self.icons_dir, entry)
+                        if os.path.isfile(full_path):
+                            self._icon_path_cache[raw_name] = full_path
+                            return full_path
+            except OSError:
+                pass
+
+        self._icon_path_cache[raw_name] = None
+        return None
+
     def resolve_portrait_path(self, unit_or_name: Union[Dict, str]) -> Optional[str]:
         """
         Mencari file portrait unit dengan urutan prioritas:
         1. Field `"Portrait"` (atau `"portrait"` / `"image_path"`) dari JSON unit jika diisi.
-        2. Struktur folder `src/collectiveconciousness/Assets/Portrait/<NamaUnit>/Portrait.jpg`
-           (mendukung nama asli, tanpa spasi seperti `CombatMedic`, underscore, dan case-insensitive).
-        3. Fallback file datar `Assets/Portrait/<NamaUnit>.jpg` jika masih ada.
+        2. Struktur folder `src/collectiveconciousness/Assets/Portrait/<NamaUnit>/Portrait.jpg`.
+        3. Fallback file datar `Assets/Portrait/<NamaUnit>.jpg`.
         """
         explicit_url = ""
         unit_name = ""
@@ -164,28 +198,24 @@ class DecalManager:
             if cached_path and os.path.isfile(cached_path):
                 return cached_path
 
-        # 1. Cek jika JSON memiliki field "Portrait" / URL yang valid
         if explicit_url:
             resolved_explicit = self.resolve_path(explicit_url, subdir="Portrait")
             if resolved_explicit and os.path.isfile(resolved_explicit):
                 self._portrait_path_cache[cache_lookup_key] = resolved_explicit
                 return resolved_explicit
 
-        # 2. Cari di Assets/Portrait/<NamaUnit>/Portrait.jpg
         if unit_name and os.path.isdir(self.portrait_dir):
             variants: List[str] = [
                 unit_name,
                 unit_name.replace(" ", ""),
                 unit_name.replace(" ", "_"),
             ]
-            # Handle variasi ejaan umum
             lower_n = unit_name.lower()
             if "shocktropper" in lower_n:
                 variants.extend(["Shocktrooper", "ShockTrooper"])
             elif "shocktrooper" in lower_n:
                 variants.extend(["Shocktropper", "ShockTropper"])
 
-            # Cek kecocokan langsung folder <NamaUnit>/Portrait.jpg
             for folder_name in variants:
                 unit_folder = os.path.join(self.portrait_dir, folder_name)
                 found = self._find_portrait_in_folder(unit_folder)
@@ -193,7 +223,6 @@ class DecalManager:
                     self._portrait_path_cache[cache_lookup_key] = found
                     return found
 
-            # Cek case-insensitive matching pada subfolder Assets/Portrait/
             norm_targets = {v.lower().replace(" ", "").replace("_", "") for v in variants}
             try:
                 for sub in os.listdir(self.portrait_dir):
@@ -208,7 +237,6 @@ class DecalManager:
             except OSError:
                 pass
 
-            # 3. Fallback file datar Assets/Portrait/<NamaUnit>.jpg
             for base_name in variants:
                 for ext in self.SUPPORTED_EXTS:
                     flat_file = os.path.join(self.portrait_dir, f"{base_name}{ext}")
@@ -298,6 +326,18 @@ class DecalManager:
         """Memuat gambar latar dari `src/collectiveconciousness/Assets/Background`."""
         return self.get_decal(filename, size=size, use_alpha=False, subdir="Background", smooth=smooth)
 
+    def get_icon(
+        self,
+        icon_name: str,
+        size: Optional[Tuple[int, int]] = None,
+        smooth: bool = True
+    ) -> Optional[pygame.Surface]:
+        """Memuat ikon UI/currency dari `src/collectiveconciousness/Assets/Icons`."""
+        resolved_path = self.resolve_icon_path(icon_name)
+        if not resolved_path:
+            return None
+        return self.get_decal(resolved_path, size=size, use_alpha=True, subdir="Icons", smooth=smooth)
+
     def get_portrait(
         self,
         unit_or_name: Union[Dict, str],
@@ -311,10 +351,11 @@ class DecalManager:
         return self.get_decal(resolved_path, size=size, use_alpha=True, smooth=smooth)
 
     def clear_cache(self):
-        """Pembersihan total memori cache decal, hasil scaling, dan path portrait."""
+        """Pembersihan total memori cache decal, hasil scaling, dan path."""
         self.cache.clear()
         self._scaled_cache.clear()
         self._portrait_path_cache.clear()
+        self._icon_path_cache.clear()
 
 
 _SHARED_DECAL_MANAGER: Optional[DecalManager] = None

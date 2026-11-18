@@ -9,8 +9,7 @@
             "Health": 120,
             "Armor": 6,
             "Point": 1
-        },
-        "Portrait": ""
+        }
     },
     "Raider": {
         "Name": "Raider",
@@ -18,12 +17,11 @@
         "Stats": {
             "AbilityIDs": [1001, 3003, 2004],
             "Passives": ["Shieldbreaker-50", "Shielded-30"],
-            "Class": ["Warrior"],
+            "Class": ["Warrior", "Marksman"],
             "Health": 80,
             "Armor": 6,
             "Point": 3
-        },
-        "Portrait": ""
+        }
     },
     "Vanguard": {
         "Name": "Vanguard",
@@ -31,11 +29,10 @@
         "Stats": {
             "AbilityIDs": [1002, 2005],
             "Passives": ["Shieldbreaker-50", "Resistance-15"],
-            "Class": ["Warrior"],
+            "Class": ["Warrior", "Support"],
             "Health": 100,
             "Armor": 4,
             "Point": 2
-        },
-        "Portrait": ""
+        }
     }
 }
