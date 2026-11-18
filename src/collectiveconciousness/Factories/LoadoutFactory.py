@@ -8,9 +8,6 @@ from .UIFactory import (
     ZZZModalPanel,
     UnitCardSlotWidget,
     ZZZ_PALETTE,
-    resolve_portrait_path,
-    get_cached_unit_image,
-    fit_surface_to_box,
 )
 from ..Database.Database import UnitConstruct, read_db
 
@@ -22,16 +19,16 @@ LOADOUT_CONFIG = {
         "subtitle": "ACTIVE STRIKE TEAM  //  {active} / 5 AGENTS DEPLOYED",
         "presets": ["PRESET 01", "PRESET 02", "PRESET 03", "PRESET 04"],
     },
-    "modal_width": 910,
-    "modal_height": 410,
-    "slot_width": 154,
-    "slot_height": 254,
-    "slot_start_x": 30,
-    "slot_spacing_x": 174,
-    "slots_y": 82,
-    "preset_btn_width": 134,
-    "preset_btn_height": 32,
-    "preset_btn_offset_right": 156,
+    "modal_width": 1240,
+    "modal_height": 520,
+    "slot_width": 216,
+    "slot_height": 336,
+    "slot_start_x": 36,
+    "slot_spacing_x": 238,
+    "slots_y": 96,
+    "preset_btn_width": 168,
+    "preset_btn_height": 38,
+    "preset_btn_offset_right": 192,
 }
 
 
@@ -54,7 +51,7 @@ def _extract_unit_point_cost(unit_data: Dict) -> int:
 
 
 class LoadoutPanelWidget(ZZZModalPanel):
-    """Panel Modal Loadout Utama bergaya ZZZ Strike Squad Deck."""
+    """Panel Modal Loadout Utama bergaya ZZZ Strike Squad Deck (1080p)."""
 
     def __init__(
         self,
@@ -78,7 +75,7 @@ class LoadoutPanelWidget(ZZZModalPanel):
             height=height,
             title=self.cfg["texts"]["title"],
             subtitle=subtitle,
-            header_height=60,
+            header_height=70,
             style_scope=style_scope
         )
 
@@ -89,7 +86,7 @@ class LoadoutPanelWidget(ZZZModalPanel):
             on_click=self._on_cycle_preset,
             style_scope=style_scope
         )
-        self._footer_info = UILabel("", font_size=11, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._footer_info = UILabel("", font_size=14, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.add(self._btn_preset)
         self.add(self._footer_info)
 
@@ -134,21 +131,21 @@ class LoadoutPanelWidget(ZZZModalPanel):
     def reposition_children(self):
         super().reposition_children()
         if hasattr(self, "_btn_preset"):
-            self._btn_preset.set_position(self.x + self.width - self.cfg["preset_btn_offset_right"], self.y + 15)
+            self._btn_preset.set_position(self.x + self.width - self.cfg["preset_btn_offset_right"], self.y + 16)
         if hasattr(self, "_footer_info"):
-            self._footer_info.set_position(self.x + 30, self.y + self.height - 32)
+            self._footer_info.set_position(self.x + 38, self.y + self.height - 40)
 
     def do_render(self, surface: pygame.Surface):
         super().do_render(surface)
         x, y, w, h = self.x, self.y, self.width, self.height
 
-        tray_rect = pygame.Rect(x + 18, y + 72, w - 36, h - 136)
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], tray_rect, border_radius=12)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], tray_rect, width=1, border_radius=12)
+        tray_rect = pygame.Rect(x + 22, y + 84, w - 44, h - 146)
+        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], tray_rect, border_radius=14)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], tray_rect, width=1, border_radius=14)
 
-        footer_rect = pygame.Rect(x + 18, y + h - 40, w - 36, 28)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], footer_rect, border_radius=8)
-        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (x + 18, y + h - 40, 6, 28), border_top_left_radius=8, border_bottom_left_radius=8)
+        footer_rect = pygame.Rect(x + 22, y + h - 48, w - 44, 36)
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], footer_rect, border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (x + 22, y + h - 48, 7, 36), border_top_left_radius=10, border_bottom_left_radius=10)
 
 
 class LoadoutFactory:

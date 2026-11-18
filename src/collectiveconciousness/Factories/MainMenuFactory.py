@@ -12,18 +12,18 @@ from ..Campaign.Reader import CampaignReader
 from ..Database.Database import read_db
 
 MAIN_MENU_CONFIG = {
-    "page_spacing": 22,
+    "page_spacing": 28,
     "texts": {
         "game_title": "COLLECTIVE CONCIOUSNESS",
         "select_campaign_prefix": "HDD COMMISSION  //  {title}",
         "empty_campaign_msg": "NO COMMISSIONS AVAILABLE IN THIS CHANNEL.",
     },
     "top_bar": {
-        "top_strip_height": 42,
-        "bottom_dock_height": 68,
-        "nav_spacing": 10,
-        "title_font_size": 14,
-        "stats_font_size": 11,
+        "top_strip_height": 54,
+        "bottom_dock_height": 84,
+        "nav_spacing": 14,
+        "title_font_size": 18,
+        "stats_font_size": 14,
         "nav_buttons": [
             {"label": "LOBBY", "code": "01", "page": "Lobby"},
             {"label": "PROFILE", "code": "02", "page": "Profile"},
@@ -34,16 +34,16 @@ MAIN_MENU_CONFIG = {
         ],
     },
     "side_menu": {
-        "vbox_spacing": 10,
-        "card_width": 224,
-        "card_height": 64,
+        "vbox_spacing": 14,
+        "card_width": 310,
+        "card_height": 82,
     },
     "sub_campaign_grid": {
-        "grid_vbox_spacing": 10,
-        "row_hbox_spacing": 14,
+        "grid_vbox_spacing": 16,
+        "row_hbox_spacing": 20,
         "columns": 2,
-        "card_width": 236,
-        "card_height": 104,
+        "card_width": 360,
+        "card_height": 152,
     }
 }
 
@@ -66,11 +66,11 @@ def _to_roman(num: int) -> str:
 
 def _get_screen_size() -> Tuple[int, int]:
     surf = pygame.display.get_surface()
-    return surf.get_size() if surf is not None else (1280, 720)
+    return surf.get_size() if surf is not None else (1920, 1080)
 
 
 class ZZZBottomTabItem(ZZZInteractiveWidget):
-    """Satu Item Tab penuh pada Bottom Selection Dock bergaya ZZZ."""
+    """Satu Item Tab penuh pada Bottom Selection Dock bergaya ZZZ (1080p)."""
 
     def __init__(
         self,
@@ -81,12 +81,12 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
         on_click: Optional[Callable[[str], None]] = None,
         style_scope: Optional[dict] = None
     ):
-        super().__init__(width=140, height=48, on_click=on_click)
+        super().__init__(width=200, height=62, on_click=on_click)
         self.page_key = page_key
         self.is_active = is_active
 
-        self._code_lbl = UILabel(code_text, font_size=10, text_color=ZZZ_PALETTE["volt_lime"] if is_active else ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._main_lbl = UILabel(label_text.upper(), font_size=13, text_color=ZZZ_PALETTE["ink_black"] if is_active else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._code_lbl = UILabel(code_text, font_size=13, text_color=ZZZ_PALETTE["volt_lime"] if is_active else ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._main_lbl = UILabel(label_text.upper(), font_size=16, text_color=ZZZ_PALETTE["ink_black"] if is_active else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.add(self._code_lbl)
         self.add(self._main_lbl)
         self.reposition_children()
@@ -115,11 +115,11 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
             self._main_lbl.set_color(ZZZ_PALETTE["off_white"])
 
     def reposition_children(self):
-        badge_w = 28
-        total_w = badge_w + 8 + self._main_lbl.width
-        start_x = self.x + max(10, (self.width - total_w) // 2)
+        badge_w = 36
+        total_w = badge_w + 10 + self._main_lbl.width
+        start_x = self.x + max(12, (self.width - total_w) // 2)
         self._code_lbl.set_position(start_x + (badge_w - self._code_lbl.width) // 2, self.y + (self.height - self._code_lbl.height) // 2)
-        self._main_lbl.set_position(start_x + badge_w + 8, self.y + (self.height - self._main_lbl.height) // 2)
+        self._main_lbl.set_position(start_x + badge_w + 10, self.y + (self.height - self._main_lbl.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
@@ -130,22 +130,22 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
         else:
             bg, border, badge_bg = ZZZ_PALETTE["card_surface"], ZZZ_PALETTE["border_rim"], ZZZ_PALETTE["text_muted"]
 
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=12)
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=12)
-        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=14)
+        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=14)
+        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=14)
 
         if self.is_active:
-            bar_w = min(44, w // 3)
-            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + (w - bar_w) // 2, y - 4, bar_w, 5), border_radius=3)
+            bar_w = min(56, w // 3)
+            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + (w - bar_w) // 2, y - 5, bar_w, 6), border_radius=3)
 
-        badge_w = 28
-        total_w = badge_w + 8 + self._main_lbl.width
-        start_x = x + max(10, (w - total_w) // 2)
-        pygame.draw.rect(surface, badge_bg, (start_x, y + (h - 20) // 2, badge_w, 20), border_radius=6)
+        badge_w = 36
+        total_w = badge_w + 10 + self._main_lbl.width
+        start_x = x + max(12, (w - total_w) // 2)
+        pygame.draw.rect(surface, badge_bg, (start_x, y + (h - 26) // 2, badge_w, 26), border_radius=7)
 
 
 class ZZZBottomSelectionDock(UIWidget):
-    """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip."""
+    """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip (1080p)."""
 
     def __init__(
         self,
@@ -225,23 +225,23 @@ class ZZZBottomSelectionDock(UIWidget):
         dock_y = screen_h - self.dock_h
         self._rect.update(0, dock_y, screen_w, self.dock_h)
 
-        self._game_title.set_position(22, (self.top_h - self._game_title.height) // 2)
-        cursor_x = screen_w - 16
+        self._game_title.set_position(28, (self.top_h - self._game_title.height) // 2)
+        cursor_x = screen_w - 22
         for _, _, lbl in reversed(self._currency_items):
-            pill_w = lbl.width + 26
+            pill_w = lbl.width + 32
             cursor_x -= pill_w
-            lbl.set_position(cursor_x + 15, (self.top_h - lbl.height) // 2)
-            cursor_x -= 10
+            lbl.set_position(cursor_x + 19, (self.top_h - lbl.height) // 2)
+            cursor_x -= 14
 
         if self.tab_widgets:
             gap = MAIN_MENU_CONFIG["top_bar"]["nav_spacing"]
-            avail_w = max(200, screen_w - 32)
+            avail_w = max(240, screen_w - 44)
             count = len(self.tab_widgets)
             tab_w = (avail_w - gap * (count - 1)) // count
             for idx, tab in enumerate(self.tab_widgets):
                 tab.width = tab_w
-                tab.height = self.dock_h - 18
-                tab.set_position(16 + idx * (tab_w + gap), dock_y + 9)
+                tab.height = self.dock_h - 22
+                tab.set_position(22 + idx * (tab_w + gap), dock_y + 11)
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         if not self.visible or not self.enabled:
@@ -263,15 +263,15 @@ class ZZZBottomSelectionDock(UIWidget):
 
         pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (0, 0, sw, self.top_h))
         pygame.draw.line(surface, ZZZ_PALETTE["border_rim"], (0, self.top_h - 1), (sw, self.top_h - 1), 2)
-        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (12, 10, 4, self.top_h - 20), border_radius=2)
+        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (16, 12, 5, self.top_h - 24), border_radius=3)
         self._game_title.draw(surface)
 
         for _, accent_col, lbl in self._currency_items:
-            pill_x = lbl.x - 15
-            pill_rect = pygame.Rect(pill_x, 7, lbl.width + 26, self.top_h - 14)
-            pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], pill_rect, border_radius=14)
-            pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], pill_rect, width=1, border_radius=14)
-            pygame.draw.circle(surface, accent_col, (pill_x + 9, self.top_h // 2), 4)
+            pill_x = lbl.x - 19
+            pill_rect = pygame.Rect(pill_x, 9, lbl.width + 32, self.top_h - 18)
+            pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], pill_rect, border_radius=16)
+            pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], pill_rect, width=1, border_radius=16)
+            pygame.draw.circle(surface, accent_col, (pill_x + 11, self.top_h // 2), 5)
             lbl.draw(surface)
 
         dock_y = sh - self.dock_h
@@ -290,7 +290,7 @@ class ZZZLobbyBoardPanel(ZZZModalPanel):
             height=height,
             title=title_text,
             badge_text=count_text,
-            header_height=42,
+            header_height=52,
             style_scope=style_scope
         )
 
@@ -400,9 +400,9 @@ class MainMenuFactory:
         cols, card_w, card_h = grid_cfg["columns"], grid_cfg["card_width"], grid_cfg["card_height"]
         gap_x, gap_y = grid_cfg["row_hbox_spacing"], grid_cfg["grid_vbox_spacing"]
 
-        board_w = 36 + cols * card_w + (cols - 1) * gap_x
+        board_w = 44 + cols * card_w + (cols - 1) * gap_x
         rows_count = max(1, (len(sub_campaigns) + cols - 1) // cols)
-        board_h = 74 + rows_count * card_h + (rows_count - 1) * gap_y
+        board_h = 90 + rows_count * card_h + (rows_count - 1) * gap_y
 
         board = ZZZLobbyBoardPanel(
             width=board_w,
@@ -413,13 +413,13 @@ class MainMenuFactory:
         )
 
         if not sub_campaigns:
-            empty_lbl = self.factory.create_label(txt_cfg["empty_campaign_msg"], font_size=12, color=ZZZ_PALETTE["text_muted"], is_bold=True)
-            empty_lbl.set_position(18, 64)
+            empty_lbl = self.factory.create_label(txt_cfg["empty_campaign_msg"], font_size=15, color=ZZZ_PALETTE["text_muted"], is_bold=True)
+            empty_lbl.set_position(22, 80)
             board.add(empty_lbl)
             return board
 
         grid_vbox = self.factory.create_vbox(spacing=gap_y)
-        grid_vbox.set_position(18, 56)
+        grid_vbox.set_position(22, 68)
 
         for i in range(0, len(sub_campaigns), cols):
             row_hbox = self.factory.create_hbox(spacing=gap_x)

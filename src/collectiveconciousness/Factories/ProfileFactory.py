@@ -21,7 +21,7 @@ def get_cached_avatar(img_path: str, w: int, h: int) -> Optional[pygame.Surface]
 
 
 class ProfileCardWidget(ZZZModalPanel):
-    """Kartu Profil Pemain bergaya Zenless Zone Zero Inter-Knot Proxy License."""
+    """Kartu Profil Pemain bergaya Zenless Zone Zero Inter-Knot Proxy License (1080p)."""
 
     def __init__(
         self,
@@ -31,8 +31,8 @@ class ProfileCardWidget(ZZZModalPanel):
         total_production: int = 0,
         starting_resource: int = 0,
         avatar_image_path: Optional[str] = None,
-        width: int = 620,
-        height: int = 296,
+        width: int = 840,
+        height: int = 386,
         style_scope: Optional[dict] = None
     ):
         super().__init__(
@@ -40,15 +40,15 @@ class ProfileCardWidget(ZZZModalPanel):
             height=height,
             title="PROXY LICENSE  //  DOSSIER",
             badge_text="VERIFIED",
-            header_height=44,
+            header_height=54,
             style_scope=style_scope
         )
-        self.av_w, self.av_h = 136, 180
+        self.av_w, self.av_h = 184, 240
         self._avatar_surface = get_cached_avatar(avatar_image_path, self.av_w - 4, self.av_h - 4)
 
-        self._av_tag = UILabel("PROXY ID", font_size=9, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._lbl_name = UILabel(player_name.upper(), font_size=17, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
-        self._lbl_role = UILabel("COMMANDER // INTER-KNOT NETWORK", font_size=10, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._av_tag = UILabel("PROXY ID", font_size=12, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._lbl_name = UILabel(player_name.upper(), font_size=22, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
+        self._lbl_role = UILabel("COMMANDER // INTER-KNOT NETWORK", font_size=13, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
 
         self.add(self._av_tag)
         self.add(self._lbl_name)
@@ -62,7 +62,7 @@ class ProfileCardWidget(ZZZModalPanel):
         ]
         self._stat_tiles: List[ZZZStatCard] = []
         for s_title, s_val, s_col in stat_defs:
-            tile = ZZZStatCard(title=s_title, value_str=s_val, accent_color=s_col, width=192, height=62, style_scope=style_scope)
+            tile = ZZZStatCard(title=s_title, value_str=s_val, accent_color=s_col, width=268, height=82, style_scope=style_scope)
             self._stat_tiles.append(tile)
             self.add(tile)
 
@@ -72,26 +72,26 @@ class ProfileCardWidget(ZZZModalPanel):
         super().reposition_children()
         if not hasattr(self, "_stat_tiles"):
             return
-        av_x, av_y = self.x + 26, self.y + 58
+        av_x, av_y = self.x + 32, self.y + 72
         self._av_tag.set_position(
             av_x + (self.av_w - self._av_tag.width) // 2,
-            av_y + self.av_h + 8 + (22 - self._av_tag.height) // 2
+            av_y + self.av_h + 10 + (28 - self._av_tag.height) // 2
         )
-        right_x = self.x + 196
-        self._lbl_name.set_position(right_x, self.y + 62)
-        self._lbl_role.set_position(right_x, self.y + 88)
+        right_x = self.x + 252
+        self._lbl_name.set_position(right_x, self.y + 74)
+        self._lbl_role.set_position(right_x, self.y + 108)
 
-        grid_y = self.y + 120
+        grid_y = self.y + 148
         for idx, tile in enumerate(self._stat_tiles):
-            tile.set_position(right_x + (idx % 2) * 204, grid_y + (idx // 2) * 74)
+            tile.set_position(right_x + (idx % 2) * 284, grid_y + (idx // 2) * 96)
 
     def do_render(self, surface: pygame.Surface):
         super().do_render(surface)
-        av_x, av_y = self.x + 26, self.y + 58
-        draw_zzz_box(surface, pygame.Rect(av_x, av_y, self.av_w, self.av_h), bg_color=ZZZ_PALETTE["asphalt_dark"], border_color=ZZZ_PALETTE["volt_lime"], shadow_offset=3, border_radius=12)
+        av_x, av_y = self.x + 32, self.y + 72
+        draw_zzz_box(surface, pygame.Rect(av_x, av_y, self.av_w, self.av_h), bg_color=ZZZ_PALETTE["asphalt_dark"], border_color=ZZZ_PALETTE["volt_lime"], shadow_offset=4, border_radius=14)
         if self._avatar_surface:
             surface.blit(self._avatar_surface, (av_x + 2, av_y + 2))
-        draw_skew_tag(surface, pygame.Rect(av_x + 18, av_y + self.av_h + 8, self.av_w - 36, 22), ZZZ_PALETTE["street_orange"], ZZZ_PALETTE["ink_black"], skew=6)
+        draw_skew_tag(surface, pygame.Rect(av_x + 24, av_y + self.av_h + 10, self.av_w - 48, 28), ZZZ_PALETTE["street_orange"], ZZZ_PALETTE["ink_black"], skew=7)
 
 
 class ProfileFactory:

@@ -1,5 +1,5 @@
 import pygame
-from typing import Optional, Tuple, Dict, List
+from typing import Optional, Tuple, Dict, List, Any
 from .MusicManager import MusicManager
 from .SFXManager import SFXManager
 from .Factories.UIFactory import (
@@ -22,6 +22,16 @@ from .Essentials.DecalManager import DecalManager
 from .Database.Database import write_db, read_db, UnitConstruct
 
 
+def _parse_bool(val: Any, default: bool = False) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        return val.strip().lower() in ("true", "1", "yes", "on")
+    return default
+
+
 class UICore:
     def __init__(self, config_file: str = "src/collectiveconciousness/Configs.json"):
         pygame.init()
@@ -41,20 +51,29 @@ class UICore:
         self.ui_config = self.json_mgr.load_config()
 
         win_cfg = self.ui_config.get("window", {
-            "width": 1024,
-            "height": 600,
+            "width": 1600,
+            "height": 900,
             "title": "Collective Consciousness",
             "bg_color": [18, 22, 28],
+            "fullscreen": False,
         })
 
-        self.windowed_size: Tuple[int, int] = (win_cfg["width"], win_cfg["height"])
+        # Pastikan ukuran windowed tidak menyamai/melebihi resolusi desktop agar tidak auto-maximize
+        req_w = int(win_cfg.get("width", 1600))
+        req_h = int(win_cfg.get("height", 900))
+        self.windowed_size: Tuple[int, int] = self._clamp_windowed_size(req_w, req_h)
         self.width, self.height = self.windowed_size
-        self.title = win_cfg["title"]
-        self.bg_color = tuple(win_cfg["bg_color"])
-        self.fullscreen = bool(db_fullscreen) if db_fullscreen is not None else bool(win_cfg.get("fullscreen", False))
+        self.title = win_cfg.get("title", "Collective Consciousness")
+        self.bg_color = tuple(win_cfg.get("bg_color", [18, 22, 28]))
+
+        # Default strictly Windowed (False) kecuali eksplisit True di DB/Config
+        if db_fullscreen is not None:
+            self.fullscreen = _parse_bool(db_fullscreen, default=False)
+        else:
+            self.fullscreen = _parse_bool(win_cfg.get("fullscreen", False), default=False)
+
         self.bg_image: Optional[pygame.Surface] = None
 
-        # Set display mode lebih awal agar .convert() / .convert_alpha() aktif saat Startup Cache
         self._apply_display_mode(rebuild=False)
         pygame.display.set_caption(self.title)
 
@@ -73,12 +92,12 @@ class UICore:
         self.profile_factory = ProfileFactory(ui_factory=self.factory)
         self.research_show_factory = ResearchShowFactory(ui_factory=self.factory)
 
-        # Overlay Font & Static Surface Cache (Mencegah SysFont dipanggil 60x/detik)
-        self._overlay_font = UIAssetCache.get_font("Segoe UI", 11, True)
+        # Overlay Font & Static Surface Cache
+        self._overlay_font = UIAssetCache.get_font("Segoe UI", 14, True)
         self.version_text = "Collective Conciousness Alpha"
-        self._version_surf = self._overlay_font.render(self.version_text, True, (140, 150, 168))
+        self._version_surf = self._overlay_font.render(self.version_text, True, (176, 182, 196))
         self._last_fps_drawn = -1
-        self._fps_surf = self._overlay_font.render("FPS 0", True, (220, 220, 220))
+        self._fps_surf = self._overlay_font.render("FPS 0", True, (240, 240, 235))
 
         # State Routing
         self.active_research_show_modal: Optional[UIWidget] = None
@@ -90,12 +109,21 @@ class UICore:
         # Persistent Top/Bottom HUD Dock
         self._nav_dock = self.main_menu_factory.create_top_bar(on_nav_click=self.switch_main_page)
 
-        # CACHE ON STARTUP: Warmup seluruh aset gambar, font, gradasi, dan pre-build halaman UI
         self._warmup_startup()
         self._rebuild_ui()
 
+    def _clamp_windowed_size(self, target_w: int, target_h: int) -> Tuple[int, int]:
+        """Membatasi ukuran window agar muat di dalam desktop (menyisakan ruang titlebar & taskbar)."""
+        info = pygame.display.Info()
+        desk_w = info.current_w if info.current_w > 0 else 1920
+        desk_h = info.current_h if info.current_h > 0 else 1080
+        max_w = max(1280, int(desk_w * 0.90))
+        max_h = max(720, int(desk_h * 0.88))
+        if target_w >= desk_w or target_h >= desk_h:
+            return (min(1600, max_w), min(900, max_h))
+        return (min(target_w, max_w), min(target_h, max_h))
+
     def _collect_startup_asset_paths(self) -> Tuple[List[str], List[str]]:
-        """Mengumpulkan seluruh path portrait unit & thumbnail campaign untuk di-cache saat startup."""
         portrait_paths: List[str] = [self.profile_factory.avatar_path]
 
         for unit_name in DEFAULT_LOADOUT_UNITS:
@@ -130,7 +158,6 @@ class UICore:
         return portrait_paths, thumb_paths
 
     def _warmup_startup(self):
-        """Eksekusi Cache on Startup untuk seluruh aset & instans halaman UI."""
         portrait_paths, thumb_paths = self._collect_startup_asset_paths()
 
         grad_specs = [
@@ -138,12 +165,12 @@ class UICore:
             for t in RANK_THEMES.values()
         ]
         stripe_specs = [
-            (906, 58, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
-            (936, 58, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
-            (976, 56, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
-            (846, 54, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
-            (616, 42, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
-            (556, 46, ZZZ_PALETTE["card_surface"], (25, 27, 34), 8, 8, 12),
+            (1236, 68, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
+            (1356, 68, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
+            (1376, 66, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
+            (1216, 66, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
+            (836, 52, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
+            (756, 58, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
         ]
 
         self.factory.warmup_cache(
@@ -153,7 +180,6 @@ class UICore:
             stripe_specs=stripe_specs,
         )
 
-        # Pre-build halaman utama & seluruh tab campaign Lobby ke RAM saat Startup
         for sub_key in self.main_menu_factory.campaigns_data.keys():
             self._lobby_subpage_cache[sub_key] = self.main_menu_factory.create_lobby_page(
                 current_sub_page=sub_key,
@@ -167,11 +193,12 @@ class UICore:
     def _apply_display_mode(self, rebuild: bool = True):
         if self.fullscreen:
             try:
-                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                self.screen = pygame.display.set_mode((1920, 1080), pygame.FULLSCREEN)
             except pygame.error:
-                info = pygame.display.Info()
-                self.screen = pygame.display.set_mode((info.current_w, info.current_h), pygame.FULLSCREEN)
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
+            safe_w, safe_h = self._clamp_windowed_size(*self.windowed_size)
+            self.windowed_size = (safe_w, safe_h)
             self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
 
         self.width, self.height = self.screen.get_size()
@@ -183,7 +210,7 @@ class UICore:
         if self.fullscreen == enabled:
             return
         if enabled:
-            self.windowed_size = (self.width, self.height)
+            self.windowed_size = self._clamp_windowed_size(self.width, self.height)
         self.fullscreen = enabled
         try:
             write_db("settings", sub_domain="Game", key="Fullscreen", value=self.fullscreen)
@@ -228,7 +255,7 @@ class UICore:
                 on_refresh=self._refresh_settings_page,
             )
         else:
-            widget = self.factory.create_label("PAGE NOT FOUND", font_size=18)
+            widget = self.factory.create_label("PAGE NOT FOUND", font_size=22)
 
         self._page_cache[page_name] = widget
         return widget
@@ -238,11 +265,9 @@ class UICore:
         self._rebuild_ui()
 
     def _rebuild_ui(self):
-        """Merangkai ulang Anchor Layout menggunakan halaman yang sudah di-cache di RAM."""
         self.root_anchor = UIAnchorLayout(width=self.width, height=self.height)
         self.bg_image = self.decal_mgr.get_background("MainMenu.jpg", size=(self.width, self.height))
 
-        # Sinkronkan mata uang & tab aktif pada Dock persisten
         bp, dm, cs = self.main_menu_factory._read_profile_currencies()
         self._nav_dock.refresh_currencies(bp, dm, cs)
         self._nav_dock.set_active_page(self.current_main_page)
@@ -250,12 +275,12 @@ class UICore:
 
         content_widget = self._get_or_create_page(self.current_main_page)
         if self.current_main_page == "Lobby":
-            self.root_anchor.add(anchor_x="center", anchor_y="top", align_x=0, align_y=55, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="top", align_x=0, align_y=76, child=content_widget)
         else:
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=content_widget)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-14, child=content_widget)
 
         if self.current_main_page == "Research" and self.active_research_show_modal:
-            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-10, child=self.active_research_show_modal)
+            self.root_anchor.add(anchor_x="center", anchor_y="center", align_x=0, align_y=-14, child=self.active_research_show_modal)
 
     def switch_main_page(self, page_name: str):
         if self.current_main_page != page_name:
@@ -299,10 +324,10 @@ class UICore:
     def _draw_overlays(self):
         if self.fps_counter != self._last_fps_drawn:
             self._last_fps_drawn = self.fps_counter
-            self._fps_surf = self._overlay_font.render(f"FPS {self.fps_counter}", True, (220, 220, 220))
+            self._fps_surf = self._overlay_font.render(f"FPS {self.fps_counter}", True, (240, 240, 235))
 
-        self.screen.blit(self._fps_surf, (self.width - self._fps_surf.get_width() - 12, 46))
-        self.screen.blit(self._version_surf, (self.width - self._version_surf.get_width() - 14, self.height - 88))
+        self.screen.blit(self._fps_surf, (self.width - self._fps_surf.get_width() - 20, 62))
+        self.screen.blit(self._version_surf, (self.width - self._version_surf.get_width() - 22, self.height - 110))
 
     def on_draw(self):
         if getattr(self, "bg_image", None):

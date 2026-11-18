@@ -24,12 +24,12 @@ SHOP_CONFIG = {
         "new_tag": "NEW",
         "owned_tag": "OWNED",
     },
-    "modal_width": 980,
-    "modal_height": 512,
-    "slice_width": 144,
-    "slice_height": 348,
-    "slice_spacing": 10,
-    "scroll_step": 154,
+    "modal_width": 1380,
+    "modal_height": 680,
+    "slice_width": 204,
+    "slice_height": 468,
+    "slice_spacing": 14,
+    "scroll_step": 218,
 }
 
 RANK_THEMES: Dict[str, Dict[str, Tuple[int, int, int]]] = {
@@ -74,22 +74,22 @@ class CharacterSliceCardWidget(ZZZInteractiveWidget):
         self.price = int(char_data.get("price", 500))
 
         inner_w = width - 6
-        inner_h = max(12, (inner_w * 4) // 3)
-        self.port_h = inner_h + 6
+        inner_h = max(16, (inner_w * 4) // 3)
+        self.port_h = inner_h + 8
         self._portrait_surf = get_cached_unit_image(resolve_portrait_path(char_data), inner_w, inner_h)
         self._bg_surf = UIAssetCache.get_vertical_gradient(
-            width, height, self.theme["top"], self.theme["mid"], self.theme["bot"], self.theme["dot"], border_radius=12
+            width, height, self.theme["top"], self.theme["mid"], self.theme["bot"], self.theme["dot"], border_radius=14
         )
 
         status_txt = SHOP_CONFIG["texts"]["owned_tag"] if self.is_owned else (SHOP_CONFIG["texts"]["new_tag"] if self.is_new else str(char_data.get("sub_domain", "AGENT")).upper())
         status_col = ZZZ_PALETTE["ink_black"] if (self.is_owned or self.is_new) else ZZZ_PALETTE["off_white"]
         price_str = "OWNED" if self.is_owned else f"{'DM' if self.currency.lower() == 'diamond' else 'CASH'} {self.price}"
 
-        self._rank_lbl = UILabel(f"{self.rank}-RANK", font_size=10, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._tag_lbl = UILabel(status_txt, font_size=9, text_color=status_col, is_bold=True, style_scope=style_scope)
-        self._name_lbl = UILabel(str(char_data.get("name", "Agent")).upper(), font_size=11, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self._class_lbl = UILabel(str(char_data.get("sub_domain", "UNIT")).upper(), font_size=9, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._price_lbl = UILabel(price_str, font_size=10, text_color=ZZZ_PALETTE["volt_lime"] if self.is_owned else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._rank_lbl = UILabel(f"{self.rank}-RANK", font_size=13, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._tag_lbl = UILabel(status_txt, font_size=12, text_color=status_col, is_bold=True, style_scope=style_scope)
+        self._name_lbl = UILabel(str(char_data.get("name", "Agent")).upper(), font_size=15, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._class_lbl = UILabel(str(char_data.get("sub_domain", "UNIT")).upper(), font_size=12, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._price_lbl = UILabel(price_str, font_size=13, text_color=ZZZ_PALETTE["volt_lime"] if self.is_owned else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
 
         for lbl in (self._rank_lbl, self._tag_lbl, self._name_lbl, self._class_lbl, self._price_lbl):
             self.add(lbl)
@@ -114,47 +114,47 @@ class CharacterSliceCardWidget(ZZZInteractiveWidget):
         self.selected = selected
 
     def reposition_children(self):
-        self._rank_lbl.set_position(self.x + 14, self.y + 9)
-        self._tag_lbl.set_position(self.x + (self.width - self._tag_lbl.width) // 2, self.y + self.port_h - 8)
-        self._name_lbl.set_position(self.x + (self.width - self._name_lbl.width) // 2, self.y + self.port_h + 22)
-        self._class_lbl.set_position(self.x + (self.width - self._class_lbl.width) // 2, self.y + self.port_h + 41)
-        pill_y = self.y + self.height - 28
+        self._rank_lbl.set_position(self.x + 18, self.y + 11)
+        self._tag_lbl.set_position(self.x + (self.width - self._tag_lbl.width) // 2, self.y + self.port_h - 10)
+        self._name_lbl.set_position(self.x + (self.width - self._name_lbl.width) // 2, self.y + self.port_h + 26)
+        self._class_lbl.set_position(self.x + (self.width - self._class_lbl.width) // 2, self.y + self.port_h + 50)
+        pill_y = self.y + self.height - 36
         self._price_lbl.set_position(
-            self.x + (self.width - self._price_lbl.width) // 2 + (5 if not self.is_owned else 0),
-            pill_y + (22 - self._price_lbl.height) // 2
+            self.x + (self.width - self._price_lbl.width) // 2 + (7 if not self.is_owned else 0),
+            pill_y + (28 - self._price_lbl.height) // 2
         )
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        draw_y = y + (-4 if (self.selected or self.hovered) else 0)
-        radius = 12
+        draw_y = y + (-5 if (self.selected or self.hovered) else 0)
+        radius = 14
 
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 3, draw_y + 4, w, h), border_radius=radius)
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 4, draw_y + 5, w, h), border_radius=radius)
         surface.blit(self._bg_surf, (x, draw_y))
-        pygame.draw.rect(surface, (28, 31, 38), (x + 3, draw_y + 3, w - 6, self.port_h - 6), border_top_left_radius=10, border_top_right_radius=10)
+        pygame.draw.rect(surface, (28, 31, 38), (x + 3, draw_y + 3, w - 6, self.port_h - 8), border_top_left_radius=12, border_top_right_radius=12)
         if self._portrait_surf:
             surface.blit(self._portrait_surf, (x + 3, draw_y + 3))
 
         lower_top = draw_y + self.port_h
-        lower_poly = [(x + 1, lower_top + 12), (x + w - 1, lower_top - 4), (x + w - 1, draw_y + h - radius), (x + 1, draw_y + h - radius)]
+        lower_poly = [(x + 1, lower_top + 14), (x + w - 1, lower_top - 5), (x + w - 1, draw_y + h - radius), (x + 1, draw_y + h - radius)]
         pygame.draw.polygon(surface, ZZZ_PALETTE["asphalt_dark"], lower_poly)
         pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (x + 1, draw_y + h - radius * 2, w - 2, radius * 2 - 1), border_bottom_left_radius=radius - 1, border_bottom_right_radius=radius - 1)
-        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 1, lower_top + 12), (x + w - 1, lower_top - 4), 3)
+        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 1, lower_top + 14), (x + w - 1, lower_top - 5), 3)
 
-        draw_skew_tag(surface, pygame.Rect(x + 6, draw_y + 7, 62, 18), self.theme["badge"], ZZZ_PALETTE["ink_black"], skew=5)
+        draw_skew_tag(surface, pygame.Rect(x + 8, draw_y + 9, 76, 22), self.theme["badge"], ZZZ_PALETTE["ink_black"], skew=6)
 
-        tag_w = max(58, self._tag_lbl.width + 20)
+        tag_w = max(72, self._tag_lbl.width + 24)
         tag_bg = ZZZ_PALETTE["volt_lime"] if self.is_owned else (ZZZ_PALETTE["street_orange"] if self.is_new else ZZZ_PALETTE["card_surface"])
-        draw_skew_tag(surface, pygame.Rect(x + (w - tag_w) // 2, lower_top - 10, tag_w, 18), tag_bg, ZZZ_PALETTE["ink_black"], skew=6)
+        draw_skew_tag(surface, pygame.Rect(x + (w - tag_w) // 2, lower_top - 12, tag_w, 22), tag_bg, ZZZ_PALETTE["ink_black"], skew=7)
 
-        pill_x, pill_y, pill_w, pill_h = x + 8, draw_y + h - 28, w - 16, 22
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_hover"] if self.selected else ZZZ_PALETTE["card_surface"], (pill_x, pill_y, pill_w, pill_h), border_radius=7)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (pill_x, pill_y, pill_w, pill_h), width=1, border_radius=7)
+        pill_x, pill_y, pill_w, pill_h = x + 10, draw_y + h - 36, w - 20, 28
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_hover"] if self.selected else ZZZ_PALETTE["card_surface"], (pill_x, pill_y, pill_w, pill_h), border_radius=8)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (pill_x, pill_y, pill_w, pill_h), width=1, border_radius=8)
         if not self.is_owned:
-            pygame.draw.circle(surface, ZZZ_PALETTE["hot_coral"] if self.currency.lower() == "diamond" else ZZZ_PALETTE["volt_lime"], (pill_x + 11, pill_y + pill_h // 2), 4)
+            pygame.draw.circle(surface, ZZZ_PALETTE["hot_coral"] if self.currency.lower() == "diamond" else ZZZ_PALETTE["volt_lime"], (pill_x + 14, pill_y + pill_h // 2), 5)
 
         if self.selected:
-            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + (w - 42) // 2, draw_y - 4, 42, 5), border_radius=3)
+            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + (w - 54) // 2, draw_y - 5, 54, 6), border_radius=3)
         border_col = ZZZ_PALETTE["volt_lime"] if (self.selected or self.hovered) else ZZZ_PALETTE["border_rim"]
         pygame.draw.rect(surface, border_col, (x, draw_y, w, h), width=3 if self.selected else 2, border_radius=radius)
 
@@ -181,14 +181,14 @@ class CharacterShopPanelWidget(ZZZModalPanel):
             title=self.cfg["texts"]["title"],
             subtitle=self.cfg["texts"]["subtitle"],
             badge_text=self._format_wallet_text(),
-            header_height=58,
+            header_height=68,
             shadow_offset=6,
             style_scope=style_scope
         )
 
-        pad_x = 22
+        pad_x = 28
         viewport_w = width - pad_x * 2
-        self.scroll_cards = ZZZScrollContainer(width=viewport_w, height=self.cfg["slice_height"] + 18, axis="horizontal", scroll_speed=self.cfg["scroll_step"], show_scrollbar=False)
+        self.scroll_cards = ZZZScrollContainer(width=viewport_w, height=self.cfg["slice_height"] + 24, axis="horizontal", scroll_speed=self.cfg["scroll_step"], show_scrollbar=False)
 
         slice_w, gap = self.cfg["slice_width"], self.cfg["slice_spacing"]
         total_w = len(characters_data) * slice_w + max(0, len(characters_data) - 1) * gap
@@ -198,14 +198,14 @@ class CharacterShopPanelWidget(ZZZModalPanel):
         for idx, c_data in enumerate(characters_data):
             card = CharacterSliceCardWidget(c_data, index=idx, width=slice_w, height=self.cfg["slice_height"], on_select=self._select_character, style_scope=style_scope)
             self.slice_cards.append(card)
-            self.scroll_cards.add_item(card, rel_x=offset_x + idx * (slice_w + gap), rel_y=6)
+            self.scroll_cards.add_item(card, rel_x=offset_x + idx * (slice_w + gap), rel_y=8)
         self.scroll_cards.set_content_size(total_w)
         self.add(self.scroll_cards)
 
-        self._sel_name_lbl = UILabel("", font_size=14, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
-        self._sel_desc_lbl = UILabel("", font_size=10, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._feedback_lbl = UILabel("", font_size=10, text_color=ZZZ_PALETTE["street_orange"], is_bold=True, style_scope=style_scope)
-        self._btn_recruit = TacticalButton(self.cfg["texts"]["recruit_btn"], width=168, height=36, is_green=True, on_click=self._on_recruit_click, style_scope=style_scope)
+        self._sel_name_lbl = UILabel("", font_size=17, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
+        self._sel_desc_lbl = UILabel("", font_size=13, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._feedback_lbl = UILabel("", font_size=13, text_color=ZZZ_PALETTE["street_orange"], is_bold=True, style_scope=style_scope)
+        self._btn_recruit = TacticalButton(self.cfg["texts"]["recruit_btn"], width=216, height=44, is_green=True, on_click=self._on_recruit_click, style_scope=style_scope)
 
         for w_item in (self._sel_name_lbl, self._sel_desc_lbl, self._feedback_lbl, self._btn_recruit):
             self.add(w_item)
@@ -292,22 +292,22 @@ class CharacterShopPanelWidget(ZZZModalPanel):
         super().reposition_children()
         if not hasattr(self, "scroll_cards"):
             return
-        pad_x = 22
-        self.scroll_cards.set_position(self.x + pad_x, self.y + 66)
-        footer_y = self.y + self.height - 62
-        self._sel_name_lbl.set_position(self.x + pad_x + 12, footer_y + 8)
-        self._sel_desc_lbl.set_position(self.x + pad_x + 12, footer_y + 30)
-        self._btn_recruit.set_position(self.x + self.width - pad_x - self._btn_recruit.width - 8, footer_y + 7)
-        self._feedback_lbl.set_position(self._btn_recruit.x - self._feedback_lbl.width - 16, footer_y + (50 - self._feedback_lbl.height) // 2)
+        pad_x = 28
+        self.scroll_cards.set_position(self.x + pad_x, self.y + 82)
+        footer_y = self.y + self.height - 78
+        self._sel_name_lbl.set_position(self.x + pad_x + 16, footer_y + 10)
+        self._sel_desc_lbl.set_position(self.x + pad_x + 16, footer_y + 38)
+        self._btn_recruit.set_position(self.x + self.width - pad_x - self._btn_recruit.width - 12, footer_y + 10)
+        self._feedback_lbl.set_position(self._btn_recruit.x - self._feedback_lbl.width - 20, footer_y + (64 - self._feedback_lbl.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
         super().do_render(surface)
-        pad_x = 22
-        footer_y = self.y + self.height - 62
-        footer_rect = pygame.Rect(self.x + pad_x, footer_y, self.width - pad_x * 2, 50)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], footer_rect, border_radius=10)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], footer_rect, width=1, border_radius=10)
-        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (self.x + pad_x, footer_y, 6, 50), border_top_left_radius=10, border_bottom_left_radius=10)
+        pad_x = 28
+        footer_y = self.y + self.height - 78
+        footer_rect = pygame.Rect(self.x + pad_x, footer_y, self.width - pad_x * 2, 64)
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], footer_rect, border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], footer_rect, width=1, border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (self.x + pad_x, footer_y, 7, 64), border_top_left_radius=12, border_bottom_left_radius=12)
 
 
 class ShopFactory:

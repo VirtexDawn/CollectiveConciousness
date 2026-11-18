@@ -19,17 +19,17 @@ ALMANAC_CONFIG = {
         "title": "UNIT ARCHIVE  //  ALMANAC",
         "subtitle": "DIVISION DIRECTORY & PROGRESSION TREE  //  SELECT CARD FOR INTEL",
     },
-    "modal_width": 940,
-    "modal_height": 520,
-    "card_width": 124,
-    "card_height": 188,
-    "branch_spacing_x": 176,
-    "branch_spacing_y": 16,
-    "category_spacing_y": 34,
-    "scroll_speed": 28.0,
+    "modal_width": 1360,
+    "modal_height": 720,
+    "card_width": 176,
+    "card_height": 256,
+    "branch_spacing_x": 244,
+    "branch_spacing_y": 22,
+    "category_spacing_y": 44,
+    "scroll_speed": 36.0,
     "unlocked_line_color": ZZZ_PALETTE["volt_lime"],
     "locked_line_color": (68, 74, 88),
-    "line_width": 3,
+    "line_width": 4,
 }
 
 RESEARCH_CONFIG = ALMANAC_CONFIG
@@ -68,25 +68,25 @@ def get_roman_tier(depth: int) -> str:
 
 
 class AlmanacCategoryHeaderWidget(UIWidget):
-    def __init__(self, category_name: str, unit_count: int, accent_color: Tuple[int, int, int], width: int = 860, height: int = 30, style_scope: Optional[dict] = None):
+    def __init__(self, category_name: str, unit_count: int, accent_color: Tuple[int, int, int], width: int = 1260, height: int = 38, style_scope: Optional[dict] = None):
         super().__init__(width=width, height=height)
         self.accent_color = accent_color
-        self._title_lbl = UILabel(category_name.upper(), font_size=12, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._count_lbl = UILabel(f"{unit_count} UNIT{'S' if unit_count != 1 else ''}", font_size=10, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._title_lbl = UILabel(category_name.upper(), font_size=15, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._count_lbl = UILabel(f"{unit_count} UNIT{'S' if unit_count != 1 else ''}", font_size=13, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.add(self._title_lbl)
         self.add(self._count_lbl)
         self.reposition_children()
 
     def reposition_children(self):
-        self._title_lbl.set_position(self.x + 18, self.y + (self.height - self._title_lbl.height) // 2)
-        self._count_lbl.set_position(self.x + self.width - self._count_lbl.width - 16, self.y + (self.height - self._count_lbl.height) // 2)
+        self._title_lbl.set_position(self.x + 22, self.y + (self.height - self._title_lbl.height) // 2)
+        self._count_lbl.set_position(self.x + self.width - self._count_lbl.width - 20, self.y + (self.height - self._count_lbl.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (x, y, w, h), border_radius=8)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (x, y, w, h), width=1, border_radius=8)
-        tag_w = max(116, self._title_lbl.width + 28)
-        draw_skew_tag(surface, pygame.Rect(x + 2, y + 2, tag_w, h - 4), self.accent_color, ZZZ_PALETTE["ink_black"], skew=8)
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (x, y, w, h), border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (x, y, w, h), width=1, border_radius=10)
+        tag_w = max(148, self._title_lbl.width + 34)
+        draw_skew_tag(surface, pygame.Rect(x + 2, y + 2, tag_w, h - 4), self.accent_color, ZZZ_PALETTE["ink_black"], skew=9)
 
 
 class _AlmanacTreeScrollViewport(ZZZScrollContainer):
@@ -109,8 +109,8 @@ class _AlmanacTreeScrollViewport(ZZZScrollContainer):
                 pygame.draw.line(surface, col, (p_x, p_y), (mid_x, p_y), line_w)
                 pygame.draw.line(surface, col, (mid_x, p_y), (mid_x, c_y), line_w)
                 pygame.draw.line(surface, col, (mid_x, c_y), (c_x, c_y), line_w)
-                pygame.draw.circle(surface, col, (mid_x, p_y), 4)
-                pygame.draw.circle(surface, col, (mid_x, c_y), 4)
+                pygame.draw.circle(surface, col, (mid_x, p_y), 5)
+                pygame.draw.circle(surface, col, (mid_x, c_y), 5)
 
 
 class AlmanacPanelWidget(ZZZModalPanel):
@@ -134,11 +134,11 @@ class AlmanacPanelWidget(ZZZModalPanel):
             title=self.cfg["texts"]["title"],
             subtitle=self.cfg["texts"]["subtitle"],
             badge_text=f"CATALOGED  {unlocked_units} / {total_units}",
-            header_height=60,
+            header_height=70,
             style_scope=style_scope
         )
 
-        self.scroll_view = _AlmanacTreeScrollViewport(width=width - 12, height=height - 68, cfg=self.cfg)
+        self.scroll_view = _AlmanacTreeScrollViewport(width=width - 16, height=height - 80, cfg=self.cfg)
         self._build_tree()
         self.add(self.scroll_view)
         self.reposition_children()
@@ -162,14 +162,14 @@ class AlmanacPanelWidget(ZZZModalPanel):
         return total, unlocked
 
     def _build_tree(self):
-        start_x, curr_y = 24, 14
+        start_x, curr_y = 32, 18
         for cat_name, root_nodes in self.categories_data.items():
             if not root_nodes:
                 continue
             cat_total, _ = self._count_tree_nodes(root_nodes)
-            header = AlmanacCategoryHeaderWidget(cat_name, cat_total, get_category_accent_color(cat_name), width=self.width - 68, style_scope=self.style_scope)
+            header = AlmanacCategoryHeaderWidget(cat_name, cat_total, get_category_accent_color(cat_name), width=self.width - 84, style_scope=self.style_scope)
             self.scroll_view.add_item(header, rel_x=start_x, rel_y=curr_y)
-            curr_y += 40
+            curr_y += 50
 
             for root_node in root_nodes:
                 root_node["sub_domain"] = root_node.get("sub_domain") or cat_name
@@ -209,7 +209,7 @@ class AlmanacPanelWidget(ZZZModalPanel):
     def reposition_children(self):
         super().reposition_children()
         if hasattr(self, "scroll_view"):
-            self.scroll_view.set_position(self.x + 6, self.y + 62)
+            self.scroll_view.set_position(self.x + 8, self.y + 72)
 
 
 class AlmanacFactory:

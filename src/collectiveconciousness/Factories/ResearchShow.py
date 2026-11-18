@@ -27,12 +27,12 @@ ALMANAC_SHOW_CONFIG = {
         "no_passives": "No Passive Traits Equipped",
         "no_weapons": "No Active Armament Data",
     },
-    "modal_width": 850,
-    "modal_height": 516,
-    "padding_x": 20,
-    "left_col_width": 196,
-    "portrait_height": 260,
-    "scroll_speed": 26.0,
+    "modal_width": 1220,
+    "modal_height": 720,
+    "padding_x": 26,
+    "left_col_width": 264,
+    "portrait_height": 344,
+    "scroll_speed": 34.0,
 }
 
 RESEARCH_SHOW_CONFIG = ALMANAC_SHOW_CONFIG
@@ -131,7 +131,7 @@ def resolve_full_unit_data(unit_data: Dict) -> Dict:
 
 
 class PassiveBlockWidget(UIWidget):
-    def __init__(self, passive_name: str, is_empty: bool = False, width: int = 260, style_scope: Optional[dict] = None):
+    def __init__(self, passive_name: str, is_empty: bool = False, width: int = 360, style_scope: Optional[dict] = None):
         self.is_empty = is_empty
         display_name, badge_text, desc_text = passive_name, ("NONE" if is_empty else "PASSIVE"), ""
 
@@ -148,10 +148,10 @@ class PassiveBlockWidget(UIWidget):
                 if parts[1].strip().replace(".", "", 1).isdigit():
                     display_name, badge_text = parts[0].strip(), parts[1].strip()
 
-        super().__init__(width=width, height=34 if is_empty else (50 if desc_text else 36))
-        self._lbl_name = UILabel(display_name.upper(), font_size=11, text_color=ZZZ_PALETTE["text_muted"] if is_empty else ZZZ_PALETTE["off_white"], is_bold=not is_empty, style_scope=style_scope)
-        self._lbl_tag = UILabel(badge_text, font_size=10, text_color=ZZZ_PALETTE["text_muted"] if is_empty else ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._lbl_desc = UILabel(desc_text, font_size=9, text_color=ZZZ_PALETTE["text_muted"], style_scope=style_scope) if desc_text else None
+        super().__init__(width=width, height=42 if is_empty else (62 if desc_text else 44))
+        self._lbl_name = UILabel(display_name.upper(), font_size=14, text_color=ZZZ_PALETTE["text_muted"] if is_empty else ZZZ_PALETTE["off_white"], is_bold=not is_empty, style_scope=style_scope)
+        self._lbl_tag = UILabel(badge_text, font_size=12, text_color=ZZZ_PALETTE["text_muted"] if is_empty else ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._lbl_desc = UILabel(desc_text, font_size=12, text_color=ZZZ_PALETTE["text_muted"], style_scope=style_scope) if desc_text else None
         self.add(self._lbl_name)
         self.add(self._lbl_tag)
         if self._lbl_desc:
@@ -160,45 +160,45 @@ class PassiveBlockWidget(UIWidget):
 
     def reposition_children(self):
         if self._lbl_desc:
-            self._lbl_name.set_position(self.x + 14, self.y + 7)
-            self._lbl_tag.set_position(self.x + self.width - self._lbl_tag.width - 14, self.y + 7)
-            self._lbl_desc.set_position(self.x + 14, self.y + 27)
+            self._lbl_name.set_position(self.x + 16, self.y + 8)
+            self._lbl_tag.set_position(self.x + self.width - self._lbl_tag.width - 18, self.y + 9)
+            self._lbl_desc.set_position(self.x + 16, self.y + 33)
         else:
-            self._lbl_name.set_position(self.x + 14, self.y + (self.height - self._lbl_name.height) // 2)
-            self._lbl_tag.set_position(self.x + self.width - self._lbl_tag.width - 14, self.y + (self.height - self._lbl_tag.height) // 2)
+            self._lbl_name.set_position(self.x + 16, self.y + (self.height - self._lbl_name.height) // 2)
+            self._lbl_tag.set_position(self.x + self.width - self._lbl_tag.width - 18, self.y + (self.height - self._lbl_tag.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"] if self.is_empty else ZZZ_PALETTE["card_surface"], self.rect, border_radius=9)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=9)
+        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"] if self.is_empty else ZZZ_PALETTE["card_surface"], self.rect, border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=10)
         if not self.is_empty:
-            pw = self._lbl_tag.width + 18
-            py = (self.y + 5) if self._lbl_desc else (self.y + (self.height - 19) // 2)
-            draw_skew_tag(surface, pygame.Rect(self.x + self.width - pw - 6, py, pw, 19), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=5)
+            pw = self._lbl_tag.width + 24
+            py = (self.y + 6) if self._lbl_desc else (self.y + (self.height - 23) // 2)
+            draw_skew_tag(surface, pygame.Rect(self.x + self.width - pw - 6, py, pw, 23), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=6)
 
 
 class WeaponStatBoxWidget(UIWidget):
-    def __init__(self, label: str, value: str, accent: Tuple[int, int, int], width: int = 120, height: int = 46, style_scope: Optional[dict] = None):
+    def __init__(self, label: str, value: str, accent: Tuple[int, int, int], width: int = 160, height: int = 56, style_scope: Optional[dict] = None):
         super().__init__(width=width, height=height)
         self.accent = accent
         short = "ARMOR PEN" if label.upper() == "ARMOR PENETRATION" else label.upper()
-        self._lbl_k = UILabel(short, font_size=9, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._lbl_v = UILabel(value, font_size=13, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._lbl_k = UILabel(short, font_size=11, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._lbl_v = UILabel(value, font_size=16, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.add(self._lbl_k)
         self.add(self._lbl_v)
         self.reposition_children()
 
     def reposition_children(self):
-        self._lbl_k.set_position(self.x + 12, self.y + 6)
-        self._lbl_v.set_position(self.x + 12, self.y + 22)
+        self._lbl_k.set_position(self.x + 14, self.y + 7)
+        self._lbl_v.set_position(self.x + 14, self.y + 26)
 
     def do_render(self, surface: pygame.Surface):
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], self.rect, border_radius=8)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=8)
-        pygame.draw.rect(surface, self.accent, (self.x + 1, self.y + 7, 4, self.height - 14), border_radius=2)
+        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], self.rect, border_radius=9)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=9)
+        pygame.draw.rect(surface, self.accent, (self.x + 1, self.y + 8, 5, self.height - 16), border_radius=3)
 
 
 class WeaponCardWidget(UIWidget):
-    def __init__(self, weapon_dict: Dict[str, Any], index: int = 0, width: int = 540, style_scope: Optional[dict] = None):
+    def __init__(self, weapon_dict: Dict[str, Any], index: int = 0, width: int = 760, style_scope: Optional[dict] = None):
         w_name = weapon_dict.get("Name") or weapon_dict.get("name") or f"Ability #{index + 1}"
         ab_id = weapon_dict.get("AbilityID") or weapon_dict.get("ability_id") or weapon_dict.get("id")
         sub_dom = weapon_dict.get("sub_domain")
@@ -221,7 +221,7 @@ class WeaponCardWidget(UIWidget):
 
         specs.sort(key=lambda it: (next((i for i, p in enumerate(WEAPON_STAT_PRIORITY) if it[0] == p or p in it[0]), 99), it[0]))
 
-        cols, pad_x, gap_x, gap_y, box_h = 4, 12, 8, 7, 46
+        cols, pad_x, gap_x, gap_y, box_h = 4, 14, 10, 9, 56
         inner_w = width - pad_x * 2
         single_w = (inner_w - gap_x * (cols - 1)) // cols
         placements, cur_col, cur_row = [], 0, 0
@@ -231,21 +231,21 @@ class WeaponCardWidget(UIWidget):
             if cur_col + span > cols:
                 cur_row += 1
                 cur_col = 0
-            placements.append((pad_x + cur_col * (single_w + gap_x), 38 + cur_row * (box_h + gap_y), single_w * span + gap_x * (span - 1), l_str, v_str, acc))
+            placements.append((pad_x + cur_col * (single_w + gap_x), 46 + cur_row * (box_h + gap_y), single_w * span + gap_x * (span - 1), l_str, v_str, acc))
             cur_col += span
             if cur_col >= cols:
                 cur_row += 1
                 cur_col = 0
 
         total_rows = max(1, (cur_row + 1) if (cur_col > 0 or not placements) else cur_row)
-        super().__init__(width=width, height=38 + total_rows * box_h + (total_rows - 1) * gap_y + 12)
+        super().__init__(width=width, height=46 + total_rows * box_h + (total_rows - 1) * gap_y + 14)
 
-        self._w_slot = UILabel(f"SLOT 0{index + 1}", font_size=10, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._w_title = UILabel(str(w_name).upper(), font_size=12, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._w_slot = UILabel(f"SLOT 0{index + 1}", font_size=12, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._w_title = UILabel(str(w_name).upper(), font_size=15, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.cat_text = str(sub_dom).upper() if sub_dom else ""
-        self._w_cat = UILabel(self.cat_text, font_size=9, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._w_cat = UILabel(self.cat_text, font_size=11, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
         self.id_text = f"ID #{ab_id}" if ab_id is not None else ""
-        self._w_id = UILabel(self.id_text, font_size=9, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._w_id = UILabel(self.id_text, font_size=11, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
 
         self.add(self._w_slot)
         self.add(self._w_title)
@@ -258,7 +258,7 @@ class WeaponCardWidget(UIWidget):
         if not placements:
             fb = WeaponStatBoxWidget("TYPE", "Standard Combat Ability", ZZZ_PALETTE["volt_lime"], width=inner_w, height=box_h, style_scope=style_scope)
             self.add(fb)
-            self._stat_boxes.append((fb, pad_x, 38))
+            self._stat_boxes.append((fb, pad_x, 46))
         else:
             for rx, ry, bw, l_str, v_str, acc in placements:
                 sb = WeaponStatBoxWidget(l_str, v_str, acc, width=bw, height=box_h, style_scope=style_scope)
@@ -267,30 +267,30 @@ class WeaponCardWidget(UIWidget):
         self.reposition_children()
 
     def reposition_children(self):
-        self._w_slot.set_position(self.x + 20, self.y + 9)
-        self._w_title.set_position(self.x + 82, self.y + 8)
-        rc = self.x + self.width - 14
+        self._w_slot.set_position(self.x + 24, self.y + 10)
+        self._w_title.set_position(self.x + 102, self.y + 9)
+        rc = self.x + self.width - 18
         if self.id_text:
-            self._w_id.set_position(rc - self._w_id.width, self.y + 9)
-            rc -= (self._w_id.width + 18)
+            self._w_id.set_position(rc - self._w_id.width, self.y + 11)
+            rc -= (self._w_id.width + 22)
         if self.cat_text:
-            self._w_cat.set_position(rc - self._w_cat.width, self.y + 9)
+            self._w_cat.set_position(rc - self._w_cat.width, self.y + 11)
         for box, rx, ry in self._stat_boxes:
             box.set_position(self.x + rx, self.y + ry)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=10)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], self.rect, border_radius=10)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=10)
-        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 10, y + 30), (x + w - 10, y + 30), 2)
-        draw_skew_tag(surface, pygame.Rect(x + 12, y + 7, 60, 17), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=5)
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], self.rect, border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=12)
+        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 12, y + 37), (x + w - 12, y + 37), 2)
+        draw_skew_tag(surface, pygame.Rect(x + 14, y + 8, 76, 21), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=6)
         if self.cat_text:
-            draw_skew_tag(surface, pygame.Rect(self._w_cat.x - 9, y + 7, self._w_cat.width + 18, 17), ZZZ_PALETTE["street_orange"], ZZZ_PALETTE["ink_black"], skew=5)
+            draw_skew_tag(surface, pygame.Rect(self._w_cat.x - 11, y + 8, self._w_cat.width + 22, 21), ZZZ_PALETTE["street_orange"], ZZZ_PALETTE["ink_black"], skew=6)
 
 
 class AlmanacShowWidget(ZZZModalPanel):
-    """Panel Modal Almanac Dossier bergaya Zenless Zone Zero."""
+    """Panel Modal Almanac Dossier bergaya Zenless Zone Zero (1080p)."""
 
     def __init__(
         self,
@@ -315,7 +315,7 @@ class AlmanacShowWidget(ZZZModalPanel):
             height=height,
             title=self.cfg["texts"]["title_prefix"].format(unit_name=u_name),
             subtitle=f"DIVISION: {div_val}   //   TIER {tier_val}   //   UNIT ID #{uid_val}",
-            header_height=56,
+            header_height=68,
             shadow_offset=6,
             on_close=(lambda e=None: on_close()) if on_close else None,
             style_scope=style_scope
@@ -328,85 +328,85 @@ class AlmanacShowWidget(ZZZModalPanel):
         class_list = stats.get("Class") if isinstance(stats.get("Class"), list) else []
         class_str = " / ".join(str(c).upper() for c in class_list) if class_list else div_val
 
-        self._status_lbl = UILabel("STATUS: UNLOCKED" if self.is_unlocked else "STATUS: LOCKED", font_size=11, text_color=ZZZ_PALETTE["ink_black"] if self.is_unlocked else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self._tier_lbl = UILabel(f"TIER {tier_val}", font_size=10, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._cls_t = UILabel("UNIT CLASSIFICATION", font_size=9, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._cls_v = UILabel(class_str, font_size=13, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
-        self._div_t = UILabel("BRANCH DIVISION", font_size=9, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._div_v = UILabel(div_val, font_size=13, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._status_lbl = UILabel("STATUS: UNLOCKED" if self.is_unlocked else "STATUS: LOCKED", font_size=14, text_color=ZZZ_PALETTE["ink_black"] if self.is_unlocked else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._tier_lbl = UILabel(f"TIER {tier_val}", font_size=13, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
+        self._cls_t = UILabel("UNIT CLASSIFICATION", font_size=11, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._cls_v = UILabel(class_str, font_size=16, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=style_scope)
+        self._div_t = UILabel("BRANCH DIVISION", font_size=11, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._div_v = UILabel(div_val, font_size=16, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
 
         for w_item in (self._status_lbl, self._tier_lbl, self._cls_t, self._cls_v, self._div_t, self._div_v):
             self.add(w_item)
 
-        right_w = width - left_w - 52
-        self.scroll_details = ZZZScrollContainer(width=right_w, height=height - 78, axis="vertical", scroll_speed=self.cfg["scroll_speed"])
+        right_w = width - left_w - 68
+        self.scroll_details = ZZZScrollContainer(width=right_w, height=height - 96, axis="vertical", scroll_speed=self.cfg["scroll_speed"])
         self._build_sections(right_w, stats)
         self.add(self.scroll_details)
         self.reposition_children()
 
     def _add_header(self, title: str, curr_y: int) -> int:
-        lbl = UILabel(f"//  {title}", font_size=11, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=self.style_scope)
-        self.scroll_details.add_item(lbl, rel_x=6, rel_y=curr_y)
-        return curr_y + 20
+        lbl = UILabel(f"//  {title}", font_size=14, text_color=ZZZ_PALETTE["volt_lime"], is_bold=True, style_scope=self.style_scope)
+        self.scroll_details.add_item(lbl, rel_x=8, rel_y=curr_y)
+        return curr_y + 26
 
     def _build_sections(self, content_w: int, stats: Dict[str, Any]):
         txt = self.cfg["texts"]
-        curr_y, inner_w = 8, content_w - 16
+        curr_y, inner_w = 10, content_w - 20
         stat_cards, handled = [], {"AbilityIDs", "Passives", "Class"}
-        cols, gap_x = 3, 10
+        cols, gap_x = 3, 12
         card_w = (inner_w - gap_x * (cols - 1)) // cols
 
         for key_name, label_t, suffix, max_ref, color in PRIMARY_STAT_BLOCKS:
             if key_name in stats and isinstance(stats[key_name], (int, float)) and not isinstance(stats[key_name], bool):
                 handled.add(key_name)
                 val = float(stats[key_name])
-                stat_cards.append(ZZZStatCard(label_t, _format_value(val), color, suffix, val / max(1.0, max_ref), width=card_w, height=72, style_scope=self.style_scope))
+                stat_cards.append(ZZZStatCard(label_t, _format_value(val), color, suffix, val / max(1.0, max_ref), width=card_w, height=86, style_scope=self.style_scope))
 
         for k, v in stats.items():
             if k not in handled and isinstance(v, (int, float)) and not isinstance(v, bool):
                 val = float(v)
-                stat_cards.append(ZZZStatCard(_humanize_key(str(k)), _format_value(val), ZZZ_PALETTE["street_orange"], "VAL", val / max(100.0, val * 1.5), width=card_w, height=72, style_scope=self.style_scope))
+                stat_cards.append(ZZZStatCard(_humanize_key(str(k)), _format_value(val), ZZZ_PALETTE["street_orange"], "VAL", val / max(100.0, val * 1.5), width=card_w, height=86, style_scope=self.style_scope))
 
         if stat_cards:
             curr_y = self._add_header(txt["stats_header"], curr_y)
             for idx, card in enumerate(stat_cards):
-                self.scroll_details.add_item(card, rel_x=6 + (idx % cols) * (card_w + gap_x), rel_y=curr_y + (idx // cols) * 80)
-            curr_y += ((len(stat_cards) + cols - 1) // cols) * 80 + 8
+                self.scroll_details.add_item(card, rel_x=8 + (idx % cols) * (card_w + gap_x), rel_y=curr_y + (idx // cols) * 96)
+            curr_y += ((len(stat_cards) + cols - 1) // cols) * 96 + 10
 
         passives = stats.get("Passives") if isinstance(stats.get("Passives"), list) else []
         curr_y = self._add_header(txt["passives_header"], curr_y)
         if not passives:
             ep = PassiveBlockWidget(txt["no_passives"], is_empty=True, width=inner_w, style_scope=self.style_scope)
-            self.scroll_details.add_item(ep, rel_x=6, rel_y=curr_y)
-            curr_y += ep.height + 12
+            self.scroll_details.add_item(ep, rel_x=8, rel_y=curr_y)
+            curr_y += ep.height + 14
         else:
             for p_name in passives:
                 pc = PassiveBlockWidget(str(p_name), width=inner_w, style_scope=self.style_scope)
-                self.scroll_details.add_item(pc, rel_x=6, rel_y=curr_y)
-                curr_y += pc.height + 8
-            curr_y += 4
+                self.scroll_details.add_item(pc, rel_x=8, rel_y=curr_y)
+                curr_y += pc.height + 10
+            curr_y += 6
 
         abilities = self.unit_data.get("Abilities") if isinstance(self.unit_data.get("Abilities"), list) else []
         curr_y = self._add_header(txt["weapons_header"], curr_y)
         if not abilities:
-            nw = ZZZKeyValueCard("Armament Status", txt["no_weapons"], width=inner_w, height=34, style_scope=self.style_scope)
-            self.scroll_details.add_item(nw, rel_x=6, rel_y=curr_y)
-            curr_y += 46
+            nw = ZZZKeyValueCard("Armament Status", txt["no_weapons"], width=inner_w, height=42, style_scope=self.style_scope)
+            self.scroll_details.add_item(nw, rel_x=8, rel_y=curr_y)
+            curr_y += 54
         else:
             for idx, ab in enumerate(abilities):
                 if isinstance(ab, dict):
                     wc = WeaponCardWidget(ab, index=idx, width=inner_w, style_scope=self.style_scope)
-                    self.scroll_details.add_item(wc, rel_x=6, rel_y=curr_y)
-                    curr_y += wc.height + 8
-            curr_y += 4
+                    self.scroll_details.add_item(wc, rel_x=8, rel_y=curr_y)
+                    curr_y += wc.height + 10
+            curr_y += 6
 
         extras = [(_humanize_key(str(k)), _format_value(v)) for k, v in self.unit_data.items() if k not in IGNORED_EXTRA_KEYS and v is not None and str(v).strip() != ""]
         if extras:
             curr_y = self._add_header(txt["extra_header"], curr_y)
-            ew = (inner_w - 10) // 2
+            ew = (inner_w - 12) // 2
             for idx, (ek, ev) in enumerate(extras):
-                self.scroll_details.add_item(ZZZKeyValueCard(ek, ev, width=ew, height=32, style_scope=self.style_scope), rel_x=6 + (idx % 2) * (ew + 10), rel_y=curr_y + (idx // 2) * 38)
-            curr_y += ((len(extras) + 1) // 2) * 38 + 8
+                self.scroll_details.add_item(ZZZKeyValueCard(ek, ev, width=ew, height=40, style_scope=self.style_scope), rel_x=8 + (idx % 2) * (ew + 12), rel_y=curr_y + (idx // 2) * 48)
+            curr_y += ((len(extras) + 1) // 2) * 48 + 10
 
         self.scroll_details.set_content_size(curr_y)
 
@@ -415,42 +415,42 @@ class AlmanacShowWidget(ZZZModalPanel):
         if not hasattr(self, "scroll_details"):
             return
         left_x = self.x + self.cfg["padding_x"]
-        top_y = self.y + 66
+        top_y = self.y + 82
         left_w, port_h = self.cfg["left_col_width"], self.cfg["portrait_height"]
 
-        self._tier_lbl.set_position(left_x + 15, top_y + 8)
-        self._status_lbl.set_position(left_x + (left_w - self._status_lbl.width) // 2, top_y + port_h + 8 + (26 - self._status_lbl.height) // 2)
-        self._cls_t.set_position(left_x + 14, top_y + port_h + 49)
-        self._cls_v.set_position(left_x + 14, top_y + port_h + 65)
-        self._div_t.set_position(left_x + 14, top_y + port_h + 105)
-        self._div_v.set_position(left_x + 14, top_y + port_h + 121)
-        self.scroll_details.set_position(left_x + left_w + 14, top_y)
+        self._tier_lbl.set_position(left_x + 18, top_y + 10)
+        self._status_lbl.set_position(left_x + (left_w - self._status_lbl.width) // 2, top_y + port_h + 10 + (34 - self._status_lbl.height) // 2)
+        self._cls_t.set_position(left_x + 16, top_y + port_h + 62)
+        self._cls_v.set_position(left_x + 16, top_y + port_h + 81)
+        self._div_t.set_position(left_x + 16, top_y + port_h + 132)
+        self._div_v.set_position(left_x + 16, top_y + port_h + 151)
+        self.scroll_details.set_position(left_x + left_w + 18, top_y)
 
     def do_render(self, surface: pygame.Surface):
         super().do_render(surface)
         left_x = self.x + self.cfg["padding_x"]
-        top_y = self.y + 66
+        top_y = self.y + 82
         left_w, port_h = self.cfg["left_col_width"], self.cfg["portrait_height"]
 
-        draw_zzz_box(surface, pygame.Rect(left_x, top_y, left_w, port_h), bg_color=ZZZ_PALETTE["asphalt_dark"], shadow_offset=3, border_radius=12)
+        draw_zzz_box(surface, pygame.Rect(left_x, top_y, left_w, port_h), bg_color=ZZZ_PALETTE["asphalt_dark"], shadow_offset=4, border_radius=14)
         if self._portrait_surf:
             surface.blit(self._portrait_surf, (left_x + 2, top_y + 2))
-        draw_skew_tag(surface, pygame.Rect(left_x + 6, top_y + 5, 62, 20), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=6)
+        draw_skew_tag(surface, pygame.Rect(left_x + 8, top_y + 7, 76, 24), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=7)
 
-        status_y = top_y + port_h + 8
-        status_rect = pygame.Rect(left_x, status_y, left_w, 26)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (left_x + 2, status_y + 2, left_w, 26), border_radius=8)
-        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"] if self.is_unlocked else ZZZ_PALETTE["hot_coral"], status_rect, border_radius=8)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], status_rect, width=2, border_radius=8)
+        status_y = top_y + port_h + 10
+        status_rect = pygame.Rect(left_x, status_y, left_w, 34)
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (left_x + 2, status_y + 3, left_w, 34), border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"] if self.is_unlocked else ZZZ_PALETTE["hot_coral"], status_rect, border_radius=10)
+        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], status_rect, width=2, border_radius=10)
 
-        for cy in (top_y + port_h + 42, top_y + port_h + 98):
-            pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (left_x, cy, left_w, 48), border_radius=10)
-            pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (left_x, cy, left_w, 48), width=1, border_radius=10)
+        for cy in (top_y + port_h + 54, top_y + port_h + 124):
+            pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (left_x, cy, left_w, 60), border_radius=12)
+            pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (left_x, cy, left_w, 60), width=1, border_radius=12)
 
-        right_x = left_x + left_w + 14
+        right_x = left_x + left_w + 18
         right_w = self.width - (right_x - self.x) - self.cfg["padding_x"]
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (right_x, top_y, right_w, self.height - 78), border_radius=12)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (right_x, top_y, right_w, self.height - 78), width=1, border_radius=12)
+        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (right_x, top_y, right_w, self.height - 96), border_radius=14)
+        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (right_x, top_y, right_w, self.height - 96), width=1, border_radius=14)
 
 
 class AlmanacShowFactory:
