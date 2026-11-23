@@ -1,26 +1,147 @@
 import os
 import pygame
-from typing import Callable, Optional, Tuple, List, Dict, Iterable
-from ..Essentials.DecalManager import get_decal_manager
+from typing import Callable, Optional, Tuple, List, Dict, Iterable, Any
+from ..Database.PortraitMapper import get_portrait_mapper
 
 # ==============================================================================
-# ZENLESS ZONE ZERO (ZZZ) URBAN STREET-TECH PALETTE (HIGH READABILITY)
+# MODERN ROBLOX TOWER DEFENSE SIMULATOR (TDS) PALETTE & CENTRALIZED PRESETS
 # ==============================================================================
-ZZZ_PALETTE = {
-    "asphalt_dark": (14, 15, 19),
-    "asphalt_panel": (22, 24, 30),
-    "card_surface": (30, 33, 41),
-    "card_hover": (40, 44, 54),
-    "card_press": (18, 20, 25),
-    "border_dark": (10, 11, 14),
-    "border_rim": (68, 74, 88),
-    "volt_lime": (216, 250, 0),       # Signature ZZZ Neon Lime
-    "street_orange": (255, 90, 31),   # Signature ZZZ Hazard Orange
-    "electric_cyan": (0, 229, 255),   # Secondary Street Cyan
-    "hot_coral": (255, 51, 102),      # Alert / Close Accent
-    "off_white": (246, 246, 240),     # High-Contrast Poster White
-    "text_muted": (176, 182, 196),    # Brightened Muted Gray for 1080p Legibility
-    "ink_black": (12, 13, 16),
+TDS_PALETTE: Dict[str, Tuple[int, int, int]] = {
+    # Base Surfaces (Modern Tactical Slate)
+    "bg_deep": (14, 18, 25),
+    "asphalt_dark": (16, 21, 30),
+    "asphalt_panel": (22, 28, 39),
+    "header_bg": (27, 35, 49),
+    "card_surface": (31, 40, 56),
+    "card_hover": (41, 53, 74),
+    "card_press": (19, 25, 35),
+
+    # Borders & Shadows
+    "border_dark": (9, 12, 18),
+    "ink_black": (10, 14, 20),
+    "border_rim": (56, 70, 96),
+    "border_highlight": (92, 118, 162),
+
+    # Modern Roblox TDS Signature Accents
+    "tds_blue": (43, 140, 255),        # Primary Tactical Blue
+    "tds_blue_hover": (72, 160, 255),
+    "tds_blue_press": (28, 108, 210),
+    "tds_cyan": (56, 189, 248),        # Secondary Sky Cyan
+    "tds_green": (34, 197, 94),        # Cash / Triumph / Equip Emerald
+    "tds_green_hover": (56, 216, 114),
+    "tds_green_press": (22, 158, 72),
+    "tds_gold": (245, 166, 35),        # Coins / Level / Prestige Gold
+    "tds_red": (239, 68, 68),          # Danger / Close Crimson
+    "tds_red_hover": (248, 96, 96),
+    "tds_red_press": (196, 44, 44),
+
+    # Typography
+    "off_white": (248, 250, 252),
+    "text_muted": (154, 168, 190),
+}
+
+# ==============================================================================
+# CENTRALIZED UI PRESETS (LAYOUT, SIZING, RADII, TYPOGRAPHY)
+# ==============================================================================
+UI_PRESETS: Dict[str, Any] = {
+    "font": {
+        "primary": "Segoe UI",
+        "display": "Arial Black",
+        "title_lg": 20,
+        "title_md": 18,
+        "title_sm": 15,
+        "body": 14,
+        "caption": 12,
+        "micro": 11,
+    },
+    "modal": {
+        "header_height": 62,
+        "border_radius": 12,
+        "border_width": 2,
+        "shadow_offset": 5,
+        "padding_x": 24,
+    },
+    "card": {
+        "border_radius": 10,
+        "border_width": 2,
+        "shadow_offset": 3,
+    },
+    "button": {
+        "width": 172,
+        "height": 42,
+        "border_radius": 8,
+        "font_size": 14,
+    },
+    "badge": {
+        "border_radius": 6,
+        "height": 24,
+        "pad_x": 12,
+    },
+    "stat_card": {
+        "width": 240,
+        "height": 78,
+        "border_radius": 10,
+    },
+    "kv_card": {
+        "width": 320,
+        "height": 48,
+        "border_radius": 8,
+    },
+    "toggle": {
+        "width": 96,
+        "height": 32,
+    },
+    "slider": {
+        "width": 320,
+        "height": 34,
+    },
+    "tab_button": {
+        "width": 82,
+        "height": 58,
+        "border_radius": 10,
+    },
+    "profile": {
+        "modal_width": 900,
+        "modal_height": 600,
+        "slot_count": 5,
+        "slot_card_width": 824,
+        "slot_card_height": 124,
+        "slot_spacing": 14,
+        "scroll_speed": 42.0,
+    },
+    "loadout": {
+        "modal_width": 1140,
+        "modal_height": 740,
+        "slot_width": 252,
+        "slot_height": 228,
+        "slot_spacing_x": 22,
+        "slots_y": 78,
+        "subcard_y": 322,
+        "subcard_height": 396,
+    },
+    "almanac": {
+        "modal_width": 1340,
+        "modal_height": 720,
+        "columns": 6,
+        "card_width": 194,
+        "card_height": 236,
+        "gap_x": 18,
+        "gap_y": 18,
+        "scroll_speed": 40.0,
+    },
+    "research_show": {
+        "modal_width": 960,
+        "modal_height": 560,
+    },
+    "shop": {
+        "modal_width": 1120,
+        "modal_height": 620,
+    },
+    "settings": {
+        "dialog_width": 760,
+        "dialog_height": 500,
+        "tab_width": 82,
+    },
 }
 
 
@@ -28,14 +149,13 @@ ZZZ_PALETTE = {
 # CENTRALIZED PYGAME-CE ASSET & SURFACE CACHE (STARTUP WARMUP READY)
 # ==============================================================================
 class UIAssetCache:
-    """Global RAM Cache untuk Font, Gambar Fit/Fill, Ikon, Stripe, dan Gradient Pygame-CE."""
+    """Global RAM Cache untuk Font, Gambar Fit/Fill, Ikon, dan Gradient Pygame-CE."""
 
     _fonts: Dict[Tuple[str, int, bool], pygame.font.Font] = {}
     _raw_images: Dict[str, pygame.Surface] = {}
     _fitted_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
     _filled_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
     _icons: Dict[Tuple[str, int, int], pygame.Surface] = {}
-    _stripes: Dict[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], int, int, int], pygame.Surface] = {}
     _gradients: Dict[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], int], pygame.Surface] = {}
 
     @classmethod
@@ -68,7 +188,7 @@ class UIAssetCache:
 
         if raw_surf is None:
             try:
-                decal_mgr = get_decal_manager()
+                decal_mgr = get_portrait_mapper()
                 raw_surf = decal_mgr.get_decal(norm_path, size=None, use_alpha=True, smooth=True)
             except Exception:
                 raw_surf = None
@@ -87,7 +207,7 @@ class UIAssetCache:
         if cached is not None:
             return cached
 
-        decal_mgr = get_decal_manager()
+        decal_mgr = get_portrait_mapper()
         surf = decal_mgr.get_icon(icon_name, size=(tw, th), smooth=True)
         if surf is not None:
             cls._icons[key] = surf
@@ -130,37 +250,6 @@ class UIAssetCache:
         return scaled
 
     @classmethod
-    def get_stripe_surface(
-        cls,
-        width: int,
-        height: int,
-        bg_color: Tuple[int, int, int],
-        stripe_color: Tuple[int, int, int],
-        stripe_w: int = 10,
-        gap: int = 12,
-        border_radius: int = 0
-    ) -> pygame.Surface:
-        key = (width, height, bg_color, stripe_color, stripe_w, gap, border_radius)
-        surf = cls._stripes.get(key)
-        if surf is not None:
-            return surf
-
-        surf = pygame.Surface((width, height), pygame.SRCALPHA)
-        surf.fill((*bg_color, 255))
-        step = stripe_w + gap
-        for sx in range(-height - step, width + step, step):
-            pts = [(sx, height), (sx + stripe_w, height), (sx + stripe_w + height, 0), (sx + height, 0)]
-            pygame.draw.polygon(surf, (*stripe_color, 255), pts)
-
-        if border_radius > 0:
-            mask = pygame.Surface((width, height), pygame.SRCALPHA)
-            pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, width, height), border_radius=border_radius)
-            surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-
-        cls._stripes[key] = surf
-        return surf
-
-    @classmethod
     def get_vertical_gradient(
         cls,
         width: int,
@@ -169,7 +258,7 @@ class UIAssetCache:
         c_mid: Tuple[int, int, int],
         c_bot: Tuple[int, int, int],
         dot_color: Tuple[int, int, int],
-        border_radius: int = 14
+        border_radius: int = 10
     ) -> pygame.Surface:
         key = (width, height, c_top, c_mid, c_bot, dot_color, border_radius)
         cached = cls._gradients.get(key)
@@ -177,7 +266,7 @@ class UIAssetCache:
             return cached
 
         surf = pygame.Surface((width, height), pygame.SRCALPHA)
-        split_y = int(height * 0.58)
+        split_y = int(height * 0.55)
         for y in range(height):
             if y <= split_y:
                 t = y / max(1, split_y)
@@ -186,11 +275,6 @@ class UIAssetCache:
                 t = (y - split_y) / max(1, height - split_y)
                 col = tuple(int(c_mid[i] + (c_bot[i] - c_mid[i]) * t) for i in range(3))
             pygame.draw.line(surf, (*col, 255), (0, y), (width, y))
-
-        dot_rgba = (*dot_color, 26)
-        for dy in range(7, int(height * 0.68), 7):
-            for dx in range(7, width - 5, 7):
-                surf.set_at((dx, dy), dot_rgba)
 
         if border_radius > 0:
             mask = pygame.Surface((width, height), pygame.SRCALPHA)
@@ -217,7 +301,7 @@ def fit_surface_to_box(source: pygame.Surface, target_w: int, target_h: int) -> 
 def resolve_portrait_path(unit_data: Dict) -> Optional[str]:
     if not isinstance(unit_data, dict):
         return None
-    return get_decal_manager().resolve_portrait_path(unit_data)
+    return get_portrait_mapper().resolve_portrait_path(unit_data)
 
 
 def get_cached_unit_image(img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
@@ -228,57 +312,56 @@ def get_cached_icon(icon_name: str, size: int = 16) -> Optional[pygame.Surface]:
     return UIAssetCache.get_icon(icon_name, size, size)
 
 
-def draw_diagonal_stripes(
+# ==============================================================================
+# MODERN ROBLOX TDS DRAWING HELPERS
+# ==============================================================================
+def draw_tds_box(
     surface: pygame.Surface,
     rect: pygame.Rect,
-    bg_color: Tuple[int, int, int],
-    stripe_color: Tuple[int, int, int],
-    stripe_w: int = 10,
-    gap: int = 12,
-    border_radius: int = 0
+    bg_color: Tuple[int, int, int] = TDS_PALETTE["asphalt_panel"],
+    border_color: Tuple[int, int, int] = TDS_PALETTE["border_rim"],
+    shadow_offset: int = 4,
+    border_radius: int = 10,
+    border_width: int = 2,
+    top_bevel: bool = True
 ):
-    if rect.width <= 0 or rect.height <= 0:
-        return
-    stripe_surf = UIAssetCache.get_stripe_surface(
-        rect.width, rect.height, bg_color, stripe_color, stripe_w, gap, border_radius
-    )
-    surface.blit(stripe_surf, rect.topleft)
-
-
-def draw_zzz_box(
-    surface: pygame.Surface,
-    rect: pygame.Rect,
-    bg_color: Tuple[int, int, int] = ZZZ_PALETTE["asphalt_panel"],
-    border_color: Tuple[int, int, int] = ZZZ_PALETTE["border_rim"],
-    shadow_offset: int = 5,
-    border_radius: int = 12,
-    border_width: int = 2
-):
+    """Menggambar kontainer modern ala Roblox Tower Defense Simulator dengan soft drop shadow & top highlight."""
     if shadow_offset > 0:
         pygame.draw.rect(
             surface,
-            ZZZ_PALETTE["ink_black"],
-            (rect.x + shadow_offset, rect.y + shadow_offset, rect.width, rect.height),
+            TDS_PALETTE["ink_black"],
+            (rect.x + 2, rect.y + shadow_offset, rect.width, rect.height),
             border_radius=border_radius
         )
     pygame.draw.rect(surface, bg_color, rect, border_radius=border_radius)
+    if top_bevel and rect.width > 16 and rect.height > 12:
+        bevel_col = (
+            min(255, bg_color[0] + 18),
+            min(255, bg_color[1] + 22),
+            min(255, bg_color[2] + 30),
+        )
+        pygame.draw.line(
+            surface,
+            bevel_col,
+            (rect.x + border_radius, rect.y + 2),
+            (rect.x + rect.width - border_radius, rect.y + 2),
+            1
+        )
     if border_width > 0:
         pygame.draw.rect(surface, border_color, rect, width=border_width, border_radius=border_radius)
 
 
-def draw_skew_tag(
+def draw_tds_badge(
     surface: pygame.Surface,
     rect: pygame.Rect,
     fill_color: Tuple[int, int, int],
     border_color: Optional[Tuple[int, int, int]] = None,
-    skew: int = 7
+    border_radius: int = 6
 ):
-    x, y, w, h = rect.x, rect.y, rect.width, rect.height
-    s = min(skew, w // 3)
-    pts = [(x + s, y), (x + w, y), (x + w - s, y + h), (x, y + h)]
-    pygame.draw.polygon(surface, fill_color, pts)
+    """Menggambar badge pill/tag modern bergaya Roblox TDS."""
+    pygame.draw.rect(surface, fill_color, rect, border_radius=border_radius)
     if border_color:
-        pygame.draw.polygon(surface, border_color, pts, width=1)
+        pygame.draw.rect(surface, border_color, rect, width=1, border_radius=border_radius)
 
 
 # ==============================================================================
@@ -374,7 +457,7 @@ class UIWidget:
         pass
 
 
-class ZZZInteractiveWidget(UIWidget):
+class TDSInteractiveWidget(UIWidget):
     """Base widget interaktif dengan state hover & press terpusat."""
 
     def __init__(self, width: int = 0, height: int = 0, on_click: Optional[Callable] = None):
@@ -433,9 +516,10 @@ class UILabel(UIWidget):
         self.font_size = font_size
         self.is_bold = is_bold
         self.style_scope = style_scope or {}
-        self.text_color = text_color or ZZZ_PALETTE["off_white"]
+        self.text_color = text_color or TDS_PALETTE["off_white"]
         self.font_name = self.style_scope.get(
-            "font_name", "Arial Black" if is_bold and font_size >= 18 else "Segoe UI"
+            "font_name",
+            UI_PRESETS["font"]["display"] if (is_bold and font_size >= 19) else UI_PRESETS["font"]["primary"]
         )
         self._rendered_surfaces: List[pygame.Surface] = []
         self._update_surface()
@@ -467,6 +551,69 @@ class UILabel(UIWidget):
             curr_y += surf.get_height() + 4
 
 
+class BlankPortraitBoxWidget(UIWidget):
+    """Preset Frame Potret Kosong (Blank) bergaya Roblox TDS."""
+
+    def __init__(
+        self,
+        width: int = 180,
+        height: int = 200,
+        placeholder_text: str = "BLANK",
+        sub_text: str = "",
+        accent_color: Optional[Tuple[int, int, int]] = None,
+        style_scope: Optional[dict] = None
+    ):
+        super().__init__(width=width, height=height)
+        self.accent_color = accent_color or TDS_PALETTE["border_rim"]
+        self._main_lbl = UILabel(
+            placeholder_text.upper(),
+            font_size=13,
+            text_color=TDS_PALETTE["text_muted"],
+            is_bold=True,
+            style_scope=style_scope
+        )
+        self._sub_lbl = UILabel(
+            sub_text.upper(),
+            font_size=11,
+            text_color=TDS_PALETTE["border_highlight"],
+            is_bold=True,
+            style_scope=style_scope
+        ) if sub_text else None
+
+        self.add(self._main_lbl)
+        if self._sub_lbl:
+            self.add(self._sub_lbl)
+        self.reposition_children()
+
+    def set_accent_color(self, color: Tuple[int, int, int]):
+        self.accent_color = color
+
+    def set_placeholder_text(self, text: str, sub_text: str = ""):
+        self._main_lbl.set_text(text.upper())
+        if self._sub_lbl:
+            self._sub_lbl.set_text(sub_text.upper())
+        self.reposition_children()
+
+    def reposition_children(self):
+        if self._sub_lbl and self._sub_lbl.text:
+            total_h = self._main_lbl.height + 4 + self._sub_lbl.height
+            top_y = self.y + (self.height - total_h) // 2
+            self._main_lbl.set_position(self.x + (self.width - self._main_lbl.width) // 2, top_y)
+            self._sub_lbl.set_position(self.x + (self.width - self._sub_lbl.width) // 2, top_y + self._main_lbl.height + 4)
+        else:
+            self._main_lbl.set_position(
+                self.x + (self.width - self._main_lbl.width) // 2,
+                self.y + (self.height - self._main_lbl.height) // 2
+            )
+
+    def do_render(self, surface: pygame.Surface):
+        x, y, w, h = self.x, self.y, self.width, self.height
+        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (x, y, w, h), border_radius=8)
+        inner = pygame.Rect(x + 8, y + 8, max(4, w - 16), max(4, h - 16))
+        pygame.draw.rect(surface, (20, 26, 36), inner, border_radius=6)
+        pygame.draw.rect(surface, self.accent_color, (x, y, w, h), width=1, border_radius=8)
+
+
 class CurrencyCostRowWidget(UIWidget):
     """Widget baris ikon mata uang (Blueprint, Diamond, Cash) + nilai angka."""
 
@@ -481,7 +628,7 @@ class CurrencyCostRowWidget(UIWidget):
         amounts: Optional[Dict[str, int]] = None,
         icon_size: int = 16,
         font_size: int = 13,
-        text_color: Tuple[int, int, int] = ZZZ_PALETTE["off_white"],
+        text_color: Tuple[int, int, int] = TDS_PALETTE["off_white"],
         item_spacing: int = 12,
         icon_gap: int = 4,
         show_zero: bool = False,
@@ -633,7 +780,7 @@ class UIAnchorLayout(UIWidget):
             self._position_anchored_child(child, ax, ay, alx, aly)
 
 
-class ZZZScrollContainer(UIWidget):
+class TDSScrollContainer(UIWidget):
     """Viewport dengan clipping otomatis & mousewheel scroll (vertical / horizontal)."""
 
     def __init__(
@@ -704,29 +851,30 @@ class ZZZScrollContainer(UIWidget):
 
         if self.show_scrollbar and self.max_scroll > 0:
             if self.axis == "vertical" and self.total_content_size > self.height:
-                track_x = self.x + self.width - 7
+                track_x = self.x + self.width - 8
                 track_y = self.y + 8
                 track_h = self.height - 16
                 thumb_h = max(32, int(track_h * (self.height / self.total_content_size)))
                 ratio = self.scroll_offset / max(1.0, self.max_scroll)
                 thumb_y = track_y + int((track_h - thumb_h) * ratio)
-                pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (track_x, thumb_y, 4, thumb_h), border_radius=2)
+                pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (track_x, track_y, 5, track_h), border_radius=3)
+                pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (track_x, thumb_y, 5, thumb_h), border_radius=3)
             elif self.axis == "horizontal" and self.total_content_size > self.width:
                 track_x = self.x + 12
-                track_y = self.y + self.height - 7
+                track_y = self.y + self.height - 8
                 track_w = self.width - 24
                 thumb_w = max(44, int(track_w * (self.width / self.total_content_size)))
                 ratio = self.scroll_offset / max(1.0, self.max_scroll)
                 thumb_x = track_x + int((track_w - thumb_w) * ratio)
-                pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (track_x, track_y, track_w, 4), border_radius=2)
-                pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (thumb_x, track_y, thumb_w, 4), border_radius=2)
+                pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (track_x, track_y, track_w, 5), border_radius=3)
+                pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (thumb_x, track_y, thumb_w, 5), border_radius=3)
 
 
 # ==============================================================================
-# SHARED ZZZ MODAL, CARDS, & CONTROLS (1080P SCALED)
+# SHARED MODERN ROBLOX TDS MODAL, CARDS, & CONTROLS
 # ==============================================================================
-class ZZZModalPanel(UIWidget):
-    """Kontainer Modal standar ZZZ dengan Diagonal Hazard Header & Top-Right Skew Badge."""
+class TDSModalPanel(UIWidget):
+    """Kontainer Modal standar Modern Roblox TDS dengan Header Bar & Accent Strip."""
 
     def __init__(
         self,
@@ -735,10 +883,10 @@ class ZZZModalPanel(UIWidget):
         title: str,
         subtitle: str = "",
         badge_text: str = "",
-        badge_bg: Tuple[int, int, int] = ZZZ_PALETTE["volt_lime"],
-        badge_fg: Tuple[int, int, int] = ZZZ_PALETTE["ink_black"],
-        header_height: int = 68,
-        shadow_offset: int = 6,
+        badge_bg: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
+        badge_fg: Tuple[int, int, int] = TDS_PALETTE["off_white"],
+        header_height: int = UI_PRESETS["modal"]["header_height"],
+        shadow_offset: int = UI_PRESETS["modal"]["shadow_offset"],
         on_close: Optional[Callable] = None,
         style_scope: Optional[dict] = None
     ):
@@ -750,8 +898,8 @@ class ZZZModalPanel(UIWidget):
 
         self._title_lbl = UILabel(
             text=title.upper(),
-            font_size=20 if subtitle else 18,
-            text_color=ZZZ_PALETTE["off_white"],
+            font_size=UI_PRESETS["font"]["title_lg"] if subtitle else UI_PRESETS["font"]["title_md"],
+            text_color=TDS_PALETTE["off_white"],
             is_bold=True,
             style_scope=self.style_scope
         )
@@ -761,8 +909,8 @@ class ZZZModalPanel(UIWidget):
         if subtitle:
             self._subtitle_lbl = UILabel(
                 text=subtitle,
-                font_size=13,
-                text_color=ZZZ_PALETTE["volt_lime"],
+                font_size=UI_PRESETS["font"]["caption"],
+                text_color=TDS_PALETTE["tds_cyan"],
                 is_bold=True,
                 style_scope=self.style_scope
             )
@@ -772,7 +920,7 @@ class ZZZModalPanel(UIWidget):
         if badge_text:
             self._badge_lbl = UILabel(
                 text=badge_text,
-                font_size=13,
+                font_size=UI_PRESETS["font"]["caption"],
                 text_color=badge_fg,
                 is_bold=True,
                 style_scope=self.style_scope
@@ -783,7 +931,7 @@ class ZZZModalPanel(UIWidget):
         if on_close is not None:
             self._btn_close = TacticalButton(
                 text="X" if header_height <= 56 else "BACK",
-                width=40 if header_height <= 56 else 104,
+                width=40 if header_height <= 56 else 96,
                 height=34,
                 is_red=True,
                 on_click=on_close,
@@ -806,10 +954,10 @@ class ZZZModalPanel(UIWidget):
             self.reposition_children()
 
     def reposition_children(self):
-        title_y = self.y + 13 if self._subtitle_lbl else self.y + (self.header_height - self._title_lbl.height) // 2
+        title_y = self.y + 11 if self._subtitle_lbl else self.y + (self.header_height - self._title_lbl.height) // 2
         self._title_lbl.set_position(self.x + 24, title_y)
         if self._subtitle_lbl:
-            self._subtitle_lbl.set_position(self.x + 24, self.y + 43)
+            self._subtitle_lbl.set_position(self.x + 24, self.y + 39)
 
         right_cursor = self.x + self.width - 18
         if self._btn_close:
@@ -827,40 +975,54 @@ class ZZZModalPanel(UIWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        draw_zzz_box(surface, self.rect, shadow_offset=self.shadow_offset, border_radius=16)
+        rad = UI_PRESETS["modal"]["border_radius"]
+        draw_tds_box(
+            surface,
+            self.rect,
+            bg_color=TDS_PALETTE["asphalt_panel"],
+            border_color=TDS_PALETTE["border_rim"],
+            shadow_offset=self.shadow_offset,
+            border_radius=rad
+        )
 
-        header_rect = pygame.Rect(x + 2, y + 2, w - 4, self.header_height - 2)
-        draw_diagonal_stripes(surface, header_rect, ZZZ_PALETTE["card_surface"], (25, 27, 34), stripe_w=10, gap=10, border_radius=14)
-        pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + self.header_height), (x + w - 2, y + self.header_height), 2)
+        pygame.draw.rect(
+            surface,
+            TDS_PALETTE["header_bg"],
+            (x + 2, y + 2, w - 4, self.header_height - 2),
+            border_top_left_radius=rad - 2,
+            border_top_right_radius=rad - 2
+        )
+        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (x + 10, y + 12, 4, self.header_height - 24), border_radius=2)
+        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 2, y + self.header_height), (x + w - 2, y + self.header_height), 2)
 
         if self._badge_lbl and self._badge_lbl.text:
-            pill_w = self._badge_lbl.width + 28
+            pill_w = self._badge_lbl.width + 24
             pill_h = 26
-            pill_rect = pygame.Rect(self._badge_lbl.x - 14, y + (self.header_height - pill_h) // 2, pill_w, pill_h)
-            draw_skew_tag(surface, pill_rect, self.badge_bg, ZZZ_PALETTE["ink_black"], skew=7)
+            pill_rect = pygame.Rect(self._badge_lbl.x - 12, y + (self.header_height - pill_h) // 2, pill_w, pill_h)
+            draw_tds_badge(surface, pill_rect, self.badge_bg, border_color=TDS_PALETTE["border_highlight"], border_radius=6)
 
 
-class ZZZStatCard(UIWidget):
-    """Kartu Statistik umum (mendukung left accent stripe atau segmented progress bar)."""
+class TDSStatCard(UIWidget):
+    """Kartu Statistik modern bergaya Roblox TDS."""
 
     def __init__(
         self,
         title: str,
         value_str: str,
-        accent_color: Tuple[int, int, int],
+        accent_color: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
         unit_suffix: str = "",
         progress_ratio: Optional[float] = None,
-        width: int = 230,
-        height: int = 82,
+        width: int = UI_PRESETS["stat_card"]["width"],
+        height: int = UI_PRESETS["stat_card"]["height"],
         style_scope: Optional[dict] = None
     ):
         super().__init__(width=width, height=height)
         self.accent_color = accent_color
         self.progress_ratio = progress_ratio
 
-        self._lbl_title = UILabel(title.upper(), font_size=12, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._lbl_val = UILabel(value_str, font_size=24, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self._lbl_unit = UILabel(unit_suffix.upper(), font_size=12, text_color=accent_color, is_bold=True, style_scope=style_scope) if unit_suffix else None
+        self._lbl_title = UILabel(title.upper(), font_size=11, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+        self._lbl_val = UILabel(value_str, font_size=22, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._lbl_unit = UILabel(unit_suffix.upper(), font_size=11, text_color=accent_color, is_bold=True, style_scope=style_scope) if unit_suffix else None
 
         self.add(self._lbl_title)
         self.add(self._lbl_val)
@@ -868,40 +1030,55 @@ class ZZZStatCard(UIWidget):
             self.add(self._lbl_unit)
         self.reposition_children()
 
+    def set_value(self, value_str: str):
+        self._lbl_val.set_text(value_str)
+        self.reposition_children()
+
     def reposition_children(self):
-        self._lbl_title.set_position(self.x + 15, self.y + 10)
-        self._lbl_val.set_position(self.x + 15, self.y + 31)
+        self._lbl_title.set_position(self.x + 15, self.y + 9)
+        self._lbl_val.set_position(self.x + 15, self.y + 29)
         if self._lbl_unit:
-            self._lbl_unit.set_position(self.x + self.width - self._lbl_unit.width - 14, self.y + 41)
+            self._lbl_unit.set_position(self.x + self.width - self._lbl_unit.width - 14, self.y + 38)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=12)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], self.rect, border_radius=12)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=12)
+        rad = UI_PRESETS["stat_card"]["border_radius"]
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], self.rect, border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], self.rect, width=1, border_radius=rad)
 
         if self.progress_ratio is None:
-            pygame.draw.rect(surface, self.accent_color, (x + 1, y + 12, 6, h - 24), border_radius=3)
+            pygame.draw.rect(surface, self.accent_color, (x + 2, y + 12, 5, h - 24), border_radius=3)
         else:
-            bar_x, bar_y, bar_w = x + 14, y + h - 15, w - 28
-            segments, seg_gap = 8, 4
-            seg_w = (bar_w - seg_gap * (segments - 1)) // segments
-            active = max(1, int(round(max(0.0, min(1.0, self.progress_ratio)) * segments))) if self.progress_ratio > 0 else 0
-            for i in range(segments):
-                col = self.accent_color if i < active else ZZZ_PALETTE["asphalt_dark"]
-                pygame.draw.rect(surface, col, (bar_x + i * (seg_w + seg_gap), bar_y, seg_w, 6), border_radius=2)
+            bar_x, bar_y, bar_w = x + 14, y + h - 13, w - 28
+            pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (bar_x, bar_y, bar_w, 6), border_radius=3)
+            fill_w = int(bar_w * max(0.0, min(1.0, self.progress_ratio)))
+            if fill_w > 0:
+                pygame.draw.rect(surface, self.accent_color, (bar_x, bar_y, fill_w, 6), border_radius=3)
 
 
-class ZZZKeyValueCard(UIWidget):
-    """Kartu Baris Key-Value standar ZZZ."""
+class TDSKeyValueCard(UIWidget):
+    """Kartu Baris Key-Value modern bergaya Roblox TDS."""
 
-    def __init__(self, key_text: str, val_text: str = "", width: int = 320, height: int = 44, style_scope: Optional[dict] = None):
+    def __init__(self, key_text: str, val_text: str = "", width: int = UI_PRESETS["kv_card"]["width"], height: int = UI_PRESETS["kv_card"]["height"], style_scope: Optional[dict] = None):
         super().__init__(width=width, height=height)
-        self._lbl_key = UILabel(key_text.upper(), font_size=14, text_color=ZZZ_PALETTE["off_white"] if not val_text else ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._lbl_val = UILabel(val_text, font_size=15, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope) if val_text else None
+        self._lbl_key = UILabel(
+            key_text.upper(),
+            font_size=14,
+            text_color=TDS_PALETTE["off_white"] if not val_text else TDS_PALETTE["text_muted"],
+            is_bold=True,
+            style_scope=style_scope
+        )
+        self._lbl_val = UILabel(val_text, font_size=14, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope) if val_text else None
         self.add(self._lbl_key)
         if self._lbl_val:
             self.add(self._lbl_val)
+        self.reposition_children()
+
+    def set_texts(self, key_text: str, val_text: str = ""):
+        self._lbl_key.set_text(key_text.upper())
+        if self._lbl_val is not None:
+            self._lbl_val.set_text(val_text)
         self.reposition_children()
 
     def reposition_children(self):
@@ -910,19 +1087,20 @@ class ZZZKeyValueCard(UIWidget):
             self._lbl_val.set_position(self.x + self.width - self._lbl_val.width - 16, self.y + (self.height - self._lbl_val.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], self.rect, border_radius=10)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], self.rect, width=1, border_radius=10)
+        rad = UI_PRESETS["kv_card"]["border_radius"]
+        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], self.rect, border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], self.rect, width=1, border_radius=rad)
 
 
-class UnitCardSlotWidget(ZZZInteractiveWidget):
-    """Kartu Agent / Unit bergaya ZZZ (Dipakai bersama oleh Loadout & Almanac)."""
+class UnitCardSlotWidget(TDSInteractiveWidget):
+    """Kartu Unit / Tower modern bergaya Roblox TDS."""
 
     def __init__(
         self,
         unit_data: Optional[Dict] = None,
         slot_index: Optional[int] = None,
         width: int = 216,
-        height: int = 336,
+        height: int = 260,
         on_click: Optional[Callable[[Dict], None]] = None,
         style_scope: Optional[dict] = None
     ):
@@ -933,7 +1111,7 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
         self._thumb_surf: Optional[pygame.Surface] = None
 
         self._slot_title = UILabel(
-            f"SLOT 0{slot_index + 1}", font_size=13, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope
+            f"SLOT 0{slot_index + 1}", font_size=12, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope
         ) if isinstance(slot_index, int) else None
         if self._slot_title:
             self.add(self._slot_title)
@@ -941,7 +1119,7 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
         if unit_data:
             img_path = resolve_portrait_path(unit_data)
             thumb_h = (height - 68) if self._slot_title else (height - 38)
-            self._thumb_surf = get_cached_unit_image(img_path, width - 4, thumb_h)
+            self._thumb_surf = get_cached_unit_image(img_path, width - 8, thumb_h)
 
             stats = unit_data.get("Stats") if isinstance(unit_data.get("Stats"), dict) else {}
             cost_val = stats.get("Point") or unit_data.get("Point") or unit_data.get("Price") or unit_data.get("Cost") or 0
@@ -950,15 +1128,15 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
             except (ValueError, TypeError):
                 self.cost_val = 0
 
-            self._tier_label = UILabel(str(unit_data.get("Tier", "I")), font_size=13, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-            self._cost_label = UILabel(f"{self.cost_val} PTS", font_size=12, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-            self._name_label = UILabel(str(unit_data.get("Name") or unit_data.get("name") or "Unit").upper(), font_size=14, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+            self._tier_label = UILabel(str(unit_data.get("Tier", "I")), font_size=12, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+            self._cost_label = UILabel(f"{self.cost_val} PTS", font_size=11, text_color=TDS_PALETTE["tds_gold"], is_bold=True, style_scope=style_scope)
+            self._name_label = UILabel(str(unit_data.get("Name") or unit_data.get("name") or "Unit").upper(), font_size=14, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
             self.add(self._tier_label)
             self.add(self._cost_label)
             self.add(self._name_label)
         else:
             self.cost_val = 0
-            self._empty_label = UILabel("EMPTY", font_size=16, text_color=ZZZ_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
+            self._empty_label = UILabel("EMPTY", font_size=15, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
             self.add(self._empty_label)
 
         self.reposition_children()
@@ -970,7 +1148,7 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
     def set_selected(self, selected: bool):
         self.selected = selected
         if self._slot_title:
-            self._slot_title.set_color(ZZZ_PALETTE["ink_black"] if selected else ZZZ_PALETTE["text_muted"])
+            self._slot_title.set_color(TDS_PALETTE["off_white"] if selected else TDS_PALETTE["text_muted"])
 
     def reposition_children(self):
         offset_y = 0
@@ -981,7 +1159,7 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
         if self.unit_data:
             self._tier_label.set_position(self.x + 15, self.y + 8 + offset_y)
             self._cost_label.set_position(self.x + self.width - self._cost_label.width - 14, self.y + 9 + offset_y)
-            self._name_label.set_position(self.x + (self.width - self._name_label.width) // 2, self.y + self.height - 29)
+            self._name_label.set_position(self.x + (self.width - self._name_label.width) // 2, self.y + self.height - 28)
         else:
             self._empty_label.set_position(
                 self.x + (self.width - self._empty_label.width) // 2,
@@ -990,62 +1168,79 @@ class UnitCardSlotWidget(ZZZInteractiveWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 3, y + 4, w, h), border_radius=12)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (x, y, w, h), border_radius=12)
+        rad = UI_PRESETS["card"]["border_radius"]
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], (x, y, w, h), border_radius=rad)
 
         if self._slot_title:
-            header_bg = ZZZ_PALETTE["volt_lime"] if self.selected else ZZZ_PALETTE["asphalt_dark"]
-            pygame.draw.rect(surface, header_bg, (x + 1, y + 1, w - 2, 28), border_top_left_radius=11, border_top_right_radius=11)
-            pygame.draw.line(surface, ZZZ_PALETTE["ink_black"], (x + 1, y + 29), (x + w - 1, y + 29), 2)
+            header_bg = TDS_PALETTE["tds_blue"] if self.selected else TDS_PALETTE["header_bg"]
+            pygame.draw.rect(surface, header_bg, (x + 1, y + 1, w - 2, 27), border_top_left_radius=rad - 1, border_top_right_radius=rad - 1)
+            pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + 28), (x + w - 1, y + 28), 1)
 
         if self.unit_data:
-            img_y = y + 30 if self._slot_title else y + 3
-            img_h = (h - 68) if self._slot_title else (h - 38)
-            pygame.draw.rect(surface, (26, 29, 36), (x + 2, img_y, w - 4, img_h))
+            img_y = y + 30 if self._slot_title else y + 4
+            img_h = (h - 68) if self._slot_title else (h - 40)
+            pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (x + 4, img_y, w - 8, img_h), border_radius=6)
             if self._thumb_surf:
-                surface.blit(self._thumb_surf, (x + 2, img_y))
+                surface.blit(self._thumb_surf, (x + 4, img_y))
 
             badge_y = img_y + 6
-            draw_skew_tag(surface, pygame.Rect(x + 7, badge_y, 34, 22), ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], skew=5)
+            draw_tds_badge(surface, pygame.Rect(x + 8, badge_y, 32, 21), TDS_PALETTE["tds_blue"], border_radius=5)
 
             if self.cost_val > 0:
-                cost_w = self._cost_label.width + 16
-                pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + w - cost_w - 7, badge_y, cost_w, 22), border_radius=6)
-                pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], (x + w - cost_w - 7, badge_y, cost_w, 22), width=1, border_radius=6)
+                cost_w = self._cost_label.width + 14
+                pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + w - cost_w - 8, badge_y, cost_w, 21), border_radius=5)
+                pygame.draw.rect(surface, TDS_PALETTE["border_rim"], (x + w - cost_w - 8, badge_y, cost_w, 21), width=1, border_radius=5)
 
-            pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (x + 1, y + h - 36, w - 2, 35), border_bottom_left_radius=11, border_bottom_right_radius=11)
-            pygame.draw.line(surface, ZZZ_PALETTE["border_rim"], (x + 1, y + h - 36), (x + w - 1, y + h - 36), 1)
-            bar_col = ZZZ_PALETTE["volt_lime"] if (self.hovered or self.selected) else ZZZ_PALETTE["street_orange"]
-            pygame.draw.rect(surface, bar_col, (x + 14, y + h - 4, w - 28, 4), border_radius=2)
+            pygame.draw.rect(surface, TDS_PALETTE["header_bg"], (x + 1, y + h - 35, w - 2, 34), border_bottom_left_radius=rad - 1, border_bottom_right_radius=rad - 1)
+            pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + h - 35), (x + w - 1, y + h - 35), 1)
+            bar_col = TDS_PALETTE["tds_cyan"] if (self.hovered or self.selected) else TDS_PALETTE["tds_blue"]
+            pygame.draw.rect(surface, bar_col, (x + 16, y + h - 4, w - 32, 3), border_radius=2)
 
-        border_color = ZZZ_PALETTE["volt_lime"] if (self.hovered or self.selected) else ZZZ_PALETTE["border_rim"]
-        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=12)
+        border_color = TDS_PALETTE["tds_cyan"] if (self.hovered or self.selected) else TDS_PALETTE["border_rim"]
+        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=rad)
 
 
-class TacticalButton(ZZZInteractiveWidget):
+class TacticalButton(TDSInteractiveWidget):
+    """Tombol Modern Roblox TDS dengan Top Highlight Bevel & Varian Warna."""
+
     def __init__(
         self,
         text: str = "",
-        width: int = 172,
-        height: int = 44,
+        width: int = UI_PRESETS["button"]["width"],
+        height: int = UI_PRESETS["button"]["height"],
         is_green: bool = False,
         is_red: bool = False,
+        is_blue: bool = False,
         on_click: Optional[Callable] = None,
         style_scope: Optional[dict] = None
     ):
         super().__init__(width=width, height=height, on_click=on_click)
         if is_green:
-            self.normal_bg, self.hover_bg, self.press_bg = ZZZ_PALETTE["volt_lime"], (236, 255, 70), (180, 210, 0)
-            self.normal_border, self.normal_text_color, self.hover_text_color = ZZZ_PALETTE["ink_black"], ZZZ_PALETTE["ink_black"], ZZZ_PALETTE["ink_black"]
+            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_green"], TDS_PALETTE["tds_green_hover"], TDS_PALETTE["tds_green_press"]
+            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_green_hover"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
         elif is_red:
-            self.normal_bg, self.hover_bg, self.press_bg = ZZZ_PALETTE["hot_coral"], (255, 85, 128), (205, 35, 78)
-            self.normal_border, self.normal_text_color, self.hover_text_color = ZZZ_PALETTE["ink_black"], ZZZ_PALETTE["off_white"], ZZZ_PALETTE["off_white"]
+            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_red"], TDS_PALETTE["tds_red_hover"], TDS_PALETTE["tds_red_press"]
+            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_red_hover"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
+        elif is_blue:
+            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_blue_hover"], TDS_PALETTE["tds_blue_press"]
+            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_cyan"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
         else:
-            self.normal_bg, self.hover_bg, self.press_bg = ZZZ_PALETTE["card_surface"], ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["street_orange"]
-            self.normal_border, self.normal_text_color, self.hover_text_color = ZZZ_PALETTE["border_rim"], ZZZ_PALETTE["off_white"], ZZZ_PALETTE["ink_black"]
+            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["card_surface"], TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_blue_press"]
+            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["border_rim"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
 
-        self._label = UILabel(text.upper(), font_size=14, text_color=self.normal_text_color, is_bold=True, style_scope=style_scope)
+        self._label = UILabel(
+            text.upper(),
+            font_size=UI_PRESETS["button"]["font_size"],
+            text_color=self.normal_text_color,
+            is_bold=True,
+            style_scope=style_scope
+        )
         self.add(self._label)
+        self.reposition_children()
+
+    def set_text(self, text: str):
+        self._label.set_text(text.upper())
         self.reposition_children()
 
     def _on_hover_changed(self, hovered: bool):
@@ -1063,16 +1258,23 @@ class TacticalButton(ZZZInteractiveWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        radius = min(12, h // 2)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=radius)
+        radius = min(UI_PRESETS["button"]["border_radius"], h // 2)
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=radius)
         offset = 2 if self.pressed else 0
         bg = self.press_bg if self.pressed else (self.hover_bg if self.hovered else self.normal_bg)
-        border = ZZZ_PALETTE["ink_black"] if (self.pressed or self.hovered) else self.normal_border
+        border = TDS_PALETTE["off_white"] if self.hovered else self.normal_border
         pygame.draw.rect(surface, bg, (x + offset, y + offset, w, h), border_radius=radius)
-        pygame.draw.rect(surface, border, (x + offset, y + offset, w, h), width=2, border_radius=radius)
+
+        if not self.pressed and w > 12:
+            bevel = (min(255, bg[0] + 28), min(255, bg[1] + 28), min(255, bg[2] + 28))
+            pygame.draw.line(surface, bevel, (x + radius, y + 2), (x + w - radius, y + 2), 1)
+
+        pygame.draw.rect(surface, border, (x + offset, y + offset, w, h), width=1, border_radius=radius)
 
 
-class TacticalSideCard(ZZZInteractiveWidget):
+class TacticalSideCard(TDSInteractiveWidget):
+    """Kartu Menu Samping (Campaign Channel) bergaya Roblox TDS."""
+
     def __init__(
         self,
         title: str,
@@ -1087,11 +1289,29 @@ class TacticalSideCard(ZZZInteractiveWidget):
     ):
         super().__init__(width=width, height=height, on_click=on_click)
         self.is_active = is_active
-        self.tag_color = title_color or ZZZ_PALETTE["street_orange"]
+        self.tag_color = title_color or TDS_PALETTE["tds_blue"]
 
-        self._title_label = UILabel(title.upper(), font_size=16, text_color=ZZZ_PALETTE["ink_black"] if is_active else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self._sub_label = UILabel(subtitle, font_size=13, text_color=(45, 48, 54) if is_active else ZZZ_PALETTE["text_muted"], is_bold=is_active, style_scope=style_scope)
-        self._icon_label = UILabel(icon_str, font_size=14, text_color=ZZZ_PALETTE["volt_lime"] if is_active else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._title_label = UILabel(
+            title.upper(),
+            font_size=16,
+            text_color=TDS_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=style_scope
+        )
+        self._sub_label = UILabel(
+            subtitle,
+            font_size=13,
+            text_color=TDS_PALETTE["off_white"] if is_active else TDS_PALETTE["text_muted"],
+            is_bold=is_active,
+            style_scope=style_scope
+        )
+        self._icon_label = UILabel(
+            icon_str,
+            font_size=14,
+            text_color=TDS_PALETTE["tds_cyan"] if is_active else TDS_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=style_scope
+        )
         self.add(self._title_label)
         self.add(self._sub_label)
         self.add(self._icon_label)
@@ -1099,40 +1319,46 @@ class TacticalSideCard(ZZZInteractiveWidget):
 
     def set_active(self, active: bool):
         self.is_active = active
-        self._title_label.set_color(ZZZ_PALETTE["ink_black"] if active else ZZZ_PALETTE["off_white"])
-        self._sub_label.set_color((45, 48, 54) if active else ZZZ_PALETTE["text_muted"])
-        self._icon_label.set_color(ZZZ_PALETTE["volt_lime"] if active else ZZZ_PALETTE["off_white"])
+        self._title_label.set_color(TDS_PALETTE["off_white"])
+        self._sub_label.set_color(TDS_PALETTE["off_white"] if active else TDS_PALETTE["text_muted"])
+        self._icon_label.set_color(TDS_PALETTE["tds_cyan"] if active else TDS_PALETTE["off_white"])
 
     def reposition_children(self):
         self._title_label.set_position(self.x + 22, self.y + 14)
         self._sub_label.set_position(self.x + 22, self.y + 44)
         badge_w = max(42, self._icon_label.width + 18)
-        badge_x = self.x + self.width - badge_w - 10
+        badge_x = self.x + self.width - badge_w - 12
         self._icon_label.set_position(badge_x + (badge_w - self._icon_label.width) // 2, self.y + (self.height - self._icon_label.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 3, y + 4, w, h), border_radius=14)
-        bg = ZZZ_PALETTE["volt_lime"] if self.is_active else (ZZZ_PALETTE["card_hover"] if self.hovered else ZZZ_PALETTE["card_surface"])
-        border = ZZZ_PALETTE["ink_black"] if self.is_active else (ZZZ_PALETTE["volt_lime"] if self.hovered else ZZZ_PALETTE["border_rim"])
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=14)
-        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=14)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"] if self.is_active else self.tag_color, (x + 8, y + 12, 6, h - 24), border_radius=3)
+        rad = UI_PRESETS["card"]["border_radius"]
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
+        bg = TDS_PALETTE["tds_blue"] if self.is_active else (TDS_PALETTE["card_hover"] if self.hovered else TDS_PALETTE["card_surface"])
+        border = TDS_PALETTE["tds_cyan"] if (self.is_active or self.hovered) else TDS_PALETTE["border_rim"]
+        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=rad)
+        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["off_white"] if self.is_active else self.tag_color, (x + 8, y + 14, 5, h - 28), border_radius=3)
 
         badge_w = max(42, self._icon_label.width + 18)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"] if self.is_active else ZZZ_PALETTE["asphalt_dark"], (x + w - badge_w - 10, y + (h - 32) // 2, badge_w, 32), border_radius=8)
-        if self.is_active:
-            pts = [(x + w + 2, y + h // 2 - 11), (x + w + 14, y + h // 2), (x + w + 2, y + h // 2 + 11)]
-            pygame.draw.polygon(surface, ZZZ_PALETTE["street_orange"], pts)
-            pygame.draw.polygon(surface, ZZZ_PALETTE["ink_black"], pts, width=2)
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"] if self.is_active else TDS_PALETTE["asphalt_dark"], (x + w - badge_w - 12, y + (h - 32) // 2, badge_w, 32), border_radius=7)
 
 
-class UIToggleButton(ZZZInteractiveWidget):
-    def __init__(self, is_on: bool = False, width: int = 104, height: int = 34, on_toggle: Optional[Callable[[bool], None]] = None, style_cfg: Optional[dict] = None):
+class UIToggleButton(TDSInteractiveWidget):
+    """Toggle Switch Modern Roblox TDS."""
+
+    def __init__(
+        self,
+        is_on: bool = False,
+        width: int = UI_PRESETS["toggle"]["width"],
+        height: int = UI_PRESETS["toggle"]["height"],
+        on_toggle: Optional[Callable[[bool], None]] = None,
+        style_cfg: Optional[dict] = None
+    ):
         super().__init__(width=width, height=height)
         self.is_on = is_on
         self.on_toggle = on_toggle
-        self._label = UILabel("ON" if is_on else "OFF", font_size=13, is_bold=True)
+        self._label = UILabel("ON" if is_on else "OFF", font_size=12, is_bold=True)
         self.add(self._label)
         self._update_appearance()
 
@@ -1148,32 +1374,42 @@ class UIToggleButton(ZZZInteractiveWidget):
             self.on_toggle(self.is_on)
 
     def _update_appearance(self):
-        self.bg_color = ZZZ_PALETTE["volt_lime"] if self.is_on else ZZZ_PALETTE["asphalt_dark"]
-        self.border_color = ZZZ_PALETTE["ink_black"] if self.is_on else ZZZ_PALETTE["border_rim"]
+        self.bg_color = TDS_PALETTE["tds_green"] if self.is_on else TDS_PALETTE["asphalt_dark"]
+        self.border_color = TDS_PALETTE["tds_green_hover"] if self.is_on else TDS_PALETTE["border_rim"]
         self._label.set_text("ON" if self.is_on else "OFF")
-        self._label.set_color(ZZZ_PALETTE["ink_black"] if self.is_on else ZZZ_PALETTE["text_muted"])
+        self._label.set_color(TDS_PALETTE["off_white"] if self.is_on else TDS_PALETTE["text_muted"])
         self.reposition_children()
 
     def reposition_children(self):
-        lx = (self.x + 18) if self.is_on else (self.x + self.width - self._label.width - 18)
+        lx = (self.x + 16) if self.is_on else (self.x + self.width - self._label.width - 16)
         self._label.set_position(lx, self.y + (self.height - self._label.height) // 2)
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
         radius = h // 2
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 3, w, h), border_radius=radius)
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 2, w, h), border_radius=radius)
         pygame.draw.rect(surface, self.bg_color, (x, y, w, h), border_radius=radius)
-        pygame.draw.rect(surface, ZZZ_PALETTE["off_white"] if self.hovered else self.border_color, (x, y, w, h), width=2, border_radius=radius)
+        pygame.draw.rect(surface, TDS_PALETTE["off_white"] if self.hovered else self.border_color, (x, y, w, h), width=1, border_radius=radius)
         thumb_r = (h - 10) // 2
-        thumb_cx = (x + w - thumb_r - 6) if self.is_on else (x + thumb_r + 6)
-        pygame.draw.circle(surface, ZZZ_PALETTE["ink_black"] if self.is_on else ZZZ_PALETTE["off_white"], (thumb_cx, y + h // 2), thumb_r)
+        thumb_cx = (x + w - thumb_r - 5) if self.is_on else (x + thumb_r + 5)
+        pygame.draw.circle(surface, TDS_PALETTE["off_white"], (thumb_cx, y + h // 2), thumb_r)
 
 
-class UISettingTabButton(ZZZInteractiveWidget):
-    def __init__(self, icon_str: str, is_active: bool = False, width: int = 76, height: int = 62, on_click: Optional[Callable] = None, style_cfg: Optional[dict] = None):
+class UISettingTabButton(TDSInteractiveWidget):
+    """Tab Samping Settings Modern Roblox TDS."""
+
+    def __init__(
+        self,
+        icon_str: str,
+        is_active: bool = False,
+        width: int = UI_PRESETS["tab_button"]["width"],
+        height: int = UI_PRESETS["tab_button"]["height"],
+        on_click: Optional[Callable] = None,
+        style_cfg: Optional[dict] = None
+    ):
         super().__init__(width=width, height=height, on_click=on_click)
         self.is_active = is_active
-        self._label = UILabel(icon_str, font_size=14, is_bold=True)
+        self._label = UILabel(icon_str, font_size=13, is_bold=True)
         self.add(self._label)
         self._update_colors()
 
@@ -1183,9 +1419,9 @@ class UISettingTabButton(ZZZInteractiveWidget):
             self._update_colors()
 
     def _update_colors(self):
-        self.bg_color = ZZZ_PALETTE["volt_lime"] if self.is_active else ZZZ_PALETTE["card_surface"]
-        self.border_color = ZZZ_PALETTE["ink_black"] if self.is_active else ZZZ_PALETTE["border_rim"]
-        self._label.set_color(ZZZ_PALETTE["ink_black"] if self.is_active else ZZZ_PALETTE["text_muted"])
+        self.bg_color = TDS_PALETTE["tds_blue"] if self.is_active else TDS_PALETTE["card_surface"]
+        self.border_color = TDS_PALETTE["tds_cyan"] if self.is_active else TDS_PALETTE["border_rim"]
+        self._label.set_color(TDS_PALETTE["off_white"] if self.is_active else TDS_PALETTE["text_muted"])
         self.reposition_children()
 
     def reposition_children(self):
@@ -1193,15 +1429,26 @@ class UISettingTabButton(ZZZInteractiveWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        bg = ZZZ_PALETTE["card_hover"] if (self.hovered and not self.is_active) else self.bg_color
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_top_left_radius=14, border_bottom_left_radius=14)
-        pygame.draw.rect(surface, self.border_color, (x, y, w, h), width=2, border_top_left_radius=14, border_bottom_left_radius=14)
+        rad = UI_PRESETS["tab_button"]["border_radius"]
+        bg = TDS_PALETTE["card_hover"] if (self.hovered and not self.is_active) else self.bg_color
+        pygame.draw.rect(surface, bg, (x, y, w, h), border_top_left_radius=rad, border_bottom_left_radius=rad)
+        pygame.draw.rect(surface, self.border_color, (x, y, w, h), width=2, border_top_left_radius=rad, border_bottom_left_radius=rad)
         if self.is_active:
-            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + 5, y + 12, 5, h - 24), border_radius=2)
+            pygame.draw.rect(surface, TDS_PALETTE["tds_cyan"], (x + 5, y + 12, 4, h - 24), border_radius=2)
 
 
 class UISlider(UIWidget):
-    def __init__(self, value: float = 50.0, min_value: float = 0.0, max_value: float = 100.0, width: int = 320, height: int = 34, on_change: Optional[Callable] = None):
+    """Slider Modern Roblox TDS."""
+
+    def __init__(
+        self,
+        value: float = 50.0,
+        min_value: float = 0.0,
+        max_value: float = 100.0,
+        width: int = UI_PRESETS["slider"]["width"],
+        height: int = UI_PRESETS["slider"]["height"],
+        on_change: Optional[Callable] = None
+    ):
         super().__init__(width=width, height=height)
         self.min_value, self.max_value, self.value = min_value, max_value, value
         self.on_change = on_change
@@ -1245,29 +1492,31 @@ class UISlider(UIWidget):
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
         cy = y + h // 2
-        track_rect = pygame.Rect(x, cy - 7, w, 14)
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], track_rect, border_radius=7)
-        pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], track_rect, width=1, border_radius=7)
+        track_rect = pygame.Rect(x, cy - 6, w, 12)
+        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], track_rect, border_radius=6)
+        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], track_rect, width=1, border_radius=6)
 
         ratio = (self.value - self.min_value) / max(0.001, (self.max_value - self.min_value))
         fill_w = int(w * ratio)
         if fill_w > 2:
-            pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (x + 1, cy - 6, fill_w - 1, 12), border_radius=6)
+            pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (x + 1, cy - 5, fill_w - 1, 10), border_radius=5)
 
-        knob_rect = pygame.Rect(x + fill_w - 8, cy - 12, 16, 24)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (knob_rect.x + 2, knob_rect.y + 3, 16, 24), border_radius=5)
-        pygame.draw.rect(surface, ZZZ_PALETTE["off_white"], knob_rect, border_radius=5)
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], knob_rect, width=2, border_radius=5)
+        knob_rect = pygame.Rect(x + fill_w - 8, cy - 11, 16, 22)
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (knob_rect.x + 1, knob_rect.y + 2, 16, 22), border_radius=5)
+        pygame.draw.rect(surface, TDS_PALETTE["off_white"], knob_rect, border_radius=5)
+        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], knob_rect, width=2, border_radius=5)
 
 
-class SubCampaignCardWidget(ZZZInteractiveWidget):
+class SubCampaignCardWidget(TDSInteractiveWidget):
+    """Kartu Sub-Campaign / Map bergaya Roblox Tower Defense Simulator."""
+
     DIFFICULTY_COLORS = {
-        "Tutorial": ZZZ_PALETTE["electric_cyan"],
-        "Easy": ZZZ_PALETTE["volt_lime"],
-        "Beginner": ZZZ_PALETTE["volt_lime"],
-        "Medium": ZZZ_PALETTE["street_orange"],
-        "Hard": ZZZ_PALETTE["hot_coral"],
-        "Insane": (195, 95, 255),
+        "Tutorial": TDS_PALETTE["tds_cyan"],
+        "Easy": TDS_PALETTE["tds_green"],
+        "Beginner": TDS_PALETTE["tds_green"],
+        "Medium": TDS_PALETTE["tds_gold"],
+        "Hard": TDS_PALETTE["tds_red"],
+        "Insane": (168, 85, 247),
     }
 
     def __init__(
@@ -1282,9 +1531,10 @@ class SubCampaignCardWidget(ZZZInteractiveWidget):
     ):
         super().__init__(width=width, height=height, on_click=on_click)
         self._thumbnail_surface = UIAssetCache.get_filled_image(image_path, width - 4, height - 38)
-        self.diff_bg = self.DIFFICULTY_COLORS.get(difficulty, ZZZ_PALETTE["volt_lime"])
-        self._diff_badge = UILabel(difficulty.upper(), font_size=12, text_color=ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._title_label = UILabel(title.upper(), font_size=15, text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self.diff_bg = self.DIFFICULTY_COLORS.get(difficulty, TDS_PALETTE["tds_blue"])
+        diff_fg = TDS_PALETTE["ink_black"] if difficulty in ("Easy", "Beginner", "Medium", "Tutorial") else TDS_PALETTE["off_white"]
+        self._diff_badge = UILabel(difficulty.upper(), font_size=11, text_color=diff_fg, is_bold=True, style_scope=style_scope)
+        self._title_label = UILabel(title.upper(), font_size=15, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
         self.add(self._diff_badge)
         self.add(self._title_label)
         self.reposition_children()
@@ -1295,40 +1545,44 @@ class SubCampaignCardWidget(ZZZInteractiveWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 4, y + 5, w, h), border_radius=14)
-        pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], (x, y, w, h), border_radius=14)
+        rad = UI_PRESETS["card"]["border_radius"]
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
+        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], (x, y, w, h), border_radius=rad)
 
         if self._thumbnail_surface:
             surface.blit(self._thumbnail_surface, (x + 2, y + 2))
             if self.hovered:
                 overlay = pygame.Surface((w - 4, h - 38), pygame.SRCALPHA)
-                overlay.fill((216, 250, 0, 28))
+                overlay.fill((43, 140, 255, 32))
                 surface.blit(overlay, (x + 2, y + 2))
         else:
-            bg_color = (36, 40, 50) if self.hovered else (26, 29, 36)
-            pygame.draw.rect(surface, bg_color, (x + 2, y + 2, w - 4, h - 38), border_top_left_radius=12, border_top_right_radius=12)
+            bg_color = TDS_PALETTE["card_hover"] if self.hovered else TDS_PALETTE["asphalt_dark"]
+            pygame.draw.rect(surface, bg_color, (x + 2, y + 2, w - 4, h - 38), border_top_left_radius=rad - 2, border_top_right_radius=rad - 2)
 
-        pill_w = self._diff_badge.width + 24
-        draw_skew_tag(surface, pygame.Rect(x + w - pill_w - 8, y + 8, pill_w, 24), self.diff_bg, ZZZ_PALETTE["ink_black"], skew=6)
+        pill_w = self._diff_badge.width + 20
+        draw_tds_badge(surface, pygame.Rect(x + w - pill_w - 8, y + 8, pill_w, 22), self.diff_bg, border_color=TDS_PALETTE["ink_black"], border_radius=6)
 
         title_bg_h = 36
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (x + 1, y + h - title_bg_h, w - 2, title_bg_h - 1), border_bottom_left_radius=13, border_bottom_right_radius=13)
-        accent_stripe = ZZZ_PALETTE["volt_lime"] if self.hovered else ZZZ_PALETTE["street_orange"]
-        draw_diagonal_stripes(surface, pygame.Rect(x + w - 54, y + h - title_bg_h + 6, 42, title_bg_h - 12), ZZZ_PALETTE["asphalt_dark"], accent_stripe, stripe_w=5, gap=6, border_radius=5)
+        pygame.draw.rect(surface, TDS_PALETTE["header_bg"], (x + 1, y + h - title_bg_h, w - 2, title_bg_h - 1), border_bottom_left_radius=rad - 1, border_bottom_right_radius=rad - 1)
+        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + h - title_bg_h), (x + w - 1, y + h - title_bg_h), 1)
+        accent_bar = TDS_PALETTE["tds_cyan"] if self.hovered else TDS_PALETTE["tds_blue"]
+        pygame.draw.rect(surface, accent_bar, (x + w - 46, y + h - title_bg_h + 14, 34, 8), border_radius=4)
 
-        border_color = ZZZ_PALETTE["volt_lime"] if (self.hovered or self.pressed) else ZZZ_PALETTE["border_rim"]
-        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=14)
+        border_color = TDS_PALETTE["tds_cyan"] if (self.hovered or self.pressed) else TDS_PALETTE["border_rim"]
+        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=rad)
 
 
 # ==============================================================================
 # UI FACTORY & STARTUP CACHE WARMUP
 # ==============================================================================
 class UIFactory:
-    """Factory UI Utama & Orchestrator Pre-Cache Startup (1080p Ready)."""
+    """Factory UI Utama & Orchestrator Pre-Cache Startup (Modern Roblox TDS Style)."""
 
     def __init__(self, sfx_mgr=None, style_scope: Optional[dict] = None):
         self.sfx_mgr = sfx_mgr
         self.style_scope = style_scope or {}
+        self.presets = UI_PRESETS
+        self.palette = TDS_PALETTE
 
     def _wrap_click(self, callback: Optional[Callable]) -> Optional[Callable]:
         if callback is None and self.sfx_mgr is None:
@@ -1344,15 +1598,14 @@ class UIFactory:
     def warmup_cache(
         self,
         portrait_paths: Iterable[str] = (),
-        portrait_sizes: Iterable[Tuple[int, int]] = ((212, 268), (172, 218), (260, 340), (198, 264), (180, 236)),
+        portrait_sizes: Iterable[Tuple[int, int]] = ((176, 152), (186, 156), (212, 268)),
         thumbnail_paths: Iterable[str] = (),
         thumbnail_sizes: Iterable[Tuple[int, int]] = ((356, 114),),
         gradient_specs: Iterable[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int]]] = (),
-        stripe_specs: Iterable[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], int, int, int]] = (),
     ):
         """Memuat & menskalakan seluruh aset UI ke RAM saat Startup Pygame-CE."""
-        default_font = self.style_scope.get("font_name", "Segoe UI")
-        for f_name in {default_font, "Segoe UI", "Arial Black"}:
+        default_font = self.style_scope.get("font_name", UI_PRESETS["font"]["primary"])
+        for f_name in {default_font, UI_PRESETS["font"]["primary"], UI_PRESETS["font"]["display"]}:
             for sz in (11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26):
                 for bold in (False, True):
                     UIAssetCache.get_font(f_name, sz, bold)
@@ -1372,24 +1625,133 @@ class UIFactory:
                 UIAssetCache.get_filled_image(t_path, w, h)
 
         for w, h, c_top, c_mid, c_bot, dot in gradient_specs:
-            UIAssetCache.get_vertical_gradient(w, h, c_top, c_mid, c_bot, dot, border_radius=14)
-
-        for w, h, bg, st, sw, gap, rad in stripe_specs:
-            UIAssetCache.get_stripe_surface(w, h, bg, st, sw, gap, rad)
+            UIAssetCache.get_vertical_gradient(w, h, c_top, c_mid, c_bot, dot, border_radius=10)
 
     def create_label(self, text: str, font_size: int = 15, color: Optional[Tuple[int, int, int]] = None, is_bold: bool = False) -> UILabel:
         return UILabel(text=text, font_size=font_size, text_color=color, is_bold=is_bold, style_scope=self.style_scope)
 
-    def create_button(self, text: str, width: int = 172, height: int = 44, is_green: bool = False, is_red: bool = False, on_click: Optional[Callable] = None) -> TacticalButton:
-        return TacticalButton(text=text, width=width, height=height, is_green=is_green, is_red=is_red, on_click=self._wrap_click(on_click), style_scope=self.style_scope)
+    def create_button(
+        self,
+        text: str,
+        width: int = UI_PRESETS["button"]["width"],
+        height: int = UI_PRESETS["button"]["height"],
+        is_green: bool = False,
+        is_red: bool = False,
+        is_blue: bool = False,
+        on_click: Optional[Callable] = None
+    ) -> TacticalButton:
+        return TacticalButton(
+            text=text,
+            width=width,
+            height=height,
+            is_green=is_green,
+            is_red=is_red,
+            is_blue=is_blue,
+            on_click=self._wrap_click(on_click),
+            style_scope=self.style_scope
+        )
+
+    def create_modal(
+        self,
+        width: int,
+        height: int,
+        title: str,
+        subtitle: str = "",
+        badge_text: str = "",
+        badge_bg: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
+        badge_fg: Tuple[int, int, int] = TDS_PALETTE["off_white"],
+        header_height: int = UI_PRESETS["modal"]["header_height"],
+        on_close: Optional[Callable] = None
+    ) -> TDSModalPanel:
+        return TDSModalPanel(
+            width=width,
+            height=height,
+            title=title,
+            subtitle=subtitle,
+            badge_text=badge_text,
+            badge_bg=badge_bg,
+            badge_fg=badge_fg,
+            header_height=header_height,
+            on_close=self._wrap_click(on_close) if on_close else None,
+            style_scope=self.style_scope
+        )
+
+    def create_stat_card(
+        self,
+        title: str,
+        value_str: str,
+        accent_color: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
+        unit_suffix: str = "",
+        progress_ratio: Optional[float] = None,
+        width: int = UI_PRESETS["stat_card"]["width"],
+        height: int = UI_PRESETS["stat_card"]["height"],
+    ) -> TDSStatCard:
+        return TDSStatCard(
+            title=title,
+            value_str=value_str,
+            accent_color=accent_color,
+            unit_suffix=unit_suffix,
+            progress_ratio=progress_ratio,
+            width=width,
+            height=height,
+            style_scope=self.style_scope
+        )
+
+    def create_kv_card(
+        self,
+        key_text: str,
+        val_text: str = "",
+        width: int = UI_PRESETS["kv_card"]["width"],
+        height: int = UI_PRESETS["kv_card"]["height"],
+    ) -> TDSKeyValueCard:
+        return TDSKeyValueCard(
+            key_text=key_text,
+            val_text=val_text,
+            width=width,
+            height=height,
+            style_scope=self.style_scope
+        )
+
+    def create_scroll_container(
+        self,
+        width: int,
+        height: int,
+        axis: str = "vertical",
+        scroll_speed: float = 36.0,
+        show_scrollbar: bool = True
+    ) -> TDSScrollContainer:
+        return TDSScrollContainer(
+            width=width,
+            height=height,
+            axis=axis,
+            scroll_speed=scroll_speed,
+            show_scrollbar=show_scrollbar
+        )
+
+    def create_blank_portrait(
+        self,
+        width: int = 180,
+        height: int = 200,
+        placeholder_text: str = "BLANK",
+        sub_text: str = "",
+        accent_color: Optional[Tuple[int, int, int]] = None
+    ) -> BlankPortraitBoxWidget:
+        return BlankPortraitBoxWidget(
+            width=width,
+            height=height,
+            placeholder_text=placeholder_text,
+            sub_text=sub_text,
+            accent_color=accent_color,
+            style_scope=self.style_scope
+        )
 
     def create_side_menu_card(self, title: str, subtitle: str, icon_str: str = "[G]", title_color: Optional[Tuple[int, int, int]] = None, width: int = 310, height: int = 82, is_active: bool = False, on_click: Optional[Callable] = None) -> TacticalSideCard:
         return TacticalSideCard(title=title, subtitle=subtitle, icon_str=icon_str, title_color=title_color, width=width, height=height, is_active=is_active, on_click=self._wrap_click(on_click), style_scope=self.style_scope)
 
-    def create_toggle(self, is_on: bool = False, width: int = 104, height: int = 34, on_toggle: Optional[Callable[[bool], None]] = None, style_cfg: Optional[dict] = None) -> UIToggleButton:
+    def create_toggle(self, is_on: bool = False, width: int = UI_PRESETS["toggle"]["width"], height: int = UI_PRESETS["toggle"]["height"], on_toggle: Optional[Callable[[bool], None]] = None, style_cfg: Optional[dict] = None) -> UIToggleButton:
         return UIToggleButton(is_on=is_on, width=width, height=height, on_toggle=self._wrap_click(on_toggle), style_cfg=style_cfg)
 
-    def create_tab_button(self, icon_str: str, is_active: bool = False, width: int = 76, height: int = 62, on_click: Optional[Callable] = None, style_cfg: Optional[dict] = None) -> UISettingTabButton:
+    def create_tab_button(self, icon_str: str, is_active: bool = False, width: int = UI_PRESETS["tab_button"]["width"], height: int = UI_PRESETS["tab_button"]["height"], on_click: Optional[Callable] = None, style_cfg: Optional[dict] = None) -> UISettingTabButton:
         return UISettingTabButton(icon_str=icon_str, is_active=is_active, width=width, height=height, on_click=self._wrap_click(on_click), style_cfg=style_cfg)
 
     def create_sub_campaign_card(self, title: str, difficulty: str = "Medium", image_path: Optional[str] = None, width: int = 360, height: int = 152, on_click: Optional[Callable] = None) -> SubCampaignCardWidget:

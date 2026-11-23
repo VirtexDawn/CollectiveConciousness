@@ -3,19 +3,25 @@ from .UIFactory import (
     UIFactory,
     UISlider,
     UIWidget,
-    ZZZModalPanel,
-    ZZZKeyValueCard,
-    ZZZ_PALETTE,
+    TDSModalPanel,
+    TDSKeyValueCard,
+    TDS_PALETTE,
+    UI_PRESETS,
 )
 from ..Database.Database import write_db, read_db
 
 
 class SettingsFactory:
-    """Factory khusus untuk membuat Halaman/Modal Settings bergaya ZZZ (1080p)."""
+    """Factory khusus untuk membuat Halaman/Modal Settings bergaya Modern Roblox TDS."""
 
     def __init__(self, ui_factory: UIFactory):
         self.factory = ui_factory
-        self.style_cfg = {"dialog": {"width": 760, "height": 520}}
+        self.style_cfg = {
+            "dialog": {
+                "width": UI_PRESETS["settings"]["dialog_width"],
+                "height": UI_PRESETS["settings"]["dialog_height"],
+            }
+        }
         self.current_sub_tab: str = "Gameplay"
 
     def create_settings_page(
@@ -28,7 +34,9 @@ class SettingsFactory:
         on_refresh: Optional[Callable] = None,
         **kwargs
     ) -> UIWidget:
-        dlg_w, dlg_h, tab_w = 760, 520, 78
+        dlg_w = UI_PRESETS["settings"]["dialog_width"]
+        dlg_h = UI_PRESETS["settings"]["dialog_height"]
+        tab_w = UI_PRESETS["settings"]["tab_width"]
         container = UIWidget(width=dlg_w + tab_w, height=dlg_h)
 
         left_tabs = self.factory.create_vbox(spacing=10)
@@ -38,7 +46,7 @@ class SettingsFactory:
                 self.factory.create_tab_button(
                     icon_str=icon_txt,
                     width=tab_w,
-                    height=62,
+                    height=UI_PRESETS["tab_button"]["height"],
                     is_active=(self.current_sub_tab == tab_key),
                     on_click=lambda e, tk=tab_key: self._switch_tab(tk, on_refresh),
                     style_cfg=self.style_cfg
@@ -46,10 +54,10 @@ class SettingsFactory:
             )
         container.add(left_tabs)
 
-        modal = ZZZModalPanel(
+        modal = TDSModalPanel(
             width=dlg_w,
             height=dlg_h,
-            title=f"OPTIONS  //  {self.current_sub_tab.upper()}",
+            title=f"SETTINGS  //  {self.current_sub_tab.upper()}",
             header_height=60,
             on_close=on_close,
             style_scope=self.factory.style_scope
@@ -76,15 +84,15 @@ class SettingsFactory:
                 on_refresh()
 
     def _make_toggle_row(self, panel_w: int, label_text: str, is_on: bool, on_toggle: Callable[[bool], None]) -> UIWidget:
-        row = ZZZKeyValueCard(key_text=label_text, width=panel_w, height=56, style_scope=self.factory.style_scope)
+        row = TDSKeyValueCard(key_text=label_text, width=panel_w, height=56, style_scope=self.factory.style_scope)
         tog = self.factory.create_toggle(is_on=is_on, on_toggle=on_toggle, style_cfg=self.style_cfg)
         tog.set_position(panel_w - tog.width - 18, (56 - tog.height) // 2)
         row.add(tog)
         return row
 
     def _make_slider_row(self, panel_w: int, title_fmt: str, value: float, min_val: float, max_val: float, on_val: Callable[[int], None]) -> UIWidget:
-        card = ZZZKeyValueCard(key_text="", width=panel_w, height=92, style_scope=self.factory.style_scope)
-        lbl = self.factory.create_label(title_fmt.format(val=int(value)), font_size=15, color=ZZZ_PALETTE["off_white"], is_bold=True)
+        card = TDSKeyValueCard(key_text="", width=panel_w, height=92, style_scope=self.factory.style_scope)
+        lbl = self.factory.create_label(title_fmt.format(val=int(value)), font_size=15, color=TDS_PALETTE["off_white"], is_bold=True)
         lbl.set_position(18, 12)
         slider = UISlider(value=value, min_value=min_val, max_value=max_val, width=panel_w - 36)
         slider.set_position(18, 46)
@@ -101,12 +109,15 @@ class SettingsFactory:
 
     def _build_gameplay_subpage(self, panel_w: int) -> UIWidget:
         vbox = self.factory.create_vbox(spacing=16)
-        raw_hp = bool(read_db("settings", sub_domain="Gameplay", key="RawHealthValue") or False)
-        night = bool(read_db("settings", sub_domain="Gameplay", key="NightTime") or False)
-
-        vbox.add(self._make_toggle_row(panel_w, "RAW HEALTH VALUES", raw_hp, lambda v: write_db("settings", sub_domain="Gameplay", key="RawHealthValue", value=v)))
-        vbox.add(self._make_toggle_row(panel_w, "NIGHT TIME COMBAT", night, lambda v: write_db("settings", sub_domain="Gameplay", key="NightTime", value=v)))
-        vbox.add(self.factory.create_label("// NOTE: DOES NOT APPLY IN INTER-KNOT LOBBY", font_size=13, color=ZZZ_PALETTE["volt_lime"], is_bold=True))
+        # Raw Health Values & Night Time Combat telah dihapus sesuai permintaan
+        vbox.add(
+            TDSKeyValueCard(
+                key_text="NO GAMEPLAY MODIFIERS CONFIGURED",
+                width=panel_w,
+                height=56,
+                style_scope=self.factory.style_scope
+            )
+        )
         return vbox
 
     def _build_sound_subpage(self, panel_w: int, bgm_vol: float, sfx_vol: float, on_bgm: Optional[Callable[[float], None]], on_sfx: Optional[Callable[[float], None]]) -> UIWidget:
@@ -126,11 +137,10 @@ class SettingsFactory:
 
         vbox.add(self._make_slider_row(panel_w, "MUSIC VOLUME  //  {val}%", float(db_m) if db_m is not None else bgm_vol * 100.0, 0, 100, _chg_m))
         vbox.add(self._make_slider_row(panel_w, "SFX VOLUME  //  {val}%", float(db_s) if db_s is not None else sfx_vol * 100.0, 0, 100, _chg_s))
-        vbox.add(self.factory.create_label("// AUDIO DECK: INTER-KNOT LOUNGE STREAM", font_size=13, color=ZZZ_PALETTE["volt_lime"], is_bold=True))
         return vbox
 
     def _build_game_subpage(self, panel_w: int, is_fullscreen: bool = False, on_toggle_fs: Optional[Callable[[bool], None]] = None) -> UIWidget:
-        vbox = self.factory.create_vbox(spacing=18)
+        vbox = self.factory.create_vbox(spacing=16)
 
         def _fs_cb(val: bool):
             write_db("settings", sub_domain="Game", key="Fullscreen", value=val)
@@ -138,6 +148,15 @@ class SettingsFactory:
                 on_toggle_fs(val)
 
         vbox.add(self._make_toggle_row(panel_w, "FULLSCREEN MODE  (F11)", is_fullscreen, _fs_cb))
-        db_spd = read_db("settings", sub_domain="Game", key="AnimationSpeed")
-        vbox.add(self._make_slider_row(panel_w, "COMBAT ANIMATION SPEED  //  {val}X", int(db_spd) if db_spd is not None else 1, 1, 5, lambda v: write_db("settings", sub_domain="Game", key="AnimationSpeed", value=v)))
+
+        # Combat Animation Speed dihapus, digantikan Trainer Mode di dalam Sub-Section Game
+        trainer_mode = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
+        vbox.add(
+            self._make_toggle_row(
+                panel_w,
+                "TRAINER MODE",
+                trainer_mode,
+                lambda v: write_db("settings", sub_domain="Game", key="TrainerMode", value=v)
+            )
+        )
         return vbox

@@ -1,3 +1,14 @@
 {
-    "Target": "Can Attack [X] Target."
+    "Frontline": {
+        "Information": {
+            "TraitID": 3000,
+            "Name": "Frontline Targetting",
+            "Description": "Can only Target Frontline Target."
+        },
+        "Stats": {
+            "Maximum": 1,
+            "Minimum": 1,
+            "Value": 0
+        }
+    }
 }

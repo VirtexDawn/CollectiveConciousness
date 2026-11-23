@@ -1,0 +1,45 @@
+{
+    "Lobby":{ 
+        "Track_1": {
+            "Name": "Novo",
+            "Source": "DistroKid",
+            "Url": "Distrokid/Novo.ogg"
+        },
+        "Track_2": {
+            "Name": "Calm",
+            "Source": "Calm · Sylvain Lux",
+            "Url": "NIC/Calm.ogg"
+        }
+    },
+    "Tutorial": {
+        "Basics": {
+            "Name": "Sad Pad",
+            "Source": "Pilotredsun - Sad Pad",
+            "Url": "NIC/Sadpad.ogg"
+        },
+        "Advanced": {
+            "Name": "Snow Day",
+            "Source": "Pilotredsun - Snow Day",
+            "Url": "NIC/SnowDay.ogg"
+        },
+        "Examination": {
+            "Name": "Fleece Snowkbs",
+            "Source": "Pilotredsun - Fleece Snowkbs",
+            "Url": "NIC/FleeceSnowkbs.ogg"
+        }
+    },
+    "Chapter_1": {
+        "BastionRemnant": {
+            "Name": "Devil Trigger (Metal Cover)",
+            "Source": "RichaadEB",
+            "Url": "DMC/DevilTrigger.ogg"
+        }
+    },
+    "Credits": {
+        "BuruhTani": {
+            "Name": "Buruh Tani | Pembebasan | Violin cover",
+            "Source": "Denny Octane",
+            "Url": "Nationalist/BuruhTani_Instrumental.ogg"
+        }
+    }
+}

@@ -1,0 +1,77 @@
+{
+    "Enforcer": {
+        "Information": {
+            "Name": "Enforcer",
+            "Nickname": "Enforcer",
+            "UnitID": 2000,
+            "Class": ["Enforcer"],
+            "Gender": 0
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Punk": {
+        "Information": {
+            "Name": "Punk",
+            "Nickname": "Punk",
+            "UnitID": 2001,
+            "Class": ["Punk"],
+            "Gender": 0
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Rogue": {
+        "Information": {
+            "Name": "Rogue",
+            "Nickname": "Rogue",
+            "UnitID": 2002,
+            "Class": ["Rogue"],
+            "Gender": 0
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    }
+}

@@ -1,56 +1,19 @@
 {
-    "Battle Rifle": {
-        "AbilityID": 2000,
-        "Damage": 18,
-        "Iteration": 3,
-        "ArmorPenetration": 4,
-        "Cost": 1,
-        "Trait": ["Target-Any"],
-        "Target": ["Enemy"]
-    },
-    "Submachine Gun": {
-        "AbilityID": 2001,
-        "Damage": 10,
-        "Iteration": 5,
-        "ArmorPenetration": 2,
-        "Cost": 1,
-        "Trait": ["Target-Any"],
-        "Target": ["Enemy"]
-    },
-    "Assault Rifle": {
-        "AbilityID": 2002,
-        "Damage": 15,
-        "Iteration": 3,
-        "ArmorPenetration": 3,
-        "Cost": 1,
-        "Trait": ["Target-Any"],
-        "Target": ["Enemy"]
-    },
-    "Grenade": {
-        "AbilityID": 2003,
-        "Damage": 35,
-        "Iteration": 1,
-        "ArmorPenetration": -5,
-        "Cost": 1,
-        "Trait": ["Target-All"],
-        "Target": ["Enemy"]
-    },
-    "Molotov": {
-        "AbilityID": 2004,
-        "Damage": 35,
-        "Iteration": 1,
-        "ArmorPenetration": 5,
-        "Cost": 1,
-        "Trait": ["Target-Frontline"],
-        "Target": ["Enemy"]
-    },
-    "Shotgun": {
-        "AbilityID": 2005,
-        "Damage": 24,
-        "Iteration": 2,
-        "ArmorPenetration": 8,
-        "Cost": 1,
-        "Trait": ["Target-Frontline"],
-        "Target": ["Enemy"]
+    "SMG": {
+        "Information": {
+            "AbilityID": 2000,
+            "Name": "Submachine Gun",
+            "Description": "Shoot 10x",
+            "Icon": "SMG",
+            "Puzzle": "DirectPrecision"
+        },
+        "Stats": {
+            "Damage": 18,
+            "Iteration": 3,
+            "Penetration": 3,
+            "Cost": 1,
+            "Trait": [[1000, 10]],
+            "Target": ["Enemy"]
+        }
     }
 }

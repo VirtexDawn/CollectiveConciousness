@@ -1,0 +1,26 @@
+{
+    "Name": "Save Slot [X]",
+    "DateOfCreation": "00/00/0000",
+    "Progression": {
+        "Weapons": {
+            "Warlord": [],
+            "Chargeback": [],
+            "Sparrow": [],
+            "BattleAngel": []
+        },
+        "Armor": [],
+        "Almanac": [1000, 1001, 1002, 1003],
+        "Campaign": [0]
+    },
+    "Currencies": {
+        "Cash": 0,
+        "Diamond": 0,
+        "Blueprint": 0
+    },
+    "Statistics": {
+        "TotalKill": 0,
+        "TotalDeath": 0,
+        "TotalDefeat": 0,
+        "TotalWin": 0
+    }
+}

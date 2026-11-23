@@ -5,11 +5,11 @@ import pygame
 from typing import Optional, Tuple, Dict, List, Union
 
 
-class DecalManager:
-    """Mengelola pemuatan, resolusi path/URL, caching, dan penskalaan aset gambar (Background, Portrait, & Icons)."""
+class PortraitMapper:
+    """Mengelola pemuatan, resolusi path/URL, caching, dan penskalaan aset gambar (Portrait, Background, & Icons)."""
 
-    _ESSENTIALS_DIR = os.path.dirname(os.path.abspath(__file__))
-    _PACKAGE_DIR = os.path.dirname(_ESSENTIALS_DIR)                  # .../src/collectiveconciousness
+    _DATABASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    _PACKAGE_DIR = os.path.dirname(_DATABASE_DIR)                    # .../src/collectiveconciousness
     _PROJECT_ROOT = os.path.dirname(os.path.dirname(_PACKAGE_DIR))  # .../
 
     SUPPORTED_EXTS: Tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -44,7 +44,7 @@ class DecalManager:
                 urllib.request.urlretrieve(url, local_file)
             return local_file if os.path.exists(local_file) else None
         except Exception as e:
-            print(f"[DecalManager] Warning: Gagal mengunduh Portrait URL '{url}': {e}")
+            print(f"[PortraitMapper] Warning: Gagal mengunduh Portrait URL '{url}': {e}")
             return None
 
     def resolve_path(self, filepath: str, subdir: Optional[str] = None) -> str:
@@ -145,7 +145,6 @@ class DecalManager:
             self._icon_path_cache[raw_name] = resolved
             return resolved
 
-        # Case-insensitive fallback di folder Assets/Icons
         target_stem = os.path.splitext(os.path.basename(raw_name))[0].lower()
         if os.path.isdir(self.icons_dir):
             try:
@@ -165,7 +164,7 @@ class DecalManager:
     def resolve_portrait_path(self, unit_or_name: Union[Dict, str]) -> Optional[str]:
         """
         Mencari file portrait unit dengan urutan prioritas:
-        1. Field `"Portrait"` (atau `"portrait"` / `"image_path"`) dari JSON unit jika diisi.
+        1. Field `"Portrait"` (atau `Information.Portrait` / `"portrait"` / `"image_path"`) dari JSON unit.
         2. Struktur folder `src/collectiveconciousness/Assets/Portrait/<NamaUnit>/Portrait.jpg`.
         3. Fallback file datar `Assets/Portrait/<NamaUnit>.jpg`.
         """
@@ -173,21 +172,30 @@ class DecalManager:
         unit_name = ""
 
         if isinstance(unit_or_name, dict):
+            info = unit_or_name.get("Information") if isinstance(unit_or_name.get("Information"), dict) else {}
             explicit_url = str(
                 unit_or_name.get("Portrait")
+                or info.get("Portrait")
                 or unit_or_name.get("portrait")
                 or unit_or_name.get("image_path")
                 or ""
             ).strip()
             unit_name = str(
                 unit_or_name.get("Name")
+                or info.get("Name")
+                or unit_or_name.get("key_name")
                 or unit_or_name.get("name")
                 or unit_or_name.get("raw_key")
                 or ""
             ).strip()
         elif isinstance(unit_or_name, str):
             raw_str = unit_or_name.strip()
-            if "/" in raw_str or "\\" in raw_str or raw_str.startswith(("http://", "https://")) or os.path.splitext(raw_str)[1].lower() in self.SUPPORTED_EXTS:
+            if (
+                "/" in raw_str
+                or "\\" in raw_str
+                or raw_str.startswith(("http://", "https://"))
+                or os.path.splitext(raw_str)[1].lower() in self.SUPPORTED_EXTS
+            ):
                 explicit_url = raw_str
             else:
                 unit_name = raw_str
@@ -276,7 +284,7 @@ class DecalManager:
             self.cache[cache_key] = surface
             return surface
         except Exception as e:
-            print(f"[DecalManager] Warning: Gagal memuat aset '{target_path}': {e}")
+            print(f"[PortraitMapper] Warning: Gagal memuat aset '{target_path}': {e}")
             return None
 
     def get_decal(
@@ -348,22 +356,30 @@ class DecalManager:
         resolved_path = self.resolve_portrait_path(unit_or_name)
         if not resolved_path:
             return None
-        return self.get_decal(resolved_path, size=size, use_alpha=True, smooth=smooth)
+        return self.get_decal(resolved_path, size=size, use_alpha=True, subdir="Portrait", smooth=smooth)
 
     def clear_cache(self):
-        """Pembersihan total memori cache decal, hasil scaling, dan path."""
+        """Pembersihan total memori cache portrait/decal, hasil scaling, dan path."""
         self.cache.clear()
         self._scaled_cache.clear()
         self._portrait_path_cache.clear()
         self._icon_path_cache.clear()
 
 
-_SHARED_DECAL_MANAGER: Optional[DecalManager] = None
+# Alias backward compatibility untuk modul lama yang mengimpor DecalManager
+DecalManager = PortraitMapper
+
+_SHARED_PORTRAIT_MAPPER: Optional[PortraitMapper] = None
 
 
-def get_decal_manager() -> DecalManager:
-    """Mengembalikan instance global DecalManager agar cache gambar terbagi di semua UI Factory."""
-    global _SHARED_DECAL_MANAGER
-    if _SHARED_DECAL_MANAGER is None:
-        _SHARED_DECAL_MANAGER = DecalManager()
-    return _SHARED_DECAL_MANAGER
+def get_portrait_mapper() -> PortraitMapper:
+    """Mengembalikan instance global PortraitMapper agar cache gambar terbagi di semua UI Factory."""
+    global _SHARED_PORTRAIT_MAPPER
+    if _SHARED_PORTRAIT_MAPPER is None:
+        _SHARED_PORTRAIT_MAPPER = PortraitMapper()
+    return _SHARED_PORTRAIT_MAPPER
+
+
+def get_decal_manager() -> PortraitMapper:
+    """Alias backward compatibility untuk get_portrait_mapper()."""
+    return get_portrait_mapper()

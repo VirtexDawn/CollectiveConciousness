@@ -1,7 +1,14 @@
 {
-    "Regen": "Regen [X]% of Health every turn.",
-    "Persistent": "Ignore Suppression",
-    "Resistance": "Reduce incoming Damage by [X]%.",
-    "Ambush": "Automatically use Offensive Ability [X] times on enemy after every turn Towards [Y] Target.",
-    "Shielded": "Gain [X]% More Shield."
+    "Regen": {
+        "Information": {
+            "TraitID": 1000,
+            "Name": "Health Regen",
+            "Description": "Regenerate [Value]% Every Turn."
+        },
+        "Stats": {
+            "Maximum": 100,
+            "Minimum": 1,
+            "Value": 0
+        }
+    }
 }

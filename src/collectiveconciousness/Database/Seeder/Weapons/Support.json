@@ -1,25 +1,25 @@
 {
     "Medkit": {
         "AbilityID": 3000,
-        "Damage": 40,
+        "Damage": 45,
         "Iteration": 1,
         "ArmorPenetration": 5,
-        "Cost": 1,
+        "Cost": 2,
         "Trait": ["Target-Any"],
         "Target": ["Ally", "Self"]
     },
     "Bandage": {
         "AbilityID": 3001,
-        "Damage": 25,
-        "Iteration": 1,
+        "Damage": 12,
+        "Iteration": 2,
         "ArmorPenetration": 3,
-        "Cost": 0,
+        "Cost": 1,
         "Trait": ["Target-Any"],
         "Target": ["Ally", "Self"]
     },
     "Advanced IFAK": {
         "AbilityID": 3002,
-        "Damage": 100,
+        "Damage": 35,
         "Iteration": 3,
         "ArmorPenetration": 0,
         "Cost": 3,

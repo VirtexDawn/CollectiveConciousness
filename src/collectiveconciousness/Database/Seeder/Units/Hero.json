@@ -1,0 +1,102 @@
+{
+    "Warlord": {
+        "Information": {
+            "Name": "Regulus Smith",
+            "Nickname": "Regulus",
+            "UnitID": 1000,
+            "Class": ["Warlord"],
+            "Gender": 1
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Chargeback": {
+        "Information": {
+            "Name": "Alessia Aletheia",
+            "Nickname": "Alessia",
+            "UnitID": 1001,
+            "Class": ["Chargeback"],
+            "Gender": 2
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Sparrow": {
+        "Information": {
+            "Name": "Leo Phantera",
+            "Nickname": "Leo",
+            "UnitID": 1002,
+            "Class": ["Sparrow"],
+            "Gender": 1
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "BattleAngel": {
+        "Information": {
+            "Name": "Samsara Angel",
+            "Nickname": "Sarah",
+            "UnitID": 1003,
+            "Class": ["BattleAngel"],
+            "Gender": 2
+        },
+        "Stats": {
+            "Default": {
+                "Health": 80,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [1000, 3003],
+                "Passive": [[1000, 20]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    }
+}

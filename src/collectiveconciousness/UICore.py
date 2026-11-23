@@ -7,19 +7,17 @@ from .Factories.UIFactory import (
     UIAssetCache,
     UIAnchorLayout,
     UIWidget,
-    ZZZ_PALETTE,
     resolve_portrait_path,
 )
 from .Factories.MainMenuFactory import MainMenuFactory
 from .Factories.SettingsFactory import SettingsFactory
 from .Factories.ShopFactory import ShopFactory, SHOP_CONFIG, RANK_THEMES, DEFAULT_SHOP_CHARACTERS
-from .Factories.ResearchFactory import ResearchFactory
-from .Factories.LoadoutFactory import LoadoutFactory, DEFAULT_LOADOUT_UNITS
+from .Factories.ResearchFactory import AlmanacFactory
+from .Factories.LoadoutFactory import LoadoutFactory
 from .Factories.ProfileFactory import ProfileFactory
 from .Factories.ResearchShow import ResearchShowFactory
-from .Essentials.JSONManager import JSONManager
-from .Essentials.DecalManager import DecalManager
-from .Database.Database import write_db, read_db, UnitConstruct
+from .Database.PortraitMapper import DecalManager
+from .Database.Database import JSONManager, write_db, read_db, UnitConstruct, subscribe_data_change
 
 
 def _parse_bool(val: Any, default: bool = False) -> bool:
@@ -54,19 +52,17 @@ class UICore:
             "width": 1600,
             "height": 900,
             "title": "Collective Consciousness",
-            "bg_color": [18, 22, 28],
+            "bg_color": [14, 18, 25],
             "fullscreen": False,
         })
 
-        # Pastikan ukuran windowed tidak menyamai/melebihi resolusi desktop agar tidak auto-maximize
         req_w = int(win_cfg.get("width", 1600))
         req_h = int(win_cfg.get("height", 900))
         self.windowed_size: Tuple[int, int] = self._clamp_windowed_size(req_w, req_h)
         self.width, self.height = self.windowed_size
         self.title = win_cfg.get("title", "Collective Consciousness")
-        self.bg_color = tuple(win_cfg.get("bg_color", [18, 22, 28]))
+        self.bg_color = tuple(win_cfg.get("bg_color", [14, 18, 25]))
 
-        # Default strictly Windowed (False) kecuali eksplisit True di DB/Config
         if db_fullscreen is not None:
             self.fullscreen = _parse_bool(db_fullscreen, default=False)
         else:
@@ -87,7 +83,7 @@ class UICore:
         self.main_menu_factory = MainMenuFactory(ui_factory=self.factory)
         self.settings_factory = SettingsFactory(ui_factory=self.factory)
         self.shop_factory = ShopFactory(ui_factory=self.factory)
-        self.research_factory = ResearchFactory(ui_factory=self.factory)
+        self.almanac_factory = AlmanacFactory(ui_factory=self.factory)
         self.loadout_factory = LoadoutFactory(ui_factory=self.factory)
         self.profile_factory = ProfileFactory(ui_factory=self.factory)
         self.research_show_factory = ResearchShowFactory(ui_factory=self.factory)
@@ -95,9 +91,9 @@ class UICore:
         # Overlay Font & Static Surface Cache
         self._overlay_font = UIAssetCache.get_font("Segoe UI", 14, True)
         self.version_text = "Collective Conciousness Alpha"
-        self._version_surf = self._overlay_font.render(self.version_text, True, (176, 182, 196))
+        self._version_surf = self._overlay_font.render(self.version_text, True, (154, 168, 190))
         self._last_fps_drawn = -1
-        self._fps_surf = self._overlay_font.render("FPS 0", True, (240, 240, 235))
+        self._fps_surf = self._overlay_font.render("FPS 0", True, (248, 250, 252))
 
         # State Routing
         self.active_research_show_modal: Optional[UIWidget] = None
@@ -108,9 +104,17 @@ class UICore:
 
         # Persistent Top/Bottom HUD Dock
         self._nav_dock = self.main_menu_factory.create_top_bar(on_nav_click=self.switch_main_page)
+        subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
 
         self._warmup_startup()
         self._rebuild_ui()
+
+    def _on_realtime_save_event(self, payload: Dict[str, Any]):
+        evt = payload.get("event", "")
+        if evt in ("active_slot_changed", "save_slot_created"):
+            # Invalidasi halaman yang bergantung pada save slot aktif saat pindah slot
+            self._page_cache.pop("Shop", None)
+            self._page_cache.pop("Research", None)
 
     def _clamp_windowed_size(self, target_w: int, target_h: int) -> Tuple[int, int]:
         """Membatasi ukuran window agar muat di dalam desktop (menyisakan ruang titlebar & taskbar)."""
@@ -124,13 +128,9 @@ class UICore:
         return (min(target_w, max_w), min(target_h, max_h))
 
     def _collect_startup_asset_paths(self) -> Tuple[List[str], List[str]]:
-        portrait_paths: List[str] = [self.profile_factory.avatar_path]
-
-        for unit_name in DEFAULT_LOADOUT_UNITS:
-            u_dict = UnitConstruct(unit_name) if unit_name else None
-            p = resolve_portrait_path(u_dict if isinstance(u_dict, dict) else {"Name": unit_name})
-            if p:
-                portrait_paths.append(p)
+        portrait_paths: List[str] = []
+        if self.profile_factory.avatar_path:
+            portrait_paths.append(self.profile_factory.avatar_path)
 
         for char_item in DEFAULT_SHOP_CHARACTERS:
             p = resolve_portrait_path(char_item)
@@ -164,20 +164,11 @@ class UICore:
             (SHOP_CONFIG["slice_width"], SHOP_CONFIG["slice_height"], t["top"], t["mid"], t["bot"], t["dot"])
             for t in RANK_THEMES.values()
         ]
-        stripe_specs = [
-            (1236, 68, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-            (1356, 68, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-            (1376, 66, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-            (1216, 66, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-            (836, 52, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-            (756, 58, ZZZ_PALETTE["card_surface"], (25, 27, 34), 10, 10, 14),
-        ]
 
         self.factory.warmup_cache(
             portrait_paths=portrait_paths,
             thumbnail_paths=thumb_paths,
             gradient_specs=grad_specs,
-            stripe_specs=stripe_specs,
         )
 
         for sub_key in self.main_menu_factory.campaigns_data.keys():
@@ -240,7 +231,7 @@ class UICore:
         elif page_name == "Loadout":
             widget = self.loadout_factory.create_loadout_page()
         elif page_name == "Research":
-            widget = self.research_factory.create_research_page(on_unit_select=self._on_unit_selected_from_tree)
+            widget = self.almanac_factory.create_almanac_page(on_unit_select=self._on_unit_selected_from_almanac)
         elif page_name == "Shop":
             widget = self.shop_factory.create_shop_page()
         elif page_name == "Settings":
@@ -307,7 +298,7 @@ class UICore:
     def _on_select_sub_campaign(self, campaign_name: str):
         print(f"[ACTION] Memilih Sub-Campaign: {campaign_name}")
 
-    def _on_unit_selected_from_tree(self, unit_data: dict):
+    def _on_unit_selected_from_almanac(self, unit_data: dict):
         self.active_research_show_modal = self.research_show_factory.create_research_show_page(
             unit_data=unit_data,
             on_close=self._close_research_show_modal,
@@ -324,7 +315,7 @@ class UICore:
     def _draw_overlays(self):
         if self.fps_counter != self._last_fps_drawn:
             self._last_fps_drawn = self.fps_counter
-            self._fps_surf = self._overlay_font.render(f"FPS {self.fps_counter}", True, (240, 240, 235))
+            self._fps_surf = self._overlay_font.render(f"FPS {self.fps_counter}", True, (248, 250, 252))
 
         self.screen.blit(self._fps_surf, (self.width - self._fps_surf.get_width() - 20, 62))
         self.screen.blit(self._version_surf, (self.width - self._version_surf.get_width() - 22, self.height - 110))
@@ -370,6 +361,3 @@ class UICore:
             pygame.display.flip()
 
         pygame.quit()
-
-
-UIC = UICore

@@ -1,23 +1,24 @@
 import pygame
-from typing import Callable, Optional, List, Dict, Tuple
+from typing import Callable, Optional, List, Dict, Tuple, Any
 from .UIFactory import (
     UIFactory,
     UIWidget,
-    ZZZInteractiveWidget,
-    ZZZModalPanel,
+    TDSInteractiveWidget,
+    TDSModalPanel,
     UILabel,
-    ZZZ_PALETTE,
+    TDS_PALETTE,
+    UI_PRESETS,
     get_cached_icon,
 )
 from ..Campaign.Reader import CampaignReader
-from ..Database.Database import read_db
+from ..Database.Database import get_all_currencies, subscribe_data_change
 
 MAIN_MENU_CONFIG = {
     "page_spacing": 28,
     "texts": {
         "game_title": "COLLECTIVE CONCIOUSNESS",
-        "select_campaign_prefix": "HDD COMMISSION  //  {title}",
-        "empty_campaign_msg": "NO COMMISSIONS AVAILABLE IN THIS CHANNEL.",
+        "select_campaign_prefix": "OPERATION CHANNEL  //  {title}",
+        "empty_campaign_msg": "NO OPERATIONS AVAILABLE IN THIS CHANNEL.",
     },
     "top_bar": {
         "top_strip_height": 54,
@@ -70,8 +71,8 @@ def _get_screen_size() -> Tuple[int, int]:
     return surf.get_size() if surf is not None else (1920, 1080)
 
 
-class ZZZBottomTabItem(ZZZInteractiveWidget):
-    """Satu Item Tab penuh pada Bottom Selection Dock bergaya ZZZ (1080p)."""
+class TDSBottomTabItem(TDSInteractiveWidget):
+    """Satu Item Tab penuh pada Bottom Selection Dock bergaya Modern Roblox TDS."""
 
     def __init__(
         self,
@@ -86,8 +87,20 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
         self.page_key = page_key
         self.is_active = is_active
 
-        self._code_lbl = UILabel(code_text, font_size=13, text_color=ZZZ_PALETTE["volt_lime"] if is_active else ZZZ_PALETTE["ink_black"], is_bold=True, style_scope=style_scope)
-        self._main_lbl = UILabel(label_text.upper(), font_size=16, text_color=ZZZ_PALETTE["ink_black"] if is_active else ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+        self._code_lbl = UILabel(
+            code_text,
+            font_size=13,
+            text_color=TDS_PALETTE["tds_cyan"] if is_active else TDS_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=style_scope
+        )
+        self._main_lbl = UILabel(
+            label_text.upper(),
+            font_size=16,
+            text_color=TDS_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=style_scope
+        )
         self.add(self._code_lbl)
         self.add(self._main_lbl)
         self.reposition_children()
@@ -105,15 +118,12 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
             self._sync_colors()
 
     def _sync_colors(self):
-        if self.is_active:
-            self._code_lbl.set_color(ZZZ_PALETTE["volt_lime"])
-            self._main_lbl.set_color(ZZZ_PALETTE["ink_black"])
-        elif self.hovered:
-            self._code_lbl.set_color(ZZZ_PALETTE["ink_black"])
-            self._main_lbl.set_color(ZZZ_PALETTE["volt_lime"])
+        if self.is_active or self.hovered:
+            self._code_lbl.set_color(TDS_PALETTE["tds_cyan"])
+            self._main_lbl.set_color(TDS_PALETTE["off_white"])
         else:
-            self._code_lbl.set_color(ZZZ_PALETTE["ink_black"])
-            self._main_lbl.set_color(ZZZ_PALETTE["off_white"])
+            self._code_lbl.set_color(TDS_PALETTE["text_muted"])
+            self._main_lbl.set_color(TDS_PALETTE["off_white"])
 
     def reposition_children(self):
         badge_w = 36
@@ -124,29 +134,30 @@ class ZZZBottomTabItem(ZZZInteractiveWidget):
 
     def do_render(self, surface: pygame.Surface):
         x, y, w, h = self.x, self.y, self.width, self.height
+        rad = UI_PRESETS["card"]["border_radius"]
         if self.is_active:
-            bg, border, badge_bg = ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["ink_black"], ZZZ_PALETTE["ink_black"]
+            bg, border, badge_bg = TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_cyan"], TDS_PALETTE["ink_black"]
         elif self.hovered:
-            bg, border, badge_bg = ZZZ_PALETTE["card_hover"], ZZZ_PALETTE["volt_lime"], ZZZ_PALETTE["volt_lime"]
+            bg, border, badge_bg = TDS_PALETTE["card_hover"], TDS_PALETTE["tds_blue"], TDS_PALETTE["asphalt_dark"]
         else:
-            bg, border, badge_bg = ZZZ_PALETTE["card_surface"], ZZZ_PALETTE["border_rim"], ZZZ_PALETTE["text_muted"]
+            bg, border, badge_bg = TDS_PALETTE["card_surface"], TDS_PALETTE["border_rim"], TDS_PALETTE["asphalt_dark"]
 
-        pygame.draw.rect(surface, ZZZ_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=14)
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=14)
-        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=14)
+        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=rad)
+        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=rad)
+        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=rad)
 
         if self.is_active:
             bar_w = min(56, w // 3)
-            pygame.draw.rect(surface, ZZZ_PALETTE["street_orange"], (x + (w - bar_w) // 2, y - 5, bar_w, 6), border_radius=3)
+            pygame.draw.rect(surface, TDS_PALETTE["tds_cyan"], (x + (w - bar_w) // 2, y - 4, bar_w, 5), border_radius=3)
 
         badge_w = 36
         total_w = badge_w + 10 + self._main_lbl.width
         start_x = x + max(12, (w - total_w) // 2)
-        pygame.draw.rect(surface, badge_bg, (start_x, y + (h - 26) // 2, badge_w, 26), border_radius=7)
+        pygame.draw.rect(surface, badge_bg, (start_x, y + (h - 26) // 2, badge_w, 26), border_radius=6)
 
 
-class ZZZBottomSelectionDock(UIWidget):
-    """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip (1080p)."""
+class TDSBottomSelectionDock(UIWidget):
+    """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip (Realtime Synced)."""
 
     ICON_SIZE = 20
 
@@ -173,23 +184,27 @@ class ZZZBottomSelectionDock(UIWidget):
         self._last_screen_size: Tuple[int, int] = (sw, sh)
 
         self._game_title = UILabel(
-            MAIN_MENU_CONFIG["texts"]["game_title"], font_size=tb_cfg["title_font_size"], text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope
+            MAIN_MENU_CONFIG["texts"]["game_title"],
+            font_size=tb_cfg["title_font_size"],
+            text_color=TDS_PALETTE["off_white"],
+            is_bold=True,
+            style_scope=style_scope
         )
         self._currency_items = []
         for cur_key, short_tag, val, col in [
-            ("Blueprint", "BP", blueprint, ZZZ_PALETTE["electric_cyan"]),
-            ("Diamond", "DM", diamond, ZZZ_PALETTE["hot_coral"]),
-            ("Cash", "CASH", cash, ZZZ_PALETTE["volt_lime"]),
+            ("Blueprint", "BP", blueprint, TDS_PALETTE["tds_cyan"]),
+            ("Diamond", "DM", diamond, TDS_PALETTE["tds_blue"]),
+            ("Cash", "CASH", cash, TDS_PALETTE["tds_green"]),
         ]:
             icon_surf = get_cached_icon(cur_key, self.ICON_SIZE)
             text_str = f"{val:,}" if icon_surf is not None else f"{short_tag}  {val:,}"
-            lbl = UILabel(text_str, font_size=tb_cfg["stats_font_size"], text_color=ZZZ_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
+            lbl = UILabel(text_str, font_size=tb_cfg["stats_font_size"], text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
             self._currency_items.append([cur_key, short_tag, col, icon_surf, lbl])
 
-        self.tab_widgets: List[ZZZBottomTabItem] = []
+        self.tab_widgets: List[TDSBottomTabItem] = []
         for btn_info in nav_buttons:
             p_key = btn_info["page"]
-            tab = ZZZBottomTabItem(
+            tab = TDSBottomTabItem(
                 label_text=btn_info["label"],
                 code_text=btn_info.get("code", "01"),
                 page_key=p_key,
@@ -201,6 +216,28 @@ class ZZZBottomSelectionDock(UIWidget):
             self.add(tab)
 
         self._relayout_full_screen(sw, sh)
+
+        # Subscribe langsung ke RealtimeDataEditor agar perubahan Currency & Save Slot
+        # langsung memperbarui bar mata uang Main Menu secara realtime
+        subscribe_data_change(self._on_realtime_data_changed, observer_id="main_menu_top_bar")
+
+    def _on_realtime_data_changed(self, payload: Dict[str, Any]):
+        if not payload.get("is_active_slot", True):
+            return
+        top_key = payload.get("top_key", "")
+        evt = payload.get("event", "")
+        if top_key in ("Currencies", "All") or evt in ("active_slot_changed", "save_slot_created"):
+            slot_data = payload.get("slot_data")
+            if isinstance(slot_data, dict) and isinstance(slot_data.get("Currencies"), dict):
+                cur = slot_data["Currencies"]
+                self.refresh_currencies(
+                    int(cur.get("Blueprint", 0)),
+                    int(cur.get("Diamond", 0)),
+                    int(cur.get("Cash", 0)),
+                )
+            else:
+                cur = get_all_currencies()
+                self.refresh_currencies(cur["Blueprint"], cur["Diamond"], cur["Cash"])
 
     def refresh_currencies(self, blueprint: int, diamond: int, cash: int):
         vals = {"Blueprint": blueprint, "Diamond": diamond, "Cash": cash}
@@ -271,9 +308,9 @@ class ZZZBottomSelectionDock(UIWidget):
         if (sw, sh) != self._last_screen_size:
             self._relayout_full_screen(sw, sh)
 
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (0, 0, sw, self.top_h))
-        pygame.draw.line(surface, ZZZ_PALETTE["border_rim"], (0, self.top_h - 1), (sw, self.top_h - 1), 2)
-        pygame.draw.rect(surface, ZZZ_PALETTE["volt_lime"], (16, 12, 5, self.top_h - 24), border_radius=3)
+        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (0, 0, sw, self.top_h))
+        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (0, self.top_h - 1), (sw, self.top_h - 1), 2)
+        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (16, 12, 5, self.top_h - 24), border_radius=3)
         self._game_title.draw(surface)
 
         for _, _, accent_col, icon_surf, lbl in self._currency_items:
@@ -281,8 +318,8 @@ class ZZZBottomSelectionDock(UIWidget):
             pill_x = lbl.x - left_lead
             pill_w = left_lead + lbl.width + 14
             pill_rect = pygame.Rect(pill_x, 9, pill_w, self.top_h - 18)
-            pygame.draw.rect(surface, ZZZ_PALETTE["card_surface"], pill_rect, border_radius=16)
-            pygame.draw.rect(surface, ZZZ_PALETTE["border_rim"], pill_rect, width=1, border_radius=16)
+            pygame.draw.rect(surface, TDS_PALETTE["card_surface"], pill_rect, border_radius=8)
+            pygame.draw.rect(surface, TDS_PALETTE["border_rim"], pill_rect, width=1, border_radius=8)
             if icon_surf is not None:
                 surface.blit(icon_surf, (pill_x + 10, (self.top_h - self.ICON_SIZE) // 2))
             else:
@@ -290,14 +327,14 @@ class ZZZBottomSelectionDock(UIWidget):
             lbl.draw(surface)
 
         dock_y = sh - self.dock_h
-        pygame.draw.rect(surface, ZZZ_PALETTE["asphalt_dark"], (0, dock_y, sw, self.dock_h))
-        pygame.draw.line(surface, ZZZ_PALETTE["volt_lime"], (0, dock_y), (sw, dock_y), 2)
+        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (0, dock_y, sw, self.dock_h))
+        pygame.draw.line(surface, TDS_PALETTE["tds_blue"], (0, dock_y), (sw, dock_y), 2)
         for tab in self.tab_widgets:
             tab.draw(surface)
 
 
-class ZZZLobbyBoardPanel(ZZZModalPanel):
-    """Kontainer Utama Halaman Lobby bergaya ZZZ HDD Commission Board."""
+class TDSLobbyBoardPanel(TDSModalPanel):
+    """Kontainer Utama Halaman Lobby bergaya Modern Roblox TDS."""
 
     def __init__(self, width: int, height: int, title_text: str, count_text: str, style_scope: Optional[dict] = None):
         super().__init__(
@@ -322,15 +359,11 @@ class MainMenuFactory:
         self.campaigns_data = self.campaign_reader.load_campaigns(force_reload=True)
 
     def _read_profile_currencies(self) -> Tuple[int, int, int]:
-        profile_data = read_db("player", sub_domain="Profile")
-        if isinstance(profile_data, list) and profile_data:
-            profile_data = profile_data[0]
-        elif not isinstance(profile_data, dict):
-            profile_data = {}
+        currencies = get_all_currencies()
         return (
-            profile_data.get("Blueprint", 0),
-            profile_data.get("Diamond", 0),
-            profile_data.get("Cash", 0),
+            currencies.get("Blueprint", 0),
+            currencies.get("Diamond", 0),
+            currencies.get("Cash", 0),
         )
 
     def create_top_bar(
@@ -350,7 +383,7 @@ class MainMenuFactory:
             if on_nav_click:
                 on_nav_click(page_key)
 
-        return ZZZBottomSelectionDock(
+        return TDSBottomSelectionDock(
             nav_buttons=self.cfg["top_bar"]["nav_buttons"],
             active_page=self.active_page,
             on_nav_click=_wrapped_nav,
@@ -360,9 +393,6 @@ class MainMenuFactory:
             sfx_mgr=self.factory.sfx_mgr,
             style_scope=self.factory.style_scope
         )
-
-    def create_bottom_bar(self, on_nav_click: Callable[[str], None], **kwargs) -> UIWidget:
-        return self.create_top_bar(on_nav_click=on_nav_click, **kwargs)
 
     def create_lobby_page(
         self,
@@ -385,7 +415,7 @@ class MainMenuFactory:
                 title=page_info.get("title", page_key),
                 subtitle=page_info.get("subtitle", ""),
                 icon_str=roman_badge,
-                title_color=tuple(page_info.get("color", list(ZZZ_PALETTE["street_orange"]))),
+                title_color=tuple(page_info.get("color", list(TDS_PALETTE["tds_blue"]))),
                 width=side_cfg["card_width"],
                 height=side_cfg["card_height"],
                 is_active=(active_key == page_key),
@@ -419,16 +449,16 @@ class MainMenuFactory:
         rows_count = max(1, (len(sub_campaigns) + cols - 1) // cols)
         board_h = 90 + rows_count * card_h + (rows_count - 1) * gap_y
 
-        board = ZZZLobbyBoardPanel(
+        board = TDSLobbyBoardPanel(
             width=board_w,
             height=board_h,
             title_text=txt_cfg["select_campaign_prefix"].format(title=campaign_title),
-            count_text=f"{len(sub_campaigns)} NODE{'S' if len(sub_campaigns) != 1 else ''}",
+            count_text=f"{len(sub_campaigns)} STAGE{'S' if len(sub_campaigns) != 1 else ''}",
             style_scope=self.factory.style_scope
         )
 
         if not sub_campaigns:
-            empty_lbl = self.factory.create_label(txt_cfg["empty_campaign_msg"], font_size=15, color=ZZZ_PALETTE["text_muted"], is_bold=True)
+            empty_lbl = self.factory.create_label(txt_cfg["empty_campaign_msg"], font_size=15, color=TDS_PALETTE["text_muted"], is_bold=True)
             empty_lbl.set_position(22, 80)
             board.add(empty_lbl)
             return board
