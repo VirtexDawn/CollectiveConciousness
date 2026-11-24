@@ -1,1768 +1,912 @@
 import os
+import json
 import pygame
+import pytweening
 from typing import Callable, Optional, Tuple, List, Dict, Iterable, Any
 from ..Database.PortraitMapper import get_portrait_mapper
+from ..Database import Database as db_module
+
+try:
+    from pytmx.util_pygame import load_pygame as load_tmx_pygame
+except Exception:
+    load_tmx_pygame = None
 
 # ==============================================================================
-# MODERN ROBLOX TOWER DEFENSE SIMULATOR (TDS) PALETTE & CENTRALIZED PRESETS
+# OBSIDIAN & ANTIQUE GOLD TACTICAL PALETTE
 # ==============================================================================
-TDS_PALETTE: Dict[str, Tuple[int, int, int]] = {
-    # Base Surfaces (Modern Tactical Slate)
-    "bg_deep": (14, 18, 25),
-    "asphalt_dark": (16, 21, 30),
-    "asphalt_panel": (22, 28, 39),
-    "header_bg": (27, 35, 49),
-    "card_surface": (31, 40, 56),
-    "card_hover": (41, 53, 74),
-    "card_press": (19, 25, 35),
+PALETTE: Dict[str, Tuple[int, ...]] = {
+    "bg_deep": (10, 14, 18),
+    "glass_dark": (11, 15, 20, 232),
+    "glass_panel": (15, 20, 26, 235),
+    "glass_header": (20, 26, 34, 244),
+    "glass_tray": (12, 16, 22, 220),
+    "card_bg": (20, 26, 34, 236),
+    "card_hover": (30, 38, 48, 245),
+    "card_active": (36, 34, 26, 248),
+    "card_equipped": (24, 38, 32, 244),
 
-    # Borders & Shadows
-    "border_dark": (9, 12, 18),
-    "ink_black": (10, 14, 20),
-    "border_rim": (56, 70, 96),
-    "border_highlight": (92, 118, 162),
+    "border_subtle": (64, 62, 56, 215),
+    "border_bright": (148, 134, 102, 240),
+    "border_cyan": (212, 175, 55, 255),
+    "border_gold": (235, 196, 78, 255),
+    "border_green": (58, 186, 118, 255),
+    "border_red": (214, 68, 68, 255),
 
-    # Modern Roblox TDS Signature Accents
-    "tds_blue": (43, 140, 255),        # Primary Tactical Blue
-    "tds_blue_hover": (72, 160, 255),
-    "tds_blue_press": (28, 108, 210),
-    "tds_cyan": (56, 189, 248),        # Secondary Sky Cyan
-    "tds_green": (34, 197, 94),        # Cash / Triumph / Equip Emerald
-    "tds_green_hover": (56, 216, 114),
-    "tds_green_press": (22, 158, 72),
-    "tds_gold": (245, 166, 35),        # Coins / Level / Prestige Gold
-    "tds_red": (239, 68, 68),          # Danger / Close Crimson
-    "tds_red_hover": (248, 96, 96),
-    "tds_red_press": (196, 44, 44),
+    "accent_blue": (176, 138, 52),
+    "accent_blue_hover": (208, 166, 68),
+    "accent_cyan": (212, 175, 55),
+    "accent_gold": (238, 200, 88),
+    "accent_green": (46, 168, 104),
+    "accent_green_hover": (62, 192, 122),
+    "accent_red": (196, 56, 56),
+    "accent_red_hover": (222, 72, 72),
 
-    # Typography
-    "off_white": (248, 250, 252),
-    "text_muted": (154, 168, 190),
-}
-
-# ==============================================================================
-# CENTRALIZED UI PRESETS (LAYOUT, SIZING, RADII, TYPOGRAPHY)
-# ==============================================================================
-UI_PRESETS: Dict[str, Any] = {
-    "font": {
-        "primary": "Segoe UI",
-        "display": "Arial Black",
-        "title_lg": 20,
-        "title_md": 18,
-        "title_sm": 15,
-        "body": 14,
-        "caption": 12,
-        "micro": 11,
-    },
-    "modal": {
-        "header_height": 62,
-        "border_radius": 12,
-        "border_width": 2,
-        "shadow_offset": 5,
-        "padding_x": 24,
-    },
-    "card": {
-        "border_radius": 10,
-        "border_width": 2,
-        "shadow_offset": 3,
-    },
-    "button": {
-        "width": 172,
-        "height": 42,
-        "border_radius": 8,
-        "font_size": 14,
-    },
-    "badge": {
-        "border_radius": 6,
-        "height": 24,
-        "pad_x": 12,
-    },
-    "stat_card": {
-        "width": 240,
-        "height": 78,
-        "border_radius": 10,
-    },
-    "kv_card": {
-        "width": 320,
-        "height": 48,
-        "border_radius": 8,
-    },
-    "toggle": {
-        "width": 96,
-        "height": 32,
-    },
-    "slider": {
-        "width": 320,
-        "height": 34,
-    },
-    "tab_button": {
-        "width": 82,
-        "height": 58,
-        "border_radius": 10,
-    },
-    "profile": {
-        "modal_width": 900,
-        "modal_height": 600,
-        "slot_count": 5,
-        "slot_card_width": 824,
-        "slot_card_height": 124,
-        "slot_spacing": 14,
-        "scroll_speed": 42.0,
-    },
-    "loadout": {
-        "modal_width": 1140,
-        "modal_height": 740,
-        "slot_width": 252,
-        "slot_height": 228,
-        "slot_spacing_x": 22,
-        "slots_y": 78,
-        "subcard_y": 322,
-        "subcard_height": 396,
-    },
-    "almanac": {
-        "modal_width": 1340,
-        "modal_height": 720,
-        "columns": 6,
-        "card_width": 194,
-        "card_height": 236,
-        "gap_x": 18,
-        "gap_y": 18,
-        "scroll_speed": 40.0,
-    },
-    "research_show": {
-        "modal_width": 960,
-        "modal_height": 560,
-    },
-    "shop": {
-        "modal_width": 1120,
-        "modal_height": 620,
-    },
-    "settings": {
-        "dialog_width": 760,
-        "dialog_height": 500,
-        "tab_width": 82,
-    },
+    "text_primary": (244, 240, 232),
+    "text_secondary": (196, 190, 178),
+    "text_muted": (136, 132, 124),
+    "ink_black": (8, 10, 14),
 }
 
 
 # ==============================================================================
-# CENTRALIZED PYGAME-CE ASSET & SURFACE CACHE (STARTUP WARMUP READY)
+# O(1) CACHED SURFACE & TEXT RENDERER
 # ==============================================================================
-class UIAssetCache:
-    """Global RAM Cache untuk Font, Gambar Fit/Fill, Ikon, dan Gradient Pygame-CE."""
-
+class RenderCache:
+    _box_cache: Dict[Tuple, pygame.Surface] = {}
+    _vignette_cache: Dict[Tuple[int, int, int], pygame.Surface] = {}
+    _text_cache: Dict[Tuple, pygame.Surface] = {}
+    _wrap_cache: Dict[Tuple, List[str]] = {}
     _fonts: Dict[Tuple[str, int, bool], pygame.font.Font] = {}
+
+    @classmethod
+    def font(cls, size: int, bold: bool = True, family: str = "Segoe UI") -> pygame.font.Font:
+        key = (family, int(size), bool(bold))
+        f = cls._fonts.get(key)
+        if f is None:
+            f = pygame.font.SysFont(family, int(size), bold=bold)
+            cls._fonts[key] = f
+        return f
+
+    @classmethod
+    def box(
+        cls,
+        w: int,
+        h: int,
+        fill: Tuple[int, ...],
+        border: Optional[Tuple[int, ...]] = None,
+        border_w: int = 1,
+        radius: int = 3,
+        top_highlight: bool = False,
+    ) -> pygame.Surface:
+        w, h = max(1, int(w)), max(1, int(h))
+        key = (w, h, fill, border, border_w, radius, top_highlight)
+        surf = cls._box_cache.get(key)
+        if surf is not None:
+            return surf
+
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        rect = pygame.Rect(0, 0, w, h)
+        r = min(radius, w // 2, h // 2)
+        pygame.draw.rect(surf, fill, rect, border_radius=r)
+
+        if top_highlight and h > 6:
+            hl = pygame.Surface((max(1, w - 4), 1), pygame.SRCALPHA)
+            hl.fill((238, 200, 88, 52))
+            surf.blit(hl, (2, 1))
+
+        if border is not None and border_w > 0:
+            pygame.draw.rect(surf, border, rect, width=border_w, border_radius=r)
+
+        cls._box_cache[key] = surf
+        return surf
+
+    @classmethod
+    def vignette(cls, w: int, h: int, darkness: int = 195) -> pygame.Surface:
+        w, h = max(1, int(w)), max(1, int(h))
+        key = (w, h, int(darkness))
+        cached = cls._vignette_cache.get(key)
+        if cached is not None:
+            return cached
+
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        surf.fill((8, 12, 16, darkness))
+        cx, cy = w // 2, int(h * 0.48)
+        max_r = max(w, h) // 2
+        steps = 18
+        for i in range(steps, 0, -1):
+            t = i / float(steps)
+            rad_x = int(max_r * 0.85 * t)
+            rad_y = int(max_r * 0.95 * t)
+            alpha = int(darkness * (t ** 1.6))
+            pygame.draw.ellipse(
+                surf,
+                (14, 20, 26, alpha),
+                pygame.Rect(cx - rad_x, cy - rad_y, rad_x * 2, rad_y * 2),
+            )
+        cls._vignette_cache[key] = surf
+        return surf
+
+    @classmethod
+    def text(
+        cls,
+        content: str,
+        size: int = 14,
+        color: Tuple[int, int, int] = (244, 240, 232),
+        bold: bool = True,
+        max_width: Optional[int] = None,
+        family: str = "Segoe UI",
+    ) -> pygame.Surface:
+        txt = str(content)
+        mw = int(max_width) if max_width is not None else 0
+        key = (family, size, bold, color, txt, mw)
+        surf = cls._text_cache.get(key)
+        if surf is not None:
+            return surf
+
+        fnt = cls.font(size, bold=bold, family=family)
+        if mw > 12 and fnt.size(txt)[0] > mw:
+            trimmed = txt
+            while len(trimmed) > 1 and fnt.size(trimmed + "...")[0] > mw:
+                trimmed = trimmed[:-1]
+            txt = trimmed + "..."
+
+        surf = fnt.render(txt, True, color)
+        cls._text_cache[key] = surf
+        return surf
+
+    @classmethod
+    def wrap_lines(cls, content: str, size: int, max_width: int, bold: bool = False, family: str = "Segoe UI") -> List[str]:
+        mw = max(40, int(max_width))
+        key = (family, size, bold, mw, str(content))
+        cached = cls._wrap_cache.get(key)
+        if cached is not None:
+            return cached
+
+        fnt = cls.font(size, bold=bold, family=family)
+        lines: List[str] = []
+        for raw_para in str(content).splitlines() or [""]:
+            words = raw_para.split(" ")
+            cur = ""
+            for w in words:
+                cand = f"{cur} {w}".strip() if cur else w
+                if fnt.size(cand)[0] <= mw:
+                    cur = cand
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = w
+            if cur:
+                lines.append(cur)
+        cls._wrap_cache[key] = lines
+        return lines
+
+    @classmethod
+    def trim_if_needed(cls):
+        if len(cls._box_cache) > 600:
+            cls._box_cache.clear()
+        if len(cls._text_cache) > 1500:
+            cls._text_cache.clear()
+
+
+# ==============================================================================
+# PYTWEENING KINETIC ANIMATION ENGINE
+# ==============================================================================
+class _TweenTask:
+    __slots__ = ("key", "duration", "delay", "elapsed", "ease_fn", "on_step", "on_complete")
+
+    def __init__(self, key: Any, duration: float, delay: float, ease_fn: Callable[[float], float], on_step: Callable[[float], None], on_complete: Optional[Callable[[], None]]):
+        self.key = key
+        self.duration = max(0.001, float(duration))
+        self.delay = max(0.0, float(delay))
+        self.elapsed = 0.0
+        self.ease_fn = ease_fn
+        self.on_step = on_step
+        self.on_complete = on_complete
+
+
+class TweenEngine:
+    def __init__(self):
+        self._tasks: Dict[Any, _TweenTask] = {}
+
+    @staticmethod
+    def resolve_ease(name: str) -> Callable[[float], float]:
+        return getattr(pytweening, name, pytweening.easeOutCubic)
+
+    def tween_value(
+        self,
+        key: Any,
+        start_val: float,
+        end_val: float,
+        setter: Callable[[float], None],
+        duration: float = 0.22,
+        ease: str = "easeOutCubic",
+        delay: float = 0.0,
+        on_complete: Optional[Callable[[], None]] = None,
+    ):
+        def _step(t: float):
+            setter(start_val + (end_val - start_val) * t)
+
+        self._tasks[key] = _TweenTask(key, duration, delay, self.resolve_ease(ease), _step, on_complete)
+
+    def clear(self):
+        self._tasks.clear()
+
+    def update(self, dt: float):
+        if not self._tasks:
+            return
+        done: List[Any] = []
+        for key, task in list(self._tasks.items()):
+            if task.delay > 0.0:
+                task.delay -= dt
+                continue
+            task.elapsed += dt
+            raw = min(1.0, task.elapsed / task.duration)
+            task.on_step(task.ease_fn(raw))
+            if raw >= 1.0:
+                done.append(key)
+                if task.on_complete:
+                    task.on_complete()
+        for k in done:
+            self._tasks.pop(k, None)
+
+
+# ==============================================================================
+# PYTMX TACTICAL MAP BACKDROP & THUMBNAIL RENDERER (ASPECT FILL)
+# ==============================================================================
+class TMXTacticalBackdrop:
+    _surface_cache: Dict[Tuple[str, int, int], pygame.Surface] = {}
+
+    @classmethod
+    def render_tmx_surface(cls, tmx_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
+        if not tmx_path or not load_tmx_pygame or not os.path.isfile(tmx_path):
+            return None
+        tw, th = max(1, int(width)), max(1, int(height))
+        key = (os.path.abspath(tmx_path), tw, th)
+        if key in cls._surface_cache:
+            return cls._surface_cache[key]
+
+        try:
+            tmx_data = load_tmx_pygame(tmx_path)
+            map_w = max(1, tmx_data.width * tmx_data.tilewidth)
+            map_h = max(1, tmx_data.height * tmx_data.tileheight)
+            raw_surf = pygame.Surface((map_w, map_h), pygame.SRCALPHA)
+
+            for layer in tmx_data.visible_layers:
+                if hasattr(layer, "tiles"):
+                    for x, y, tile_img in layer.tiles():
+                        if tile_img:
+                            raw_surf.blit(tile_img, (x * tmx_data.tilewidth, y * tmx_data.tileheight))
+                elif hasattr(layer, "image") and layer.image:
+                    raw_surf.blit(layer.image, (getattr(layer, "offsetx", 0), getattr(layer, "offsety", 0)))
+
+            for obj_group in getattr(tmx_data, "objectgroups", []):
+                for obj in obj_group:
+                    ox, oy = int(getattr(obj, "x", 0)), int(getattr(obj, "y", 0))
+                    pygame.draw.circle(raw_surf, PALETTE["accent_gold"], (ox, oy), 6)
+                    pygame.draw.circle(raw_surf, PALETTE["ink_black"], (ox, oy), 6, 2)
+
+            # Aspect Fill (tanpa stretch maupun fit letterbox)
+            scale = max(tw / map_w, th / map_h)
+            nw, nh = max(tw, int(round(map_w * scale))), max(th, int(round(map_h * scale)))
+            scaled = pygame.transform.smoothscale(raw_surf, (nw, nh))
+            out = pygame.Surface((tw, th), pygame.SRCALPHA)
+            out.blit(scaled, (0, 0), area=pygame.Rect((nw - tw) // 2, (nh - th) // 2, tw, th))
+
+            cls._surface_cache[key] = out
+            return out
+        except Exception:
+            return None
+
+
+# ==============================================================================
+# CENTRALIZED IMAGE & ICON ASSET CACHE (100% ASPECT FILL)
+# ==============================================================================
+class AssetCache:
     _raw_images: Dict[str, pygame.Surface] = {}
-    _fitted_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
-    _filled_images: Dict[Tuple[str, int, int], pygame.Surface] = {}
+    _filled_images: Dict[Tuple[str, int, int, int, float], pygame.Surface] = {}
     _icons: Dict[Tuple[str, int, int], pygame.Surface] = {}
-    _gradients: Dict[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], int], pygame.Surface] = {}
 
     @classmethod
-    def get_font(cls, font_name: str, font_size: int, is_bold: bool = False) -> pygame.font.Font:
-        key = (font_name, int(font_size), bool(is_bold))
-        font = cls._fonts.get(key)
-        if font is None:
-            try:
-                font = pygame.font.SysFont(font_name, int(font_size), bold=is_bold)
-            except Exception:
-                font = pygame.font.Font(None, int(font_size) + 4)
-            cls._fonts[key] = font
-        return font
-
-    @classmethod
-    def _load_raw_surface(cls, img_path: str) -> Optional[pygame.Surface]:
+    def _load_raw(cls, img_path: str) -> Optional[pygame.Surface]:
         if not img_path:
             return None
-        norm_path = str(img_path)
-        if norm_path in cls._raw_images:
-            return cls._raw_images[norm_path]
-
-        raw_surf: Optional[pygame.Surface] = None
-        if os.path.exists(norm_path):
+        norm = str(img_path)
+        if norm in cls._raw_images:
+            return cls._raw_images[norm]
+        surf: Optional[pygame.Surface] = None
+        if os.path.isfile(norm):
             try:
-                loaded = pygame.image.load(norm_path)
-                raw_surf = loaded.convert_alpha() if pygame.display.get_surface() else loaded
-            except Exception as e:
-                print(f"[UIAssetCache] Warning gagal memuat '{norm_path}': {e}")
-
-        if raw_surf is None:
-            try:
-                decal_mgr = get_portrait_mapper()
-                raw_surf = decal_mgr.get_decal(norm_path, size=None, use_alpha=True, smooth=True)
+                loaded = pygame.image.load(norm)
+                surf = loaded.convert_alpha() if pygame.display.get_surface() else loaded
             except Exception:
-                raw_surf = None
-
-        if raw_surf is not None:
-            cls._raw_images[norm_path] = raw_surf
-        return raw_surf
+                surf = None
+        if surf is None:
+            try:
+                surf = get_portrait_mapper().get_decal(norm, size=None, use_alpha=True, smooth=True)
+            except Exception:
+                surf = None
+        if surf is not None:
+            cls._raw_images[norm] = surf
+        return surf
 
     @classmethod
-    def get_icon(cls, icon_name: str, width: int, height: int) -> Optional[pygame.Surface]:
+    def get_icon(cls, icon_name: str, size: int = 18) -> Optional[pygame.Surface]:
         if not icon_name:
             return None
-        tw, th = max(1, int(width)), max(1, int(height))
-        key = (str(icon_name).strip(), tw, th)
-        cached = cls._icons.get(key)
-        if cached is not None:
-            return cached
-
-        decal_mgr = get_portrait_mapper()
-        surf = decal_mgr.get_icon(icon_name, size=(tw, th), smooth=True)
-        if surf is not None:
-            cls._icons[key] = surf
-        return surf
+        s = max(1, int(size))
+        key = (str(icon_name).strip(), s, s)
+        if key not in cls._icons:
+            surf = get_portrait_mapper().get_icon(icon_name, size=(s, s), smooth=True)
+            if surf is not None:
+                cls._icons[key] = surf
+        return cls._icons.get(key)
 
     @classmethod
-    def get_fitted_image(cls, img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
-        if not img_path:
-            return None
-        tw, th = max(1, int(width)), max(1, int(height))
-        key = (str(img_path), tw, th)
-        cached = cls._fitted_images.get(key)
-        if cached is not None:
-            return cached
-
-        raw = cls._load_raw_surface(img_path)
-        if raw is None:
-            return None
-
-        fitted = fit_surface_to_box(raw, tw, th)
-        cls._fitted_images[key] = fitted
-        return fitted
-
-    @classmethod
-    def get_filled_image(cls, img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
-        if not img_path:
-            return None
-        tw, th = max(1, int(width)), max(1, int(height))
-        key = (str(img_path), tw, th)
-        cached = cls._filled_images.get(key)
-        if cached is not None:
-            return cached
-
-        raw = cls._load_raw_surface(img_path)
-        if raw is None:
-            return None
-
-        scaled = pygame.transform.smoothscale(raw, (tw, th))
-        cls._filled_images[key] = scaled
-        return scaled
-
-    @classmethod
-    def get_vertical_gradient(
+    def get_aspect_fill(
         cls,
+        img_path: Optional[str],
         width: int,
         height: int,
-        c_top: Tuple[int, int, int],
-        c_mid: Tuple[int, int, int],
-        c_bot: Tuple[int, int, int],
-        dot_color: Tuple[int, int, int],
-        border_radius: int = 10
-    ) -> pygame.Surface:
-        key = (width, height, c_top, c_mid, c_bot, dot_color, border_radius)
-        cached = cls._gradients.get(key)
-        if cached is not None:
-            return cached
-
-        surf = pygame.Surface((width, height), pygame.SRCALPHA)
-        split_y = int(height * 0.55)
-        for y in range(height):
-            if y <= split_y:
-                t = y / max(1, split_y)
-                col = tuple(int(c_top[i] + (c_mid[i] - c_top[i]) * t) for i in range(3))
-            else:
-                t = (y - split_y) / max(1, height - split_y)
-                col = tuple(int(c_mid[i] + (c_bot[i] - c_mid[i]) * t) for i in range(3))
-            pygame.draw.line(surf, (*col, 255), (0, y), (width, y))
-
+        border_radius: int = 3,
+        anchor_y: float = 0.5,
+    ) -> Optional[pygame.Surface]:
+        if not img_path:
+            return None
+        tw, th = max(1, int(width)), max(1, int(height))
+        ay = max(0.0, min(1.0, float(anchor_y)))
+        key = (str(img_path), tw, th, int(border_radius), round(ay, 3))
+        if key in cls._filled_images:
+            return cls._filled_images[key]
+        raw = cls._load_raw(img_path)
+        if raw is None:
+            return None
+        sw, sh = raw.get_size()
+        if sw <= 0 or sh <= 0:
+            return None
+        scale = max(tw / sw, th / sh)
+        nw, nh = max(tw, int(round(sw * scale))), max(th, int(round(sh * scale)))
+        scaled = pygame.transform.smoothscale(raw, (nw, nh))
+        out = pygame.Surface((tw, th), pygame.SRCALPHA)
+        crop_x = max(0, (nw - tw) // 2)
+        crop_y = max(0, min(nh - th, int(round((nh - th) * ay))))
+        out.blit(scaled, (0, 0), area=pygame.Rect(crop_x, crop_y, tw, th))
         if border_radius > 0:
-            mask = pygame.Surface((width, height), pygame.SRCALPHA)
-            pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, width, height), border_radius=border_radius)
-            surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            mask = pygame.Surface((tw, th), pygame.SRCALPHA)
+            pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, tw, th), border_radius=border_radius)
+            out.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        cls._filled_images[key] = out
+        return out
 
-        cls._gradients[key] = surf
-        return surf
+    @classmethod
+    def get_fitted(cls, img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
+        """Alias kompatibilitas yang memaksa seluruh pemanggilan lama memakai Aspect Fill."""
+        return cls.get_aspect_fill(img_path, width, height, border_radius=0, anchor_y=0.25)
 
-
-def fit_surface_to_box(source: pygame.Surface, target_w: int, target_h: int) -> pygame.Surface:
-    target_w, target_h = max(1, int(target_w)), max(1, int(target_h))
-    src_w, src_h = source.get_size()
-    canvas = pygame.Surface((target_w, target_h), pygame.SRCALPHA)
-    if src_w <= 0 or src_h <= 0:
-        return canvas
-    scale = min(target_w / src_w, target_h / src_h)
-    new_w, new_h = max(1, int(round(src_w * scale))), max(1, int(round(src_h * scale)))
-    scaled = pygame.transform.smoothscale(source, (new_w, new_h))
-    canvas.blit(scaled, ((target_w - new_w) // 2, (target_h - new_h) // 2))
-    return canvas
+    @classmethod
+    def warmup(cls, portrait_paths: Iterable[str] = (), thumbnail_paths: Iterable[str] = (), tmx_paths: Iterable[str] = ()):
+        for icon_name in ("Blueprint", "Diamond", "Cash"):
+            for sz in (15, 16, 18, 20):
+                cls.get_icon(icon_name, sz)
+        for p in set(filter(None, portrait_paths)):
+            cls.get_aspect_fill(p, 74, 74, border_radius=2, anchor_y=0.22)
+            cls.get_aspect_fill(p, 240, 320, border_radius=4, anchor_y=0.22)
+            cls.get_aspect_fill(p, 150, 200, border_radius=3, anchor_y=0.22)
+        for t in set(filter(None, thumbnail_paths)):
+            cls.get_aspect_fill(t, 236, 108, border_radius=3, anchor_y=0.5)
+        for m in set(filter(None, tmx_paths)):
+            TMXTacticalBackdrop.render_tmx_surface(m, 236, 108)
 
 
 def resolve_portrait_path(unit_data: Dict) -> Optional[str]:
     if not isinstance(unit_data, dict):
         return None
+    cached = unit_data.get("image_path")
+    if cached and os.path.isfile(str(cached)):
+        return str(cached)
     return get_portrait_mapper().resolve_portrait_path(unit_data)
 
 
-def get_cached_unit_image(img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
-    return UIAssetCache.get_fitted_image(img_path, width, height)
-
-
-def get_cached_icon(icon_name: str, size: int = 16) -> Optional[pygame.Surface]:
-    return UIAssetCache.get_icon(icon_name, size, size)
-
-
 # ==============================================================================
-# MODERN ROBLOX TDS DRAWING HELPERS
+# COMPLETE UNIT TELEMETRY EXTRACTORS (ALL STATS, DATABASE TRAITS & DESCRIPTION)
 # ==============================================================================
-def draw_tds_box(
-    surface: pygame.Surface,
-    rect: pygame.Rect,
-    bg_color: Tuple[int, int, int] = TDS_PALETTE["asphalt_panel"],
-    border_color: Tuple[int, int, int] = TDS_PALETTE["border_rim"],
-    shadow_offset: int = 4,
-    border_radius: int = 10,
-    border_width: int = 2,
-    top_bevel: bool = True
-):
-    """Menggambar kontainer modern ala Roblox Tower Defense Simulator dengan soft drop shadow & top highlight."""
-    if shadow_offset > 0:
-        pygame.draw.rect(
-            surface,
-            TDS_PALETTE["ink_black"],
-            (rect.x + 2, rect.y + shadow_offset, rect.width, rect.height),
-            border_radius=border_radius
-        )
-    pygame.draw.rect(surface, bg_color, rect, border_radius=border_radius)
-    if top_bevel and rect.width > 16 and rect.height > 12:
-        bevel_col = (
-            min(255, bg_color[0] + 18),
-            min(255, bg_color[1] + 22),
-            min(255, bg_color[2] + 30),
-        )
-        pygame.draw.line(
-            surface,
-            bevel_col,
-            (rect.x + border_radius, rect.y + 2),
-            (rect.x + rect.width - border_radius, rect.y + 2),
-            1
-        )
-    if border_width > 0:
-        pygame.draw.rect(surface, border_color, rect, width=border_width, border_radius=border_radius)
+_STAT_PRIORITY: List[str] = [
+    "Health", "HP", "MaxHealth", "MaxHP",
+    "Armor", "Armour", "Shield", "Barrier",
+    "Point", "AP", "ActionPoints", "MaxPoint",
+    "Damage", "Attack", "Power", "Firepower",
+    "Speed", "Movement", "Move", "Agility",
+    "Range", "AttackRange", "Sight", "Vision",
+    "Accuracy", "HitRate", "Evasion", "Dodge",
+    "CritRate", "Critical", "CritChance", "CritDamage", "CritMult",
+    "Penetration", "ArmorPen", "Resistance", "MagicResist",
+    "Regen", "HealthRegen", "Morale", "Energy",
+]
+
+_STAT_LABEL_MAP: Dict[str, str] = {
+    "Health": "HEALTH",
+    "HP": "HEALTH",
+    "MaxHealth": "MAX HP",
+    "MaxHP": "MAX HP",
+    "Armor": "ARMOR",
+    "Armour": "ARMOR",
+    "Shield": "SHIELD",
+    "Point": "AP POOL",
+    "AP": "AP POOL",
+    "ActionPoints": "AP POOL",
+    "MaxPoint": "MAX AP",
+    "Speed": "SPEED",
+    "Movement": "MOVE",
+    "Range": "RANGE",
+    "Sight": "SIGHT",
+    "Vision": "VISION",
+    "Accuracy": "ACCURACY",
+    "Evasion": "EVASION",
+    "Dodge": "DODGE",
+    "CritRate": "CRIT RATE",
+    "Critical": "CRITICAL",
+    "CritChance": "CRIT %",
+    "CritDamage": "CRIT DMG",
+    "Penetration": "ARMOR PEN",
+    "Resistance": "RESIST",
+    "Regen": "REGEN",
+    "Morale": "MORALE",
+}
+
+_NON_STAT_KEYS = {
+    "id", "UnitID", "AbilityID", "WeaponID", "TraitID",
+    "Name", "name", "Nickname", "Class", "Gender", "Portrait", "PortraitAssets",
+    "sub_domain", "Description", "description", "Lore", "lore", "Summary", "summary",
+    "Abilities", "AbilityIDs", "Weapons", "EquippedWeapons", "EquippedWeaponIDs",
+    "SaveSlotIndex", "PassivesDetails", "Traits", "traits",
+    "Passive", "passive", "Passives", "passives", "Perks", "perks",
+    "Unlocked", "unlocked", "raw_key", "key_name", "Key", "image_path",
+}
 
 
-def draw_tds_badge(
-    surface: pygame.Surface,
-    rect: pygame.Rect,
-    fill_color: Tuple[int, int, int],
-    border_color: Optional[Tuple[int, int, int]] = None,
-    border_radius: int = 6
-):
-    """Menggambar badge pill/tag modern bergaya Roblox TDS."""
-    pygame.draw.rect(surface, fill_color, rect, border_radius=border_radius)
-    if border_color:
-        pygame.draw.rect(surface, border_color, rect, width=1, border_radius=border_radius)
-
-
-# ==============================================================================
-# BASE WIDGETS & INTERACTIVE MIXIN
-# ==============================================================================
-class UIWidget:
-    """Kelas dasar OOP untuk seluruh komponen UI Pygame-CE."""
-
-    def __init__(self, width: int = 0, height: int = 0, x: int = 0, y: int = 0):
-        self._rect = pygame.Rect(x, y, width, height)
-        self.children: List['UIWidget'] = []
-        self.parent: Optional['UIWidget'] = None
-        self.visible: bool = True
-        self.enabled: bool = True
-
-    @property
-    def rect(self) -> pygame.Rect:
-        return self._rect
-
-    @property
-    def width(self) -> int:
-        return self._rect.width
-
-    @width.setter
-    def width(self, val: int):
-        self._rect.width = val
-
-    @property
-    def height(self) -> int:
-        return self._rect.height
-
-    @height.setter
-    def height(self, val: int):
-        self._rect.height = val
-
-    @property
-    def x(self) -> int:
-        return self._rect.x
-
-    @x.setter
-    def x(self, val: int):
-        self.set_position(val, self._rect.y)
-
-    @property
-    def y(self) -> int:
-        return self._rect.y
-
-    @y.setter
-    def y(self, val: int):
-        self.set_position(self._rect.x, val)
-
-    def set_position(self, x: int, y: int):
-        dx, dy = x - self._rect.x, y - self._rect.y
-        self._rect.x, self._rect.y = x, y
-        if dx != 0 or dy != 0:
-            for child in self.children:
-                child.set_position(child.x + dx, child.y + dy)
-        self.reposition_children()
-
-    def reposition_children(self):
-        pass
-
-    def add(self, child: 'UIWidget'):
-        if child not in self.children:
-            self.children.append(child)
-            child.parent = self
-            if self.x != 0 or self.y != 0:
-                child.set_position(self.x + child.x, self.y + child.y)
-
-    def clear(self):
-        self.children.clear()
-
-    def handle_event(self, event: pygame.event.Event) -> bool:
-        if not self.visible or not self.enabled:
-            return False
-        for child in reversed(self.children):
-            if child.handle_event(event):
-                return True
-        return False
-
-    def update(self, dt: float):
-        for child in self.children:
-            child.update(dt)
-
-    def draw(self, surface: pygame.Surface):
-        if not self.visible:
-            return
-        self.do_render(surface)
-        for child in self.children:
-            child.draw(surface)
-
-    def do_render(self, surface: pygame.Surface):
-        pass
-
-
-class TDSInteractiveWidget(UIWidget):
-    """Base widget interaktif dengan state hover & press terpusat."""
-
-    def __init__(self, width: int = 0, height: int = 0, on_click: Optional[Callable] = None):
-        super().__init__(width=width, height=height)
-        self.on_click = on_click
-        self.hovered = False
-        self.pressed = False
-
-    def _on_hover_changed(self, hovered: bool):
-        pass
-
-    def _on_press_changed(self, pressed: bool):
-        pass
-
-    def _trigger_click(self, event: pygame.event.Event):
-        if self.on_click:
-            self.on_click(event)
-
-    def handle_event(self, event: pygame.event.Event) -> bool:
-        if not self.visible or not self.enabled:
-            return False
-
-        if event.type == pygame.MOUSEMOTION:
-            new_hov = self.rect.collidepoint(event.pos)
-            if new_hov != self.hovered:
-                self.hovered = new_hov
-                self._on_hover_changed(new_hov)
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            if self.rect.collidepoint(event.pos):
-                self.pressed = True
-                self._on_press_changed(True)
-                return True
-        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-            if self.pressed:
-                self.pressed = False
-                self._on_press_changed(False)
-                if self.rect.collidepoint(event.pos):
-                    self._trigger_click(event)
-                    return True
-        return False
-
-
-class UILabel(UIWidget):
-    """Widget Teks Pygame-CE dengan Global Font Cache & Readability Tinggi."""
-
-    def __init__(
-        self,
-        text: str = "",
-        font_size: int = 15,
-        text_color: Optional[Tuple[int, int, int]] = None,
-        is_bold: bool = False,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__()
-        self.text = text
-        self.font_size = font_size
-        self.is_bold = is_bold
-        self.style_scope = style_scope or {}
-        self.text_color = text_color or TDS_PALETTE["off_white"]
-        self.font_name = self.style_scope.get(
-            "font_name",
-            UI_PRESETS["font"]["display"] if (is_bold and font_size >= 19) else UI_PRESETS["font"]["primary"]
-        )
-        self._rendered_surfaces: List[pygame.Surface] = []
-        self._update_surface()
-
-    def _update_surface(self):
-        font = UIAssetCache.get_font(self.font_name, self.font_size, self.is_bold)
-        lines = self.text.split("\n")
-        self._rendered_surfaces = [font.render(line, True, self.text_color) for line in lines]
-        if self._rendered_surfaces:
-            self.width = max(s.get_width() for s in self._rendered_surfaces)
-            self.height = sum(s.get_height() for s in self._rendered_surfaces) + (len(lines) - 1) * 4
+def _humanize_stat_key(raw_key: str) -> str:
+    if raw_key in _STAT_LABEL_MAP:
+        return _STAT_LABEL_MAP[raw_key]
+    out = []
+    for i, ch in enumerate(str(raw_key)):
+        if ch == "_":
+            out.append(" ")
+        elif i > 0 and ch.isupper() and str(raw_key)[i - 1].islower():
+            out.append(" " + ch)
         else:
-            self.width, self.height = 0, 0
-
-    def set_text(self, text: str):
-        if self.text != text:
-            self.text = text
-            self._update_surface()
-
-    def set_color(self, color: Tuple[int, int, int]):
-        if self.text_color != color:
-            self.text_color = color
-            self._update_surface()
-
-    def do_render(self, surface: pygame.Surface):
-        curr_y = self.y
-        for surf in self._rendered_surfaces:
-            surface.blit(surf, (self.x, curr_y))
-            curr_y += surf.get_height() + 4
+            out.append(ch)
+    return "".join(out).strip().upper()
 
 
-class BlankPortraitBoxWidget(UIWidget):
-    """Preset Frame Potret Kosong (Blank) bergaya Roblox TDS."""
+def _format_num(val: Any) -> str:
+    if isinstance(val, float):
+        return f"{int(val)}" if val.is_integer() else f"{val:.1f}"
+    return str(val)
 
-    def __init__(
-        self,
-        width: int = 180,
-        height: int = 200,
-        placeholder_text: str = "BLANK",
-        sub_text: str = "",
-        accent_color: Optional[Tuple[int, int, int]] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height)
-        self.accent_color = accent_color or TDS_PALETTE["border_rim"]
-        self._main_lbl = UILabel(
-            placeholder_text.upper(),
-            font_size=13,
-            text_color=TDS_PALETTE["text_muted"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self._sub_lbl = UILabel(
-            sub_text.upper(),
-            font_size=11,
-            text_color=TDS_PALETTE["border_highlight"],
-            is_bold=True,
-            style_scope=style_scope
-        ) if sub_text else None
 
-        self.add(self._main_lbl)
-        if self._sub_lbl:
-            self.add(self._sub_lbl)
-        self.reposition_children()
+def extract_unit_description(unit_data: Dict[str, Any]) -> str:
+    """Mengambil kolom Description unit secara independen untuk bilah Description tersendiri."""
+    if not isinstance(unit_data, dict):
+        return "No unit description registered in database."
+    info = unit_data.get("Information") if isinstance(unit_data.get("Information"), dict) else {}
+    for src in (unit_data, info):
+        for key in ("Description", "description", "Lore", "lore", "Bio", "bio", "Summary", "summary"):
+            val = src.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return "No unit description registered in database."
 
-    def set_accent_color(self, color: Tuple[int, int, int]):
-        self.accent_color = color
 
-    def set_placeholder_text(self, text: str, sub_text: str = ""):
-        self._main_lbl.set_text(text.upper())
-        if self._sub_lbl:
-            self._sub_lbl.set_text(sub_text.upper())
-        self.reposition_children()
+def extract_all_unit_stats(unit_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    Mengekstrak SELURUH statistik numerik unit dari Stats['Default'] & Stats['Total'],
+    dan mengecualikan field array/struktur seperti Passive / Passives / Traits.
+    """
+    if not isinstance(unit_data, dict):
+        return []
 
-    def reposition_children(self):
-        if self._sub_lbl and self._sub_lbl.text:
-            total_h = self._main_lbl.height + 4 + self._sub_lbl.height
-            top_y = self.y + (self.height - total_h) // 2
-            self._main_lbl.set_position(self.x + (self.width - self._main_lbl.width) // 2, top_y)
-            self._sub_lbl.set_position(self.x + (self.width - self._sub_lbl.width) // 2, top_y + self._main_lbl.height + 4)
+    raw_stats = unit_data.get("Stats")
+    default_map: Dict[str, Any] = {}
+    total_map: Dict[str, Any] = {}
+    bonus_map: Dict[str, Any] = {}
+
+    if isinstance(raw_stats, dict):
+        has_nested = any(isinstance(v, dict) for v in raw_stats.values())
+        if has_nested:
+            if isinstance(raw_stats.get("Default"), dict):
+                default_map = dict(raw_stats["Default"])
+            if isinstance(raw_stats.get("Total"), dict):
+                total_map = dict(raw_stats["Total"])
+            for b_key in ("Bonus", "Modifier", "Modifiers", "Equipment", "Buffs", "Assigned"):
+                if isinstance(raw_stats.get(b_key), dict):
+                    for bk, bv in raw_stats[b_key].items():
+                        if isinstance(bv, (int, float)) and not isinstance(bv, bool):
+                            bonus_map[bk] = bv
+            for k, v in raw_stats.items():
+                if k not in ("Default", "Total", "Bonus", "Modifier", "Modifiers", "Equipment", "Buffs", "Assigned"):
+                    if isinstance(v, dict):
+                        for sk, sv in v.items():
+                            total_map.setdefault(sk, sv)
+                    else:
+                        total_map.setdefault(k, v)
+            if not default_map:
+                default_map = dict(total_map)
+            if not total_map:
+                total_map = dict(default_map)
         else:
-            self._main_lbl.set_position(
-                self.x + (self.width - self._main_lbl.width) // 2,
-                self.y + (self.height - self._main_lbl.height) // 2
-            )
+            default_map = dict(raw_stats)
+            total_map = dict(raw_stats)
+    else:
+        for k, v in unit_data.items():
+            if k not in _NON_STAT_KEYS and isinstance(v, (int, float)) and not isinstance(v, bool):
+                default_map[k] = v
+                total_map[k] = v
 
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (x, y, w, h), border_radius=8)
-        inner = pygame.Rect(x + 8, y + 8, max(4, w - 16), max(4, h - 16))
-        pygame.draw.rect(surface, (20, 26, 36), inner, border_radius=6)
-        pygame.draw.rect(surface, self.accent_color, (x, y, w, h), width=1, border_radius=8)
+    all_keys: List[str] = []
+    seen = set()
+    for p_key in _STAT_PRIORITY:
+        for src in (total_map, default_map, bonus_map):
+            if p_key in src and p_key not in seen and p_key not in _NON_STAT_KEYS:
+                seen.add(p_key)
+                all_keys.append(p_key)
+    for src in (total_map, default_map, bonus_map):
+        for k in src.keys():
+            if k not in seen and k not in _NON_STAT_KEYS:
+                seen.add(k)
+                all_keys.append(k)
+
+    result: List[Dict[str, Any]] = []
+    for k in all_keys:
+        base_v = default_map.get(k, total_map.get(k, 0))
+        tot_v = total_map.get(k, base_v)
+        if isinstance(base_v, (dict, list, tuple, set)) or isinstance(tot_v, (dict, list, tuple, set)):
+            continue
+        if isinstance(base_v, str) and base_v.strip().startswith(("[", "{")):
+            continue
+
+        delta_num: float = 0.0
+        if isinstance(base_v, (int, float)) and isinstance(tot_v, (int, float)) and not isinstance(base_v, bool):
+            delta_num = float(tot_v) - float(base_v)
+        elif isinstance(bonus_map.get(k), (int, float)):
+            delta_num = float(bonus_map[k])
+
+        delta_str = ""
+        if abs(delta_num) > 1e-6:
+            sign = "+" if delta_num > 0 else ""
+            delta_str = f"{sign}{_format_num(delta_num)}"
+
+        result.append({
+            "key": k,
+            "label": _humanize_stat_key(k),
+            "base": base_v,
+            "total": tot_v,
+            "base_str": _format_num(base_v),
+            "total_str": _format_num(tot_v),
+            "delta": delta_num,
+            "delta_str": delta_str,
+        })
+    return result
 
 
-class CurrencyCostRowWidget(UIWidget):
-    """Widget baris ikon mata uang (Blueprint, Diamond, Cash) + nilai angka."""
+def extract_unit_traits(unit_data: Dict[str, Any]) -> List[Dict[str, str]]:
+    """
+    Membaca hasil konstruksi Trait SQLite ([ID, Value, ...]) dari Database.py
+    (PassivesDetails / Traits / parse_traits) untuk ditampilkan di Almanac & Loadout.
+    """
+    if not isinstance(unit_data, dict):
+        return []
 
-    SHORT_FALLBACKS: Dict[str, str] = {
-        "Blueprint": "BP",
-        "Diamond": "DM",
-        "Cash": "CASH",
-    }
-
-    def __init__(
-        self,
-        amounts: Optional[Dict[str, int]] = None,
-        icon_size: int = 16,
-        font_size: int = 13,
-        text_color: Tuple[int, int, int] = TDS_PALETTE["off_white"],
-        item_spacing: int = 12,
-        icon_gap: int = 4,
-        show_zero: bool = False,
-        empty_text: str = "FREE",
-        style_scope: Optional[dict] = None
+    constructed_traits: List[Dict[str, Any]] = []
+    if isinstance(unit_data.get("PassivesDetails"), list) and unit_data["PassivesDetails"]:
+        constructed_traits = unit_data["PassivesDetails"]
+    elif (
+        isinstance(unit_data.get("Traits"), list)
+        and unit_data["Traits"]
+        and isinstance(unit_data["Traits"][0], dict)
     ):
-        super().__init__()
-        self.icon_size = icon_size
-        self.font_size = font_size
-        self.text_color = text_color
-        self.item_spacing = item_spacing
-        self.icon_gap = icon_gap
-        self.show_zero = show_zero
-        self.empty_text = empty_text
-        self.style_scope = style_scope or {}
-        self._entries: List[Tuple[Optional[pygame.Surface], UILabel]] = []
-        self._empty_lbl: Optional[UILabel] = None
-        self.set_amounts(amounts or {})
-
-    def set_amounts(self, amounts: Dict[str, int]):
-        self.clear()
-        self._entries.clear()
-        self._empty_lbl = None
-
-        for cur_name, raw_val in (amounts or {}).items():
-            val = int(raw_val)
-            if not self.show_zero and val <= 0:
-                continue
-            icon_surf = get_cached_icon(cur_name, self.icon_size)
-            txt = f"{val:,}" if icon_surf is not None else f"{self.SHORT_FALLBACKS.get(cur_name, cur_name.upper())} {val:,}"
-            lbl = UILabel(txt, font_size=self.font_size, text_color=self.text_color, is_bold=True, style_scope=self.style_scope)
-            self.add(lbl)
-            self._entries.append((icon_surf, lbl))
-
-        if not self._entries and self.empty_text:
-            self._empty_lbl = UILabel(self.empty_text, font_size=self.font_size, text_color=self.text_color, is_bold=True, style_scope=self.style_scope)
-            self.add(self._empty_lbl)
-
-        self.reposition_children()
-
-    def set_text_color(self, color: Tuple[int, int, int]):
-        self.text_color = color
-        for _, lbl in self._entries:
-            lbl.set_color(color)
-        if self._empty_lbl:
-            self._empty_lbl.set_color(color)
-
-    def reposition_children(self):
-        if self._empty_lbl:
-            self._empty_lbl.set_position(self.x, self.y)
-            self.width = self._empty_lbl.width
-            self.height = self._empty_lbl.height
-            return
-
-        if not self._entries:
-            self.width, self.height = 0, 0
-            return
-
-        max_h = max(
-            max(self.icon_size if icon is not None else 0, lbl.height)
-            for icon, lbl in self._entries
-        )
-        cursor_x = self.x
-        for idx, (icon, lbl) in enumerate(self._entries):
-            if idx > 0:
-                cursor_x += self.item_spacing
-            if icon is not None:
-                cursor_x += self.icon_size + self.icon_gap
-            lbl.set_position(cursor_x, self.y + (max_h - lbl.height) // 2)
-            cursor_x += lbl.width
-
-        self.width = max(0, cursor_x - self.x)
-        self.height = max_h
-
-    def do_render(self, surface: pygame.Surface):
-        if not self._entries:
-            return
-        max_h = self.height
-        cursor_x = self.x
-        for idx, (icon, lbl) in enumerate(self._entries):
-            if idx > 0:
-                cursor_x += self.item_spacing
-            if icon is not None:
-                surface.blit(icon, (cursor_x, self.y + (max_h - self.icon_size) // 2))
-                cursor_x += self.icon_size + self.icon_gap
-            cursor_x += lbl.width
-
-
-# ==============================================================================
-# LAYOUT CONTAINERS & SCROLL VIEWPORT
-# ==============================================================================
-class UIBoxLayout(UIWidget):
-    def __init__(self, space_between: int = 12, vertical: bool = True, x: int = 0, y: int = 0):
-        super().__init__(width=0, height=0, x=x, y=y)
-        self.space_between = space_between
-        self.vertical = vertical
-
-    def add(self, child: UIWidget):
-        if child not in self.children:
-            self.children.append(child)
-            child.parent = self
-        self.reposition()
-
-    def reposition_children(self):
-        self.reposition()
-
-    def reposition(self):
-        if not self.children:
-            return
-        if self.vertical:
-            total_h, max_w = 0, 0
-            for child in self.children:
-                child.set_position(self.x, self.y + total_h)
-                total_h += child.height + self.space_between
-                max_w = max(max_w, child.width)
-            self._rect.width = max_w
-            self._rect.height = max(0, total_h - self.space_between)
-        else:
-            total_w, max_h = 0, 0
-            for child in self.children:
-                child.set_position(self.x + total_w, self.y)
-                total_w += child.width + self.space_between
-                max_h = max(max_h, child.height)
-            self._rect.width = max(0, total_w - self.space_between)
-            self._rect.height = max_h
-
-
-class UIAnchorLayout(UIWidget):
-    def __init__(self, width: int, height: int, x: int = 0, y: int = 0):
-        super().__init__(width=width, height=height, x=x, y=y)
-        self.anchored_children = []
-
-    def add(self, child: UIWidget, anchor_x: str = "center", anchor_y: str = "center", align_x: int = 0, align_y: int = 0):
-        super().add(child)
-        self.anchored_children.append((child, anchor_x, anchor_y, align_x, align_y))
-        self._position_anchored_child(child, anchor_x, anchor_y, align_x, align_y)
-
-    def _position_anchored_child(self, child: UIWidget, anchor_x: str, anchor_y: str, align_x: int, align_y: int):
-        cx = self.x + align_x if anchor_x == "left" else (
-            self.x + self.width - child.width + align_x if anchor_x == "right" else self.x + (self.width - child.width) // 2 + align_x
-        )
-        cy = self.y + align_y if anchor_y == "top" else (
-            self.y + self.height - child.height + align_y if anchor_y == "bottom" else self.y + (self.height - child.height) // 2 + align_y
-        )
-        child.set_position(cx, cy)
-
-    def reposition_children(self):
-        for child, ax, ay, alx, aly in self.anchored_children:
-            self._position_anchored_child(child, ax, ay, alx, aly)
-
-
-class TDSScrollContainer(UIWidget):
-    """Viewport dengan clipping otomatis & mousewheel scroll (vertical / horizontal)."""
-
-    def __init__(
-        self,
-        width: int,
-        height: int,
-        axis: str = "vertical",
-        scroll_speed: float = 36.0,
-        show_scrollbar: bool = True
-    ):
-        super().__init__(width=width, height=height)
-        self.axis = axis
-        self.scroll_speed = scroll_speed
-        self.show_scrollbar = show_scrollbar
-        self.scroll_offset: float = 0.0
-        self.max_scroll: float = 0.0
-        self.total_content_size: float = 0.0
-
-    def add_item(self, child: UIWidget, rel_x: int = 0, rel_y: int = 0):
-        child._rel_x = rel_x
-        child._rel_y = rel_y
-        self.add(child)
-
-    def set_content_size(self, total_size: float):
-        self.total_content_size = float(total_size)
-        viewport_size = float(self.height if self.axis == "vertical" else self.width)
-        self.max_scroll = max(0.0, self.total_content_size - viewport_size)
-        self.scroll_offset = max(0.0, min(self.max_scroll, self.scroll_offset))
-        self.reposition_children()
-
-    def scroll_by(self, delta: float):
-        if self.max_scroll <= 0:
-            return
-        self.scroll_offset = max(0.0, min(self.max_scroll, self.scroll_offset + float(delta)))
-        self.reposition_children()
-
-    def reposition_children(self):
-        ox = -int(self.scroll_offset) if self.axis == "horizontal" else 0
-        oy = -int(self.scroll_offset) if self.axis == "vertical" else 0
-        for child in self.children:
-            rx = getattr(child, "_rel_x", 0)
-            ry = getattr(child, "_rel_y", 0)
-            child.set_position(self.x + rx + ox, self.y + ry + oy)
-
-    def handle_event(self, event: pygame.event.Event) -> bool:
-        if not self.visible or not self.enabled:
-            return False
-
-        if event.type == pygame.MOUSEWHEEL and self.max_scroll > 0:
-            if self.rect.collidepoint(pygame.mouse.get_pos()):
-                delta = event.x if (self.axis == "horizontal" and getattr(event, "x", 0) != 0) else event.y
-                self.scroll_by(-delta * self.scroll_speed)
-                return True
-
-        if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
-            if not self.rect.collidepoint(event.pos):
-                return False
-
-        return super().handle_event(event)
-
-    def draw(self, surface: pygame.Surface):
-        if not self.visible:
-            return
-        old_clip = surface.get_clip()
-        surface.set_clip(self.rect)
-        super().draw(surface)
-        surface.set_clip(old_clip)
-
-        if self.show_scrollbar and self.max_scroll > 0:
-            if self.axis == "vertical" and self.total_content_size > self.height:
-                track_x = self.x + self.width - 8
-                track_y = self.y + 8
-                track_h = self.height - 16
-                thumb_h = max(32, int(track_h * (self.height / self.total_content_size)))
-                ratio = self.scroll_offset / max(1.0, self.max_scroll)
-                thumb_y = track_y + int((track_h - thumb_h) * ratio)
-                pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (track_x, track_y, 5, track_h), border_radius=3)
-                pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (track_x, thumb_y, 5, thumb_h), border_radius=3)
-            elif self.axis == "horizontal" and self.total_content_size > self.width:
-                track_x = self.x + 12
-                track_y = self.y + self.height - 8
-                track_w = self.width - 24
-                thumb_w = max(44, int(track_w * (self.width / self.total_content_size)))
-                ratio = self.scroll_offset / max(1.0, self.max_scroll)
-                thumb_x = track_x + int((track_w - thumb_w) * ratio)
-                pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (track_x, track_y, track_w, 5), border_radius=3)
-                pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (thumb_x, track_y, thumb_w, 5), border_radius=3)
-
-
-# ==============================================================================
-# SHARED MODERN ROBLOX TDS MODAL, CARDS, & CONTROLS
-# ==============================================================================
-class TDSModalPanel(UIWidget):
-    """Kontainer Modal standar Modern Roblox TDS dengan Header Bar & Accent Strip."""
-
-    def __init__(
-        self,
-        width: int,
-        height: int,
-        title: str,
-        subtitle: str = "",
-        badge_text: str = "",
-        badge_bg: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
-        badge_fg: Tuple[int, int, int] = TDS_PALETTE["off_white"],
-        header_height: int = UI_PRESETS["modal"]["header_height"],
-        shadow_offset: int = UI_PRESETS["modal"]["shadow_offset"],
-        on_close: Optional[Callable] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height)
-        self.style_scope = style_scope or {}
-        self.header_height = header_height
-        self.shadow_offset = shadow_offset
-        self.badge_bg = badge_bg
-
-        self._title_lbl = UILabel(
-            text=title.upper(),
-            font_size=UI_PRESETS["font"]["title_lg"] if subtitle else UI_PRESETS["font"]["title_md"],
-            text_color=TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=self.style_scope
-        )
-        self.add(self._title_lbl)
-
-        self._subtitle_lbl: Optional[UILabel] = None
-        if subtitle:
-            self._subtitle_lbl = UILabel(
-                text=subtitle,
-                font_size=UI_PRESETS["font"]["caption"],
-                text_color=TDS_PALETTE["tds_cyan"],
-                is_bold=True,
-                style_scope=self.style_scope
-            )
-            self.add(self._subtitle_lbl)
-
-        self._badge_lbl: Optional[UILabel] = None
-        if badge_text:
-            self._badge_lbl = UILabel(
-                text=badge_text,
-                font_size=UI_PRESETS["font"]["caption"],
-                text_color=badge_fg,
-                is_bold=True,
-                style_scope=self.style_scope
-            )
-            self.add(self._badge_lbl)
-
-        self._btn_close: Optional[TacticalButton] = None
-        if on_close is not None:
-            self._btn_close = TacticalButton(
-                text="X" if header_height <= 56 else "BACK",
-                width=40 if header_height <= 56 else 96,
-                height=34,
-                is_red=True,
-                on_click=on_close,
-                style_scope=self.style_scope
-            )
-            self.add(self._btn_close)
-
-        self.reposition_children()
-
-    def set_title(self, text: str):
-        self._title_lbl.set_text(text.upper())
-
-    def set_subtitle(self, text: str):
-        if self._subtitle_lbl:
-            self._subtitle_lbl.set_text(text)
-
-    def set_badge_text(self, text: str):
-        if self._badge_lbl:
-            self._badge_lbl.set_text(text)
-            self.reposition_children()
-
-    def reposition_children(self):
-        title_y = self.y + 11 if self._subtitle_lbl else self.y + (self.header_height - self._title_lbl.height) // 2
-        self._title_lbl.set_position(self.x + 24, title_y)
-        if self._subtitle_lbl:
-            self._subtitle_lbl.set_position(self.x + 24, self.y + 39)
-
-        right_cursor = self.x + self.width - 18
-        if self._btn_close:
-            self._btn_close.set_position(
-                right_cursor - self._btn_close.width,
-                self.y + (self.header_height - self._btn_close.height) // 2
-            )
-            right_cursor -= (self._btn_close.width + 14)
-
-        if self._badge_lbl:
-            self._badge_lbl.set_position(
-                right_cursor - self._badge_lbl.width - 14,
-                self.y + (self.header_height - self._badge_lbl.height) // 2
-            )
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["modal"]["border_radius"]
-        draw_tds_box(
-            surface,
-            self.rect,
-            bg_color=TDS_PALETTE["asphalt_panel"],
-            border_color=TDS_PALETTE["border_rim"],
-            shadow_offset=self.shadow_offset,
-            border_radius=rad
-        )
-
-        pygame.draw.rect(
-            surface,
-            TDS_PALETTE["header_bg"],
-            (x + 2, y + 2, w - 4, self.header_height - 2),
-            border_top_left_radius=rad - 2,
-            border_top_right_radius=rad - 2
-        )
-        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (x + 10, y + 12, 4, self.header_height - 24), border_radius=2)
-        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 2, y + self.header_height), (x + w - 2, y + self.header_height), 2)
-
-        if self._badge_lbl and self._badge_lbl.text:
-            pill_w = self._badge_lbl.width + 24
-            pill_h = 26
-            pill_rect = pygame.Rect(self._badge_lbl.x - 12, y + (self.header_height - pill_h) // 2, pill_w, pill_h)
-            draw_tds_badge(surface, pill_rect, self.badge_bg, border_color=TDS_PALETTE["border_highlight"], border_radius=6)
-
-
-class TDSStatCard(UIWidget):
-    """Kartu Statistik modern bergaya Roblox TDS."""
-
-    def __init__(
-        self,
-        title: str,
-        value_str: str,
-        accent_color: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
-        unit_suffix: str = "",
-        progress_ratio: Optional[float] = None,
-        width: int = UI_PRESETS["stat_card"]["width"],
-        height: int = UI_PRESETS["stat_card"]["height"],
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height)
-        self.accent_color = accent_color
-        self.progress_ratio = progress_ratio
-
-        self._lbl_title = UILabel(title.upper(), font_size=11, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-        self._lbl_val = UILabel(value_str, font_size=22, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self._lbl_unit = UILabel(unit_suffix.upper(), font_size=11, text_color=accent_color, is_bold=True, style_scope=style_scope) if unit_suffix else None
-
-        self.add(self._lbl_title)
-        self.add(self._lbl_val)
-        if self._lbl_unit:
-            self.add(self._lbl_unit)
-        self.reposition_children()
-
-    def set_value(self, value_str: str):
-        self._lbl_val.set_text(value_str)
-        self.reposition_children()
-
-    def reposition_children(self):
-        self._lbl_title.set_position(self.x + 15, self.y + 9)
-        self._lbl_val.set_position(self.x + 15, self.y + 29)
-        if self._lbl_unit:
-            self._lbl_unit.set_position(self.x + self.width - self._lbl_unit.width - 14, self.y + 38)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["stat_card"]["border_radius"]
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], self.rect, border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], self.rect, width=1, border_radius=rad)
-
-        if self.progress_ratio is None:
-            pygame.draw.rect(surface, self.accent_color, (x + 2, y + 12, 5, h - 24), border_radius=3)
-        else:
-            bar_x, bar_y, bar_w = x + 14, y + h - 13, w - 28
-            pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (bar_x, bar_y, bar_w, 6), border_radius=3)
-            fill_w = int(bar_w * max(0.0, min(1.0, self.progress_ratio)))
-            if fill_w > 0:
-                pygame.draw.rect(surface, self.accent_color, (bar_x, bar_y, fill_w, 6), border_radius=3)
-
-
-class TDSKeyValueCard(UIWidget):
-    """Kartu Baris Key-Value modern bergaya Roblox TDS."""
-
-    def __init__(self, key_text: str, val_text: str = "", width: int = UI_PRESETS["kv_card"]["width"], height: int = UI_PRESETS["kv_card"]["height"], style_scope: Optional[dict] = None):
-        super().__init__(width=width, height=height)
-        self._lbl_key = UILabel(
-            key_text.upper(),
-            font_size=14,
-            text_color=TDS_PALETTE["off_white"] if not val_text else TDS_PALETTE["text_muted"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self._lbl_val = UILabel(val_text, font_size=14, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope) if val_text else None
-        self.add(self._lbl_key)
-        if self._lbl_val:
-            self.add(self._lbl_val)
-        self.reposition_children()
-
-    def set_texts(self, key_text: str, val_text: str = ""):
-        self._lbl_key.set_text(key_text.upper())
-        if self._lbl_val is not None:
-            self._lbl_val.set_text(val_text)
-        self.reposition_children()
-
-    def reposition_children(self):
-        self._lbl_key.set_position(self.x + 16, self.y + (self.height - self._lbl_key.height) // 2)
-        if self._lbl_val:
-            self._lbl_val.set_position(self.x + self.width - self._lbl_val.width - 16, self.y + (self.height - self._lbl_val.height) // 2)
-
-    def do_render(self, surface: pygame.Surface):
-        rad = UI_PRESETS["kv_card"]["border_radius"]
-        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], self.rect, border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], self.rect, width=1, border_radius=rad)
-
-
-class UnitCardSlotWidget(TDSInteractiveWidget):
-    """Kartu Unit / Tower modern bergaya Roblox TDS."""
-
-    def __init__(
-        self,
-        unit_data: Optional[Dict] = None,
-        slot_index: Optional[int] = None,
-        width: int = 216,
-        height: int = 260,
-        on_click: Optional[Callable[[Dict], None]] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height, on_click=on_click)
-        self.slot_index = slot_index
-        self.unit_data = unit_data
-        self.selected = False
-        self._thumb_surf: Optional[pygame.Surface] = None
-
-        self._slot_title = UILabel(
-            f"SLOT 0{slot_index + 1}", font_size=12, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope
-        ) if isinstance(slot_index, int) else None
-        if self._slot_title:
-            self.add(self._slot_title)
-
-        if unit_data:
-            img_path = resolve_portrait_path(unit_data)
-            thumb_h = (height - 68) if self._slot_title else (height - 38)
-            self._thumb_surf = get_cached_unit_image(img_path, width - 8, thumb_h)
-
-            stats = unit_data.get("Stats") if isinstance(unit_data.get("Stats"), dict) else {}
-            cost_val = stats.get("Point") or unit_data.get("Point") or unit_data.get("Price") or unit_data.get("Cost") or 0
+        constructed_traits = unit_data["Traits"]
+    else:
+        raw_entries: List[Any] = []
+        stats = unit_data.get("Stats") if isinstance(unit_data.get("Stats"), dict) else {}
+        for branch in (unit_data, stats, stats.get("Default"), stats.get("Assigned"), stats.get("Total")):
+            if isinstance(branch, dict):
+                for key in ("Passive", "Passives", "Traits"):
+                    val = branch.get(key)
+                    if isinstance(val, str) and val.strip().startswith("["):
+                        try:
+                            val = json.loads(val)
+                        except Exception:
+                            val = None
+                    if isinstance(val, list):
+                        if val and not isinstance(val[0], (list, tuple, dict)):
+                            raw_entries.append(val)
+                        else:
+                            raw_entries.extend(val)
+        if raw_entries:
+            constructed_traits = db_module.parse_traits(raw_entries, use_cache=True)
+
+    formatted_list: List[Dict[str, str]] = []
+    seen = set()
+    for tr in constructed_traits:
+        if not isinstance(tr, dict):
+            continue
+        tid = tr.get("trait_id") if tr.get("trait_id") is not None else tr.get("TraitID")
+        disp_name = str(tr.get("display_name") or tr.get("name") or tr.get("Name") or "TRAIT").strip()
+        base_name = str(tr.get("name") or tr.get("Name") or disp_name).strip()
+        params = tr.get("params") if isinstance(tr.get("params"), list) else []
+        desc = str(tr.get("description") or tr.get("Description") or "").strip()
+
+        dedup_key = f"id_{tid}_{tuple(params)}" if tid is not None else disp_name.lower()
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        badge = ""
+        if params and disp_name.lower() == base_name.lower():
+            badge = " / ".join(_format_num(p) for p in params)
+
+        formatted_list.append({
+            "name": disp_name.upper(),
+            "badge": badge,
+            "desc": desc if desc else f"Trait {disp_name} active during combat.",
+        })
+
+    return formatted_list
+
+
+def extract_unit_arsenal(unit_data: Dict[str, Any], equipped_ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+    """Mengekstrak seluruh Weapons dan Abilities unit secara terpisah dari Description."""
+    if not isinstance(unit_data, dict):
+        return []
+
+    eq_set = {int(x) for x in (equipped_ids or []) if x is not None}
+    items: List[Dict[str, Any]] = []
+    seen = set()
+
+    def _add_entry(entry: Any, source_tag: str):
+        if isinstance(entry, (int, str)):
             try:
-                self.cost_val = int(cost_val)
-            except (ValueError, TypeError):
-                self.cost_val = 0
+                constructed = db_module.WeaponConstruct(entry)
+                if isinstance(constructed, dict):
+                    entry = constructed
+                else:
+                    return
+            except Exception:
+                return
+        if not isinstance(entry, dict):
+            return
 
-            self._tier_label = UILabel(str(unit_data.get("Tier", "I")), font_size=12, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-            self._cost_label = UILabel(f"{self.cost_val} PTS", font_size=11, text_color=TDS_PALETTE["tds_gold"], is_bold=True, style_scope=style_scope)
-            self._name_label = UILabel(str(unit_data.get("Name") or unit_data.get("name") or "Unit").upper(), font_size=14, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-            self.add(self._tier_label)
-            self.add(self._cost_label)
-            self.add(self._name_label)
-        else:
-            self.cost_val = 0
-            self._empty_label = UILabel("EMPTY", font_size=15, text_color=TDS_PALETTE["text_muted"], is_bold=True, style_scope=style_scope)
-            self.add(self._empty_label)
+        ab_id = entry.get("AbilityID") if entry.get("AbilityID") is not None else entry.get("WeaponID")
+        name = str(entry.get("Name") or entry.get("name") or "Unknown Armament").strip()
+        dedup_key = f"id_{ab_id}" if ab_id is not None else name.lower()
+        if dedup_key in seen:
+            return
+        seen.add(dedup_key)
 
-        self.reposition_children()
+        is_eq = (ab_id is not None and int(ab_id) in eq_set) or source_tag == "EQUIPPED"
+        sub_dom = str(entry.get("sub_domain") or entry.get("Type") or source_tag).upper()
+        items.append({
+            "id": ab_id,
+            "name": name.upper(),
+            "category": sub_dom,
+            "is_equipped": is_eq,
+            "damage": entry.get("Damage", 0),
+            "iteration": max(1, int(entry.get("Iteration", 1) or 1)),
+            "penetration": entry.get("Penetration", 0),
+            "range": entry.get("Range", entry.get("MaxRange", "—")),
+            "cost": entry.get("Cost", entry.get("AP", 1)),
+            "cooldown": entry.get("Cooldown", 0),
+            "desc": str(entry.get("Description") or entry.get("description") or entry.get("Effect") or "Standard tactical armament module.").strip(),
+        })
 
-    def _trigger_click(self, event: pygame.event.Event):
-        if self.on_click and self.unit_data:
-            self.on_click(self.unit_data)
+    for w_key in ("EquippedWeapons", "Weapons", "weapons"):
+        raw_w = unit_data.get(w_key)
+        if isinstance(raw_w, list):
+            for w in raw_w:
+                _add_entry(w, "WEAPON")
+        elif isinstance(raw_w, dict):
+            for w in raw_w.values():
+                _add_entry(w, "WEAPON")
 
-    def set_selected(self, selected: bool):
-        self.selected = selected
-        if self._slot_title:
-            self._slot_title.set_color(TDS_PALETTE["off_white"] if selected else TDS_PALETTE["text_muted"])
+    raw_ab = unit_data.get("Abilities")
+    if isinstance(raw_ab, list):
+        for ab in raw_ab:
+            _add_entry(ab, "ABILITY")
 
-    def reposition_children(self):
-        offset_y = 0
-        if self._slot_title:
-            self._slot_title.set_position(self.x + (self.width - self._slot_title.width) // 2, self.y + 6)
-            offset_y = 28
-
-        if self.unit_data:
-            self._tier_label.set_position(self.x + 15, self.y + 8 + offset_y)
-            self._cost_label.set_position(self.x + self.width - self._cost_label.width - 14, self.y + 9 + offset_y)
-            self._name_label.set_position(self.x + (self.width - self._name_label.width) // 2, self.y + self.height - 28)
-        else:
-            self._empty_label.set_position(
-                self.x + (self.width - self._empty_label.width) // 2,
-                self.y + (self.height - self._empty_label.height) // 2 + (offset_y // 2)
-            )
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["card"]["border_radius"]
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], (x, y, w, h), border_radius=rad)
-
-        if self._slot_title:
-            header_bg = TDS_PALETTE["tds_blue"] if self.selected else TDS_PALETTE["header_bg"]
-            pygame.draw.rect(surface, header_bg, (x + 1, y + 1, w - 2, 27), border_top_left_radius=rad - 1, border_top_right_radius=rad - 1)
-            pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + 28), (x + w - 1, y + 28), 1)
-
-        if self.unit_data:
-            img_y = y + 30 if self._slot_title else y + 4
-            img_h = (h - 68) if self._slot_title else (h - 40)
-            pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (x + 4, img_y, w - 8, img_h), border_radius=6)
-            if self._thumb_surf:
-                surface.blit(self._thumb_surf, (x + 4, img_y))
-
-            badge_y = img_y + 6
-            draw_tds_badge(surface, pygame.Rect(x + 8, badge_y, 32, 21), TDS_PALETTE["tds_blue"], border_radius=5)
-
-            if self.cost_val > 0:
-                cost_w = self._cost_label.width + 14
-                pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + w - cost_w - 8, badge_y, cost_w, 21), border_radius=5)
-                pygame.draw.rect(surface, TDS_PALETTE["border_rim"], (x + w - cost_w - 8, badge_y, cost_w, 21), width=1, border_radius=5)
-
-            pygame.draw.rect(surface, TDS_PALETTE["header_bg"], (x + 1, y + h - 35, w - 2, 34), border_bottom_left_radius=rad - 1, border_bottom_right_radius=rad - 1)
-            pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + h - 35), (x + w - 1, y + h - 35), 1)
-            bar_col = TDS_PALETTE["tds_cyan"] if (self.hovered or self.selected) else TDS_PALETTE["tds_blue"]
-            pygame.draw.rect(surface, bar_col, (x + 16, y + h - 4, w - 32, 3), border_radius=2)
-
-        border_color = TDS_PALETTE["tds_cyan"] if (self.hovered or self.selected) else TDS_PALETTE["border_rim"]
-        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=rad)
+    return items
 
 
-class TacticalButton(TDSInteractiveWidget):
-    """Tombol Modern Roblox TDS dengan Top Highlight Bevel & Varian Warna."""
-
-    def __init__(
-        self,
-        text: str = "",
-        width: int = UI_PRESETS["button"]["width"],
-        height: int = UI_PRESETS["button"]["height"],
-        is_green: bool = False,
-        is_red: bool = False,
-        is_blue: bool = False,
-        on_click: Optional[Callable] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height, on_click=on_click)
-        if is_green:
-            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_green"], TDS_PALETTE["tds_green_hover"], TDS_PALETTE["tds_green_press"]
-            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_green_hover"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
-        elif is_red:
-            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_red"], TDS_PALETTE["tds_red_hover"], TDS_PALETTE["tds_red_press"]
-            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_red_hover"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
-        elif is_blue:
-            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_blue_hover"], TDS_PALETTE["tds_blue_press"]
-            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["tds_cyan"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
-        else:
-            self.normal_bg, self.hover_bg, self.press_bg = TDS_PALETTE["card_surface"], TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_blue_press"]
-            self.normal_border, self.normal_text_color, self.hover_text_color = TDS_PALETTE["border_rim"], TDS_PALETTE["off_white"], TDS_PALETTE["off_white"]
-
-        self._label = UILabel(
-            text.upper(),
-            font_size=UI_PRESETS["button"]["font_size"],
-            text_color=self.normal_text_color,
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self.add(self._label)
-        self.reposition_children()
-
-    def set_text(self, text: str):
-        self._label.set_text(text.upper())
-        self.reposition_children()
-
-    def _on_hover_changed(self, hovered: bool):
-        self._label.set_color(self.hover_text_color if hovered else self.normal_text_color)
-
-    def _on_press_changed(self, pressed: bool):
-        self.reposition_children()
-
-    def reposition_children(self):
-        offset = 2 if self.pressed else 0
-        self._label.set_position(
-            self.x + (self.width - self._label.width) // 2 + offset,
-            self.y + (self.height - self._label.height) // 2 + offset
-        )
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        radius = min(UI_PRESETS["button"]["border_radius"], h // 2)
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=radius)
-        offset = 2 if self.pressed else 0
-        bg = self.press_bg if self.pressed else (self.hover_bg if self.hovered else self.normal_bg)
-        border = TDS_PALETTE["off_white"] if self.hovered else self.normal_border
-        pygame.draw.rect(surface, bg, (x + offset, y + offset, w, h), border_radius=radius)
-
-        if not self.pressed and w > 12:
-            bevel = (min(255, bg[0] + 28), min(255, bg[1] + 28), min(255, bg[2] + 28))
-            pygame.draw.line(surface, bevel, (x + radius, y + 2), (x + w - radius, y + 2), 1)
-
-        pygame.draw.rect(surface, border, (x + offset, y + offset, w, h), width=1, border_radius=radius)
+# ==============================================================================
+# SIGNATURE ODYSSEY-STYLE PRIMITIVES (DIAMONDS, BRACKETS, STAT PILLARS)
+# ==============================================================================
+def draw_diamond_pip(
+    surf: pygame.Surface,
+    cx: int,
+    cy: int,
+    radius: int = 7,
+    fill: Tuple[int, ...] = (24, 30, 38, 245),
+    border: Tuple[int, ...] = (212, 175, 55, 255),
+    active: bool = False,
+):
+    pts = [(cx, cy - radius), (cx + radius, cy), (cx, cy + radius), (cx - radius, cy)]
+    pygame.draw.polygon(surf, fill, pts)
+    pygame.draw.polygon(surf, border, pts, width=1)
+    if active and radius >= 5:
+        ir = max(2, radius - 4)
+        inner_pts = [(cx, cy - ir), (cx + ir, cy), (cx, cy + ir), (cx - ir, cy)]
+        pygame.draw.polygon(surf, border, inner_pts)
 
 
-class TacticalSideCard(TDSInteractiveWidget):
-    """Kartu Menu Samping (Campaign Channel) bergaya Roblox TDS."""
-
-    def __init__(
-        self,
-        title: str,
-        subtitle: str,
-        icon_str: str = "[G]",
-        title_color: Optional[Tuple[int, int, int]] = None,
-        width: int = 310,
-        height: int = 82,
-        is_active: bool = False,
-        on_click: Optional[Callable] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height, on_click=on_click)
-        self.is_active = is_active
-        self.tag_color = title_color or TDS_PALETTE["tds_blue"]
-
-        self._title_label = UILabel(
-            title.upper(),
-            font_size=16,
-            text_color=TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self._sub_label = UILabel(
-            subtitle,
-            font_size=13,
-            text_color=TDS_PALETTE["off_white"] if is_active else TDS_PALETTE["text_muted"],
-            is_bold=is_active,
-            style_scope=style_scope
-        )
-        self._icon_label = UILabel(
-            icon_str,
-            font_size=14,
-            text_color=TDS_PALETTE["tds_cyan"] if is_active else TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self.add(self._title_label)
-        self.add(self._sub_label)
-        self.add(self._icon_label)
-        self.reposition_children()
-
-    def set_active(self, active: bool):
-        self.is_active = active
-        self._title_label.set_color(TDS_PALETTE["off_white"])
-        self._sub_label.set_color(TDS_PALETTE["off_white"] if active else TDS_PALETTE["text_muted"])
-        self._icon_label.set_color(TDS_PALETTE["tds_cyan"] if active else TDS_PALETTE["off_white"])
-
-    def reposition_children(self):
-        self._title_label.set_position(self.x + 22, self.y + 14)
-        self._sub_label.set_position(self.x + 22, self.y + 44)
-        badge_w = max(42, self._icon_label.width + 18)
-        badge_x = self.x + self.width - badge_w - 12
-        self._icon_label.set_position(badge_x + (badge_w - self._icon_label.width) // 2, self.y + (self.height - self._icon_label.height) // 2)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["card"]["border_radius"]
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
-        bg = TDS_PALETTE["tds_blue"] if self.is_active else (TDS_PALETTE["card_hover"] if self.hovered else TDS_PALETTE["card_surface"])
-        border = TDS_PALETTE["tds_cyan"] if (self.is_active or self.hovered) else TDS_PALETTE["border_rim"]
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=rad)
-        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["off_white"] if self.is_active else self.tag_color, (x + 8, y + 14, 5, h - 28), border_radius=3)
-
-        badge_w = max(42, self._icon_label.width + 18)
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"] if self.is_active else TDS_PALETTE["asphalt_dark"], (x + w - badge_w - 12, y + (h - 32) // 2, badge_w, 32), border_radius=7)
+def draw_corner_brackets(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    color: Tuple[int, ...] = (212, 175, 55, 255),
+    length: int = 9,
+    thickness: int = 2,
+):
+    x1, y1, x2, y2 = rect.left, rect.top, rect.right - 1, rect.bottom - 1
+    pygame.draw.line(surf, color, (x1, y1), (x1 + length, y1), thickness)
+    pygame.draw.line(surf, color, (x1, y1), (x1, y1 + length), thickness)
+    pygame.draw.line(surf, color, (x2, y1), (x2 - length, y1), thickness)
+    pygame.draw.line(surf, color, (x2, y1), (x2, y1 + length), thickness)
+    pygame.draw.line(surf, color, (x1, y2), (x1 + length, y2), thickness)
+    pygame.draw.line(surf, color, (x1, y2), (x1, y2 - length), thickness)
+    pygame.draw.line(surf, color, (x2, y2), (x2 - length, y2), thickness)
+    pygame.draw.line(surf, color, (x2, y2), (x2, y2 - length), thickness)
 
 
-class UIToggleButton(TDSInteractiveWidget):
-    """Toggle Switch Modern Roblox TDS."""
-
-    def __init__(
-        self,
-        is_on: bool = False,
-        width: int = UI_PRESETS["toggle"]["width"],
-        height: int = UI_PRESETS["toggle"]["height"],
-        on_toggle: Optional[Callable[[bool], None]] = None,
-        style_cfg: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height)
-        self.is_on = is_on
-        self.on_toggle = on_toggle
-        self._label = UILabel("ON" if is_on else "OFF", font_size=12, is_bold=True)
-        self.add(self._label)
-        self._update_appearance()
-
-    def set_state(self, is_on: bool):
-        if self.is_on != is_on:
-            self.is_on = is_on
-            self._update_appearance()
-
-    def _trigger_click(self, event: pygame.event.Event):
-        self.is_on = not self.is_on
-        self._update_appearance()
-        if self.on_toggle:
-            self.on_toggle(self.is_on)
-
-    def _update_appearance(self):
-        self.bg_color = TDS_PALETTE["tds_green"] if self.is_on else TDS_PALETTE["asphalt_dark"]
-        self.border_color = TDS_PALETTE["tds_green_hover"] if self.is_on else TDS_PALETTE["border_rim"]
-        self._label.set_text("ON" if self.is_on else "OFF")
-        self._label.set_color(TDS_PALETTE["off_white"] if self.is_on else TDS_PALETTE["text_muted"])
-        self.reposition_children()
-
-    def reposition_children(self):
-        lx = (self.x + 16) if self.is_on else (self.x + self.width - self._label.width - 16)
-        self._label.set_position(lx, self.y + (self.height - self._label.height) // 2)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        radius = h // 2
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 2, w, h), border_radius=radius)
-        pygame.draw.rect(surface, self.bg_color, (x, y, w, h), border_radius=radius)
-        pygame.draw.rect(surface, TDS_PALETTE["off_white"] if self.hovered else self.border_color, (x, y, w, h), width=1, border_radius=radius)
-        thumb_r = (h - 10) // 2
-        thumb_cx = (x + w - thumb_r - 5) if self.is_on else (x + thumb_r + 5)
-        pygame.draw.circle(surface, TDS_PALETTE["off_white"], (thumb_cx, y + h // 2), thumb_r)
+def draw_keycap(surf: pygame.Surface, x: int, y: int, key_label: str, desc_label: str = "") -> int:
+    k_surf = RenderCache.text(key_label, size=10, color=PALETTE["ink_black"], bold=True)
+    kw = max(22, k_surf.get_width() + 12)
+    kh = 20
+    surf.blit(RenderCache.box(kw, kh, PALETTE["text_primary"], border=PALETTE["border_gold"], border_w=1, radius=4), (x, y))
+    surf.blit(k_surf, (x + (kw - k_surf.get_width()) // 2, y + (kh - k_surf.get_height()) // 2))
+    total_w = kw
+    if desc_label:
+        d_surf = RenderCache.text(desc_label, size=11, color=PALETTE["text_secondary"], bold=True)
+        surf.blit(d_surf, (x + kw + 8, y + (kh - d_surf.get_height()) // 2))
+        total_w += 8 + d_surf.get_width()
+    return total_w
 
 
-class UISettingTabButton(TDSInteractiveWidget):
-    """Tab Samping Settings Modern Roblox TDS."""
+def draw_stat_pillar(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    title: str,
+    value_str: str,
+    secondary_str: str = "",
+    accent: Tuple[int, int, int] = (212, 175, 55),
+):
+    cx = rect.centerx
+    draw_diamond_pip(surf, cx, rect.y + 9, radius=5, fill=PALETTE["glass_header"], border=accent, active=True)
 
-    def __init__(
-        self,
-        icon_str: str,
-        is_active: bool = False,
-        width: int = UI_PRESETS["tab_button"]["width"],
-        height: int = UI_PRESETS["tab_button"]["height"],
-        on_click: Optional[Callable] = None,
-        style_cfg: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height, on_click=on_click)
-        self.is_active = is_active
-        self._label = UILabel(icon_str, font_size=13, is_bold=True)
-        self.add(self._label)
-        self._update_colors()
+    t_surf = RenderCache.text(title.upper(), size=10, color=PALETTE["text_secondary"], bold=True, max_width=rect.width - 28)
+    tx = cx - t_surf.get_width() // 2
+    ty = rect.y + 20
+    surf.blit(t_surf, (tx, ty))
 
-    def set_active(self, active: bool):
-        if self.is_active != active:
-            self.is_active = active
-            self._update_colors()
+    line_y = ty + t_surf.get_height() // 2
+    line_w = min(22, max(8, (rect.width - t_surf.get_width() - 20) // 2))
+    if line_w > 5:
+        pygame.draw.line(surf, PALETTE["border_subtle"], (tx - 5 - line_w, line_y), (tx - 5, line_y), 1)
+        pygame.draw.line(surf, PALETTE["border_subtle"], (tx + t_surf.get_width() + 5, line_y), (tx + t_surf.get_width() + 5 + line_w, line_y), 1)
 
-    def _update_colors(self):
-        self.bg_color = TDS_PALETTE["tds_blue"] if self.is_active else TDS_PALETTE["card_surface"]
-        self.border_color = TDS_PALETTE["tds_cyan"] if self.is_active else TDS_PALETTE["border_rim"]
-        self._label.set_color(TDS_PALETTE["off_white"] if self.is_active else TDS_PALETTE["text_muted"])
-        self.reposition_children()
-
-    def reposition_children(self):
-        self._label.set_position(self.x + (self.width - self._label.width) // 2, self.y + (self.height - self._label.height) // 2)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["tab_button"]["border_radius"]
-        bg = TDS_PALETTE["card_hover"] if (self.hovered and not self.is_active) else self.bg_color
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_top_left_radius=rad, border_bottom_left_radius=rad)
-        pygame.draw.rect(surface, self.border_color, (x, y, w, h), width=2, border_top_left_radius=rad, border_bottom_left_radius=rad)
-        if self.is_active:
-            pygame.draw.rect(surface, TDS_PALETTE["tds_cyan"], (x + 5, y + 12, 4, h - 24), border_radius=2)
+    v_surf = RenderCache.text(value_str, size=20, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 10)
+    vy = rect.y + 37
+    if secondary_str:
+        s_surf = RenderCache.text(secondary_str, size=20, color=accent, bold=True, max_width=rect.width // 2)
+        total_vw = v_surf.get_width() + 18 + s_surf.get_width()
+        vx = cx - total_vw // 2
+        surf.blit(v_surf, (vx, vy))
+        draw_diamond_pip(surf, vx + v_surf.get_width() + 9, vy + v_surf.get_height() // 2, radius=4, fill=accent, border=accent)
+        surf.blit(s_surf, (vx + v_surf.get_width() + 18, vy))
+    else:
+        surf.blit(v_surf, (cx - v_surf.get_width() // 2, vy))
 
 
-class UISlider(UIWidget):
-    """Slider Modern Roblox TDS."""
+# ==============================================================================
+# LIGHTWEIGHT REUSABLE UI CONTROLS
+# ==============================================================================
+class SmoothScrollView:
+    def __init__(self):
+        self.scroll_y: float = 0.0
+        self.content_height: int = 0
+        self.viewport: pygame.Rect = pygame.Rect(0, 0, 10, 10)
 
-    def __init__(
-        self,
-        value: float = 50.0,
-        min_value: float = 0.0,
-        max_value: float = 100.0,
-        width: int = UI_PRESETS["slider"]["width"],
-        height: int = UI_PRESETS["slider"]["height"],
-        on_change: Optional[Callable] = None
-    ):
-        super().__init__(width=width, height=height)
-        self.min_value, self.max_value, self.value = min_value, max_value, value
-        self.on_change = on_change
-        self.dragging = False
-
-    def event(self, event_name: str):
-        def decorator(func):
-            if event_name == "on_change":
-                self.on_change = func
-            return func
-        return decorator
-
-    def _val_from_pos(self, mouse_x: int) -> float:
-        ratio = max(0, min(self.width, mouse_x - self.x)) / max(1, self.width)
-        return self.min_value + ratio * (self.max_value - self.min_value)
+    def set_metrics(self, viewport: pygame.Rect, content_height: int):
+        self.viewport = viewport
+        self.content_height = max(viewport.height, int(content_height))
+        max_scroll = max(0.0, float(self.content_height - self.viewport.height))
+        if self.scroll_y > max_scroll:
+            self.scroll_y = max_scroll
+        elif self.scroll_y < 0.0:
+            self.scroll_y = 0.0
 
     def handle_event(self, event: pygame.event.Event) -> bool:
-        if not self.visible or not self.enabled:
-            return False
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(event.pos):
-            self.dragging = True
-            self._update_val(self._val_from_pos(event.pos[0]))
-            return True
-        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and self.dragging:
-            self.dragging = False
-            return True
-        elif event.type == pygame.MOUSEMOTION and self.dragging:
-            self._update_val(self._val_from_pos(event.pos[0]))
-            return True
+        if event.type == pygame.MOUSEWHEEL:
+            if self.viewport.collidepoint(pygame.mouse.get_pos()):
+                max_scroll = max(0.0, float(self.content_height - self.viewport.height))
+                self.scroll_y = max(0.0, min(max_scroll, self.scroll_y - event.y * 44.0))
+                return True
         return False
 
-    def _update_val(self, new_val: float):
-        old_val = self.value
-        self.value = max(self.min_value, min(self.max_value, new_val))
-        if self.value != old_val and self.on_change:
-            class SliderChangeEvent:
-                def __init__(self, val):
-                    self.new_value = val
-            self.on_change(SliderChangeEvent(self.value))
+    def draw_scrollbar(self, surf: pygame.Surface):
+        if self.content_height <= self.viewport.height:
+            return
+        track_x = self.viewport.right - 6
+        track_h = self.viewport.height - 8
+        track_y = self.viewport.y + 4
+        surf.blit(RenderCache.box(4, track_h, (16, 20, 26, 200), radius=2), (track_x, track_y))
 
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        cy = y + h // 2
-        track_rect = pygame.Rect(x, cy - 6, w, 12)
-        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], track_rect, border_radius=6)
-        pygame.draw.rect(surface, TDS_PALETTE["border_rim"], track_rect, width=1, border_radius=6)
-
-        ratio = (self.value - self.min_value) / max(0.001, (self.max_value - self.min_value))
-        fill_w = int(w * ratio)
-        if fill_w > 2:
-            pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (x + 1, cy - 5, fill_w - 1, 10), border_radius=5)
-
-        knob_rect = pygame.Rect(x + fill_w - 8, cy - 11, 16, 22)
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (knob_rect.x + 1, knob_rect.y + 2, 16, 22), border_radius=5)
-        pygame.draw.rect(surface, TDS_PALETTE["off_white"], knob_rect, border_radius=5)
-        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], knob_rect, width=2, border_radius=5)
+        ratio = self.viewport.height / float(self.content_height)
+        thumb_h = max(28, int(track_h * ratio))
+        max_scroll = max(1.0, float(self.content_height - self.viewport.height))
+        thumb_y = track_y + int((track_h - thumb_h) * (self.scroll_y / max_scroll))
+        surf.blit(RenderCache.box(4, thumb_h, PALETTE["accent_gold"], radius=2), (track_x, thumb_y))
 
 
-class SubCampaignCardWidget(TDSInteractiveWidget):
-    """Kartu Sub-Campaign / Map bergaya Roblox Tower Defense Simulator."""
+def draw_button(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    label: str,
+    mouse_pos: Tuple[int, int],
+    variant: str = "default",
+    disabled: bool = False,
+    font_size: int = 12,
+    radius: int = 3,
+) -> bool:
+    hovered = (not disabled) and rect.collidepoint(mouse_pos)
+    if disabled:
+        fill = (18, 22, 28, 200)
+        border = PALETTE["border_subtle"]
+        txt_col = PALETTE["text_muted"]
+    elif variant == "blue":
+        fill = PALETTE["accent_blue_hover"] if hovered else PALETTE["accent_blue"]
+        border = PALETTE["border_gold"] if hovered else PALETTE["border_bright"]
+        txt_col = PALETTE["ink_black"]
+    elif variant == "green":
+        fill = PALETTE["accent_green_hover"] if hovered else PALETTE["accent_green"]
+        border = PALETTE["text_primary"] if hovered else PALETTE["border_green"]
+        txt_col = PALETTE["text_primary"]
+    elif variant == "red":
+        fill = PALETTE["accent_red_hover"] if hovered else PALETTE["accent_red"]
+        border = PALETTE["text_primary"] if hovered else PALETTE["border_red"]
+        txt_col = PALETTE["text_primary"]
+    else:
+        fill = PALETTE["card_hover"] if hovered else PALETTE["card_bg"]
+        border = PALETTE["border_gold"] if hovered else PALETTE["border_subtle"]
+        txt_col = PALETTE["text_primary"]
 
-    DIFFICULTY_COLORS = {
-        "Tutorial": TDS_PALETTE["tds_cyan"],
-        "Easy": TDS_PALETTE["tds_green"],
-        "Beginner": TDS_PALETTE["tds_green"],
-        "Medium": TDS_PALETTE["tds_gold"],
-        "Hard": TDS_PALETTE["tds_red"],
-        "Insane": (168, 85, 247),
-    }
-
-    def __init__(
-        self,
-        title: str,
-        difficulty: str = "Medium",
-        image_path: Optional[str] = None,
-        width: int = 360,
-        height: int = 152,
-        on_click: Optional[Callable] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=width, height=height, on_click=on_click)
-        self._thumbnail_surface = UIAssetCache.get_filled_image(image_path, width - 4, height - 38)
-        self.diff_bg = self.DIFFICULTY_COLORS.get(difficulty, TDS_PALETTE["tds_blue"])
-        diff_fg = TDS_PALETTE["ink_black"] if difficulty in ("Easy", "Beginner", "Medium", "Tutorial") else TDS_PALETTE["off_white"]
-        self._diff_badge = UILabel(difficulty.upper(), font_size=11, text_color=diff_fg, is_bold=True, style_scope=style_scope)
-        self._title_label = UILabel(title.upper(), font_size=15, text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-        self.add(self._diff_badge)
-        self.add(self._title_label)
-        self.reposition_children()
-
-    def reposition_children(self):
-        self._diff_badge.set_position(self.x + self.width - self._diff_badge.width - 18, self.y + 11)
-        self._title_label.set_position(self.x + 14, self.y + self.height - 29)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["card"]["border_radius"]
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 2, y + 4, w, h), border_radius=rad)
-        pygame.draw.rect(surface, TDS_PALETTE["card_surface"], (x, y, w, h), border_radius=rad)
-
-        if self._thumbnail_surface:
-            surface.blit(self._thumbnail_surface, (x + 2, y + 2))
-            if self.hovered:
-                overlay = pygame.Surface((w - 4, h - 38), pygame.SRCALPHA)
-                overlay.fill((43, 140, 255, 32))
-                surface.blit(overlay, (x + 2, y + 2))
-        else:
-            bg_color = TDS_PALETTE["card_hover"] if self.hovered else TDS_PALETTE["asphalt_dark"]
-            pygame.draw.rect(surface, bg_color, (x + 2, y + 2, w - 4, h - 38), border_top_left_radius=rad - 2, border_top_right_radius=rad - 2)
-
-        pill_w = self._diff_badge.width + 20
-        draw_tds_badge(surface, pygame.Rect(x + w - pill_w - 8, y + 8, pill_w, 22), self.diff_bg, border_color=TDS_PALETTE["ink_black"], border_radius=6)
-
-        title_bg_h = 36
-        pygame.draw.rect(surface, TDS_PALETTE["header_bg"], (x + 1, y + h - title_bg_h, w - 2, title_bg_h - 1), border_bottom_left_radius=rad - 1, border_bottom_right_radius=rad - 1)
-        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (x + 1, y + h - title_bg_h), (x + w - 1, y + h - title_bg_h), 1)
-        accent_bar = TDS_PALETTE["tds_cyan"] if self.hovered else TDS_PALETTE["tds_blue"]
-        pygame.draw.rect(surface, accent_bar, (x + w - 46, y + h - title_bg_h + 14, 34, 8), border_radius=4)
-
-        border_color = TDS_PALETTE["tds_cyan"] if (self.hovered or self.pressed) else TDS_PALETTE["border_rim"]
-        pygame.draw.rect(surface, border_color, (x, y, w, h), width=2, border_radius=rad)
+    surf.blit(RenderCache.box(rect.width, rect.height, fill, border=border, border_w=1, radius=radius, top_highlight=not disabled), rect.topleft)
+    if label:
+        t_surf = RenderCache.text(label, size=font_size, color=txt_col, bold=True, max_width=rect.width - 12)
+        surf.blit(t_surf, (rect.centerx - t_surf.get_width() // 2, rect.centery - t_surf.get_height() // 2))
+    return hovered
 
 
-# ==============================================================================
-# UI FACTORY & STARTUP CACHE WARMUP
-# ==============================================================================
-class UIFactory:
-    """Factory UI Utama & Orchestrator Pre-Cache Startup (Modern Roblox TDS Style)."""
+def draw_modal_frame(
+    surf: pygame.Surface,
+    rect: pygame.Rect,
+    title: str,
+    subtitle: str = "",
+    badge_text: str = "",
+    badge_color: Tuple[int, int, int] = (176, 138, 52),
+):
+    surf.blit(RenderCache.box(rect.width, rect.height, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=4, top_highlight=True), rect.topleft)
+    hdr_rect = pygame.Rect(rect.x + 1, rect.y + 1, rect.width - 2, 54)
+    surf.blit(RenderCache.box(hdr_rect.width, hdr_rect.height, PALETTE["glass_header"], radius=3), hdr_rect.topleft)
+    pygame.draw.line(surf, PALETTE["border_subtle"], (hdr_rect.left, hdr_rect.bottom), (hdr_rect.right, hdr_rect.bottom), 1)
 
-    def __init__(self, sfx_mgr=None, style_scope: Optional[dict] = None):
-        self.sfx_mgr = sfx_mgr
-        self.style_scope = style_scope or {}
-        self.presets = UI_PRESETS
-        self.palette = TDS_PALETTE
+    draw_diamond_pip(surf, hdr_rect.x + 20, hdr_rect.centery, radius=7, fill=PALETTE["card_bg"], border=PALETTE["accent_gold"], active=True)
 
-    def _wrap_click(self, callback: Optional[Callable]) -> Optional[Callable]:
-        if callback is None and self.sfx_mgr is None:
-            return None
+    t_y = hdr_rect.y + (9 if subtitle else 16)
+    surf.blit(RenderCache.text(title.upper(), size=17, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 260), (hdr_rect.x + 38, t_y))
+    if subtitle:
+        surf.blit(RenderCache.text(subtitle, size=11, color=PALETTE["accent_gold"], bold=True, max_width=rect.width - 260), (hdr_rect.x + 38, hdr_rect.y + 32))
 
-        def _wrapped(arg=None):
-            if self.sfx_mgr:
-                self.sfx_mgr.play("UIClick")
-            if callback:
-                callback(arg)
-        return _wrapped
-
-    def warmup_cache(
-        self,
-        portrait_paths: Iterable[str] = (),
-        portrait_sizes: Iterable[Tuple[int, int]] = ((176, 152), (186, 156), (212, 268)),
-        thumbnail_paths: Iterable[str] = (),
-        thumbnail_sizes: Iterable[Tuple[int, int]] = ((356, 114),),
-        gradient_specs: Iterable[Tuple[int, int, Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int], Tuple[int, int, int]]] = (),
-    ):
-        """Memuat & menskalakan seluruh aset UI ke RAM saat Startup Pygame-CE."""
-        default_font = self.style_scope.get("font_name", UI_PRESETS["font"]["primary"])
-        for f_name in {default_font, UI_PRESETS["font"]["primary"], UI_PRESETS["font"]["display"]}:
-            for sz in (11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26):
-                for bold in (False, True):
-                    UIAssetCache.get_font(f_name, sz, bold)
-
-        for icon_name in ("Blueprint", "Diamond", "Cash"):
-            for sz in (14, 16, 18, 20):
-                UIAssetCache.get_icon(icon_name, sz, sz)
-
-        p_sizes = list(portrait_sizes)
-        for p_path in set(filter(None, portrait_paths)):
-            for w, h in p_sizes:
-                UIAssetCache.get_fitted_image(p_path, w, h)
-
-        t_sizes = list(thumbnail_sizes)
-        for t_path in set(filter(None, thumbnail_paths)):
-            for w, h in t_sizes:
-                UIAssetCache.get_filled_image(t_path, w, h)
-
-        for w, h, c_top, c_mid, c_bot, dot in gradient_specs:
-            UIAssetCache.get_vertical_gradient(w, h, c_top, c_mid, c_bot, dot, border_radius=10)
-
-    def create_label(self, text: str, font_size: int = 15, color: Optional[Tuple[int, int, int]] = None, is_bold: bool = False) -> UILabel:
-        return UILabel(text=text, font_size=font_size, text_color=color, is_bold=is_bold, style_scope=self.style_scope)
-
-    def create_button(
-        self,
-        text: str,
-        width: int = UI_PRESETS["button"]["width"],
-        height: int = UI_PRESETS["button"]["height"],
-        is_green: bool = False,
-        is_red: bool = False,
-        is_blue: bool = False,
-        on_click: Optional[Callable] = None
-    ) -> TacticalButton:
-        return TacticalButton(
-            text=text,
-            width=width,
-            height=height,
-            is_green=is_green,
-            is_red=is_red,
-            is_blue=is_blue,
-            on_click=self._wrap_click(on_click),
-            style_scope=self.style_scope
-        )
-
-    def create_modal(
-        self,
-        width: int,
-        height: int,
-        title: str,
-        subtitle: str = "",
-        badge_text: str = "",
-        badge_bg: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
-        badge_fg: Tuple[int, int, int] = TDS_PALETTE["off_white"],
-        header_height: int = UI_PRESETS["modal"]["header_height"],
-        on_close: Optional[Callable] = None
-    ) -> TDSModalPanel:
-        return TDSModalPanel(
-            width=width,
-            height=height,
-            title=title,
-            subtitle=subtitle,
-            badge_text=badge_text,
-            badge_bg=badge_bg,
-            badge_fg=badge_fg,
-            header_height=header_height,
-            on_close=self._wrap_click(on_close) if on_close else None,
-            style_scope=self.style_scope
-        )
-
-    def create_stat_card(
-        self,
-        title: str,
-        value_str: str,
-        accent_color: Tuple[int, int, int] = TDS_PALETTE["tds_blue"],
-        unit_suffix: str = "",
-        progress_ratio: Optional[float] = None,
-        width: int = UI_PRESETS["stat_card"]["width"],
-        height: int = UI_PRESETS["stat_card"]["height"],
-    ) -> TDSStatCard:
-        return TDSStatCard(
-            title=title,
-            value_str=value_str,
-            accent_color=accent_color,
-            unit_suffix=unit_suffix,
-            progress_ratio=progress_ratio,
-            width=width,
-            height=height,
-            style_scope=self.style_scope
-        )
-
-    def create_kv_card(
-        self,
-        key_text: str,
-        val_text: str = "",
-        width: int = UI_PRESETS["kv_card"]["width"],
-        height: int = UI_PRESETS["kv_card"]["height"],
-    ) -> TDSKeyValueCard:
-        return TDSKeyValueCard(
-            key_text=key_text,
-            val_text=val_text,
-            width=width,
-            height=height,
-            style_scope=self.style_scope
-        )
-
-    def create_scroll_container(
-        self,
-        width: int,
-        height: int,
-        axis: str = "vertical",
-        scroll_speed: float = 36.0,
-        show_scrollbar: bool = True
-    ) -> TDSScrollContainer:
-        return TDSScrollContainer(
-            width=width,
-            height=height,
-            axis=axis,
-            scroll_speed=scroll_speed,
-            show_scrollbar=show_scrollbar
-        )
-
-    def create_blank_portrait(
-        self,
-        width: int = 180,
-        height: int = 200,
-        placeholder_text: str = "BLANK",
-        sub_text: str = "",
-        accent_color: Optional[Tuple[int, int, int]] = None
-    ) -> BlankPortraitBoxWidget:
-        return BlankPortraitBoxWidget(
-            width=width,
-            height=height,
-            placeholder_text=placeholder_text,
-            sub_text=sub_text,
-            accent_color=accent_color,
-            style_scope=self.style_scope
-        )
-
-    def create_side_menu_card(self, title: str, subtitle: str, icon_str: str = "[G]", title_color: Optional[Tuple[int, int, int]] = None, width: int = 310, height: int = 82, is_active: bool = False, on_click: Optional[Callable] = None) -> TacticalSideCard:
-        return TacticalSideCard(title=title, subtitle=subtitle, icon_str=icon_str, title_color=title_color, width=width, height=height, is_active=is_active, on_click=self._wrap_click(on_click), style_scope=self.style_scope)
-
-    def create_toggle(self, is_on: bool = False, width: int = UI_PRESETS["toggle"]["width"], height: int = UI_PRESETS["toggle"]["height"], on_toggle: Optional[Callable[[bool], None]] = None, style_cfg: Optional[dict] = None) -> UIToggleButton:
-        return UIToggleButton(is_on=is_on, width=width, height=height, on_toggle=self._wrap_click(on_toggle), style_cfg=style_cfg)
-
-    def create_tab_button(self, icon_str: str, is_active: bool = False, width: int = UI_PRESETS["tab_button"]["width"], height: int = UI_PRESETS["tab_button"]["height"], on_click: Optional[Callable] = None, style_cfg: Optional[dict] = None) -> UISettingTabButton:
-        return UISettingTabButton(icon_str=icon_str, is_active=is_active, width=width, height=height, on_click=self._wrap_click(on_click), style_cfg=style_cfg)
-
-    def create_sub_campaign_card(self, title: str, difficulty: str = "Medium", image_path: Optional[str] = None, width: int = 360, height: int = 152, on_click: Optional[Callable] = None) -> SubCampaignCardWidget:
-        return SubCampaignCardWidget(title=title, difficulty=difficulty, image_path=image_path, width=width, height=height, on_click=self._wrap_click(on_click), style_scope=self.style_scope)
-
-    def create_vbox(self, spacing: int = 12) -> UIBoxLayout:
-        return UIBoxLayout(space_between=spacing, vertical=True)
-
-    def create_hbox(self, spacing: int = 12) -> UIBoxLayout:
-        return UIBoxLayout(space_between=spacing, vertical=False)
-
-    def attach(self, parent: UIWidget, child: UIWidget) -> UIWidget:
-        parent.add(child)
-        return parent
+    if badge_text:
+        b_surf = RenderCache.text(badge_text, size=11, color=PALETTE["text_primary"], bold=True)
+        bw = max(112, b_surf.get_width() + 26)
+        bx = hdr_rect.right - bw - 14
+        by = hdr_rect.y + 14
+        surf.blit(RenderCache.box(bw, 26, PALETTE["card_bg"], border=badge_color, border_w=1, radius=3), (bx, by))
+        surf.blit(b_surf, (bx + (bw - b_surf.get_width()) // 2, by + (26 - b_surf.get_height()) // 2))

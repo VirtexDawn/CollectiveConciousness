@@ -1,162 +1,216 @@
-from typing import Callable, Optional
+import pygame
+from typing import Callable, Optional, List, Tuple, Dict
 from .UIFactory import (
-    UIFactory,
-    UISlider,
-    UIWidget,
-    TDSModalPanel,
-    TDSKeyValueCard,
-    TDS_PALETTE,
-    UI_PRESETS,
+    PALETTE,
+    RenderCache,
+    TweenEngine,
+    draw_button,
+    draw_diamond_pip,
+    draw_corner_brackets,
 )
 from ..Database.Database import write_db, read_db
 
 
 class SettingsFactory:
-    """Factory khusus untuk membuat Halaman/Modal Settings bergaya Modern Roblox TDS."""
+    """Halaman System Settings dengan palet Obsidian & Antique Gold serta knob berlian."""
 
-    def __init__(self, ui_factory: UIFactory):
-        self.factory = ui_factory
-        self.style_cfg = {
-            "dialog": {
-                "width": UI_PRESETS["settings"]["dialog_width"],
-                "height": UI_PRESETS["settings"]["dialog_height"],
-            }
-        }
-        self.current_sub_tab: str = "Gameplay"
+    def __init__(self, tweens: TweenEngine, sfx_mgr=None):
+        self.tweens = tweens
+        self.sfx_mgr = sfx_mgr
+        self.current_sub_tab: str = "Sound"
 
-    def create_settings_page(
-        self,
-        current_bgm_vol: float = 0.4,
-        current_sfx_vol: float = 1.0,
-        on_music_volume_change: Optional[Callable[[float], None]] = None,
-        on_sfx_volume_change: Optional[Callable[[float], None]] = None,
-        on_close: Optional[Callable] = None,
-        on_refresh: Optional[Callable] = None,
-        **kwargs
-    ) -> UIWidget:
-        dlg_w = UI_PRESETS["settings"]["dialog_width"]
-        dlg_h = UI_PRESETS["settings"]["dialog_height"]
-        tab_w = UI_PRESETS["settings"]["tab_width"]
-        container = UIWidget(width=dlg_w + tab_w, height=dlg_h)
-
-        left_tabs = self.factory.create_vbox(spacing=10)
-        left_tabs.set_position(0, 72)
-        for icon_txt, tab_key in [("GAME", "Gameplay"), ("AUDIO", "Sound"), ("SYS", "Game")]:
-            left_tabs.add(
-                self.factory.create_tab_button(
-                    icon_str=icon_txt,
-                    width=tab_w,
-                    height=UI_PRESETS["tab_button"]["height"],
-                    is_active=(self.current_sub_tab == tab_key),
-                    on_click=lambda e, tk=tab_key: self._switch_tab(tk, on_refresh),
-                    style_cfg=self.style_cfg
-                )
-            )
-        container.add(left_tabs)
-
-        modal = TDSModalPanel(
-            width=dlg_w,
-            height=dlg_h,
-            title=f"SETTINGS  //  {self.current_sub_tab.upper()}",
-            header_height=60,
-            on_close=on_close,
-            style_scope=self.factory.style_scope
-        )
-        modal.set_position(tab_w, 0)
-        container.add(modal)
-
-        panel_w = dlg_w - 60
-        if self.current_sub_tab == "Gameplay":
-            sub_content = self._build_gameplay_subpage(panel_w)
-        elif self.current_sub_tab == "Sound":
-            sub_content = self._build_sound_subpage(panel_w, current_bgm_vol, current_sfx_vol, on_music_volume_change, on_sfx_volume_change)
-        else:
-            sub_content = self._build_game_subpage(panel_w, kwargs.get("is_fullscreen", False), kwargs.get("on_toggle_fullscreen"))
-
-        sub_content.set_position(tab_w + 30, 82)
-        container.add(sub_content)
-        return container
-
-    def _switch_tab(self, tab_name: str, on_refresh: Optional[Callable]):
-        if self.current_sub_tab != tab_name:
-            self.current_sub_tab = tab_name
-            if on_refresh:
-                on_refresh()
-
-    def _make_toggle_row(self, panel_w: int, label_text: str, is_on: bool, on_toggle: Callable[[bool], None]) -> UIWidget:
-        row = TDSKeyValueCard(key_text=label_text, width=panel_w, height=56, style_scope=self.factory.style_scope)
-        tog = self.factory.create_toggle(is_on=is_on, on_toggle=on_toggle, style_cfg=self.style_cfg)
-        tog.set_position(panel_w - tog.width - 18, (56 - tog.height) // 2)
-        row.add(tog)
-        return row
-
-    def _make_slider_row(self, panel_w: int, title_fmt: str, value: float, min_val: float, max_val: float, on_val: Callable[[int], None]) -> UIWidget:
-        card = TDSKeyValueCard(key_text="", width=panel_w, height=92, style_scope=self.factory.style_scope)
-        lbl = self.factory.create_label(title_fmt.format(val=int(value)), font_size=15, color=TDS_PALETTE["off_white"], is_bold=True)
-        lbl.set_position(18, 12)
-        slider = UISlider(value=value, min_value=min_val, max_value=max_val, width=panel_w - 36)
-        slider.set_position(18, 46)
-
-        @slider.event("on_change")
-        def _on_chg(e):
-            v = int(e.new_value)
-            lbl.set_text(title_fmt.format(val=v))
-            on_val(v)
-
-        card.add(lbl)
-        card.add(slider)
-        return card
-
-    def _build_gameplay_subpage(self, panel_w: int) -> UIWidget:
-        vbox = self.factory.create_vbox(spacing=16)
-        # Raw Health Values & Night Time Combat telah dihapus sesuai permintaan
-        vbox.add(
-            TDSKeyValueCard(
-                key_text="NO GAMEPLAY MODIFIERS CONFIGURED",
-                width=panel_w,
-                height=56,
-                style_scope=self.factory.style_scope
-            )
-        )
-        return vbox
-
-    def _build_sound_subpage(self, panel_w: int, bgm_vol: float, sfx_vol: float, on_bgm: Optional[Callable[[float], None]], on_sfx: Optional[Callable[[float], None]]) -> UIWidget:
-        vbox = self.factory.create_vbox(spacing=18)
         db_m = read_db("settings", sub_domain="Sound", key="Music")
         db_s = read_db("settings", sub_domain="Sound", key="SFX")
+        self._music_val: float = float(db_m) if db_m is not None else 40.0
+        self._sfx_val: float = float(db_s) if db_s is not None else 100.0
+        self._trainer_mode: bool = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
 
-        def _chg_m(v: int):
-            write_db("settings", sub_domain="Sound", key="Music", value=v)
-            if on_bgm:
-                on_bgm(v / 100.0)
+        self._dragging_slider: Optional[str] = None
+        self._tab_rects: List[Tuple[str, pygame.Rect]] = []
+        self._close_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._slider_rects: Dict[str, pygame.Rect] = {}
+        self._toggle_rects: Dict[str, pygame.Rect] = {}
 
-        def _chg_s(v: int):
-            write_db("settings", sub_domain="Sound", key="SFX", value=v)
-            if on_sfx:
-                on_sfx(v / 100.0)
+    def _compute_root_rect(self, bounds: Tuple[int, int], y_offset: int = 0) -> pygame.Rect:
+        sw, sh = bounds
+        total_w = min(860, sw - 56)
+        dlg_h = min(490, sh - 144)
+        rx = (sw - total_w) // 2
+        ry = 96 + max(6, (sh - 134 - dlg_h) // 2) + y_offset
+        return pygame.Rect(rx, ry, total_w, dlg_h)
 
-        vbox.add(self._make_slider_row(panel_w, "MUSIC VOLUME  //  {val}%", float(db_m) if db_m is not None else bgm_vol * 100.0, 0, 100, _chg_m))
-        vbox.add(self._make_slider_row(panel_w, "SFX VOLUME  //  {val}%", float(db_s) if db_s is not None else sfx_vol * 100.0, 0, 100, _chg_s))
-        return vbox
+    def draw(
+        self,
+        surf: pygame.Surface,
+        bounds: Tuple[int, int],
+        current_bgm_vol: float = 0.4,
+        current_sfx_vol: float = 1.0,
+        is_fullscreen: bool = False,
+        y_offset: int = 0,
+    ):
+        sw, sh = bounds
+        mouse = pygame.mouse.get_pos()
+        surf.blit(RenderCache.vignette(sw, sh, darkness=190), (0, 0))
 
-    def _build_game_subpage(self, panel_w: int, is_fullscreen: bool = False, on_toggle_fs: Optional[Callable[[bool], None]] = None) -> UIWidget:
-        vbox = self.factory.create_vbox(spacing=16)
+        root = self._compute_root_rect(bounds, y_offset=y_offset)
+        tab_w = 112
+        modal = pygame.Rect(root.x + tab_w + 10, root.y, root.width - tab_w - 10, root.height)
 
-        def _fs_cb(val: bool):
-            write_db("settings", sub_domain="Game", key="Fullscreen", value=val)
-            if on_toggle_fs:
-                on_toggle_fs(val)
-
-        vbox.add(self._make_toggle_row(panel_w, "FULLSCREEN MODE  (F11)", is_fullscreen, _fs_cb))
-
-        # Combat Animation Speed dihapus, digantikan Trainer Mode di dalam Sub-Section Game
-        trainer_mode = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
-        vbox.add(
-            self._make_toggle_row(
-                panel_w,
-                "TRAINER MODE",
-                trainer_mode,
-                lambda v: write_db("settings", sub_domain="Game", key="TrainerMode", value=v)
+        # Left Category Tabs
+        self._tab_rects.clear()
+        for idx, (label, key) in enumerate([("GAMEPLAY", "Gameplay"), ("AUDIO", "Sound"), ("SYSTEM", "Game")]):
+            ty = root.y + 62 + idx * 60
+            t_rect = pygame.Rect(root.x, ty, tab_w, 50)
+            self._tab_rects.append((key, t_rect))
+            is_act = self.current_sub_tab == key
+            is_hov = t_rect.collidepoint(mouse)
+            surf.blit(
+                RenderCache.box(
+                    tab_w,
+                    50,
+                    PALETTE["card_active"] if is_act else (PALETTE["card_hover"] if is_hov else PALETTE["glass_panel"]),
+                    border=PALETTE["border_gold"] if (is_act or is_hov) else PALETTE["border_subtle"],
+                    border_w=2 if is_act else 1,
+                    radius=3,
+                ),
+                t_rect.topleft,
             )
-        )
-        return vbox
+            if is_act:
+                draw_corner_brackets(surf, t_rect, PALETTE["accent_gold"], length=7, thickness=2)
+            t_s = RenderCache.text(label, size=11, color=PALETTE["accent_gold"] if is_act else PALETTE["text_primary"], bold=True)
+            surf.blit(t_s, (t_rect.centerx - t_s.get_width() // 2, t_rect.centery - t_s.get_height() // 2))
+
+        # Main Modal Surface
+        surf.blit(RenderCache.box(modal.width, modal.height, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=4, top_highlight=True), modal.topleft)
+        hdr = pygame.Rect(modal.x + 1, modal.y + 1, modal.width - 2, 52)
+        surf.blit(RenderCache.box(hdr.width, hdr.height, PALETTE["glass_header"], radius=3), hdr.topleft)
+        pygame.draw.line(surf, PALETTE["border_subtle"], (hdr.left, hdr.bottom), (hdr.right, hdr.bottom), 1)
+        draw_diamond_pip(surf, hdr.x + 18, hdr.centery, radius=6, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
+        surf.blit(RenderCache.text(f"SYSTEM OPTIONS  //  {self.current_sub_tab.upper()}", size=16, color=PALETTE["text_primary"], bold=True), (hdr.x + 34, hdr.y + 15))
+
+        self._close_rect = pygame.Rect(hdr.right - 96, hdr.y + 11, 84, 30)
+        draw_button(surf, self._close_rect, "BACK", mouse, variant="red", font_size=11)
+
+        px = modal.x + 22
+        py = hdr.bottom + 20
+        pw = modal.width - 44
+        self._slider_rects.clear()
+        self._toggle_rects.clear()
+
+        if self.current_sub_tab == "Gameplay":
+            row = pygame.Rect(px, py, pw, 56)
+            surf.blit(RenderCache.box(pw, 56, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), row.topleft)
+            surf.blit(RenderCache.text("NO GAMEPLAY MODIFIERS CONFIGURED", size=12, color=PALETTE["text_muted"], bold=True), (px + 18, py + 19))
+
+        elif self.current_sub_tab == "Sound":
+            self._draw_slider_card(surf, px, py, pw, "music", f"MUSIC VOLUME  //  {int(round(self._music_val))}%", self._music_val)
+            self._draw_slider_card(surf, px, py + 104, pw, "sfx", f"SFX VOLUME  //  {int(round(self._sfx_val))}%", self._sfx_val)
+
+        else:
+            self._draw_toggle_card(surf, px, py, pw, "fullscreen", "FULLSCREEN DISPLAY MODE  (F11 / ALT+ENTER)", is_fullscreen, mouse)
+            self._draw_toggle_card(surf, px, py + 68, pw, "trainer", "TRAINER / SANDBOX MODE", self._trainer_mode, mouse)
+
+    def _draw_slider_card(self, surf: pygame.Surface, x: int, y: int, w: int, key: str, title: str, val: float):
+        surf.blit(RenderCache.box(w, 88, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
+        surf.blit(RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True), (x + 18, y + 14))
+
+        track = pygame.Rect(x + 18, y + 50, w - 36, 8)
+        self._slider_rects[key] = pygame.Rect(track.x - 8, track.y - 10, track.width + 16, 28)
+        surf.blit(RenderCache.box(track.width, track.height, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=1), track.topleft)
+
+        ratio = max(0.0, min(1.0, val / 100.0))
+        fill_w = max(4, int(round(track.width * ratio)))
+        surf.blit(RenderCache.box(fill_w, track.height, PALETTE["accent_gold"], radius=1), track.topleft)
+
+        knob_x = track.x + int(round(track.width * ratio))
+        knob_y = track.centery
+        draw_diamond_pip(surf, knob_x, knob_y, radius=9, fill=PALETTE["accent_gold"], border=PALETTE["text_primary"], active=True)
+
+    def _draw_toggle_card(self, surf: pygame.Surface, x: int, y: int, w: int, key: str, title: str, is_on: bool, mouse: Tuple[int, int]):
+        surf.blit(RenderCache.box(w, 54, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
+        surf.blit(RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True, max_width=w - 130), (x + 18, y + 17))
+        btn_r = pygame.Rect(x + w - 106, y + 12, 88, 30)
+        self._toggle_rects[key] = btn_r
+        draw_button(surf, btn_r, "ON" if is_on else "OFF", mouse, variant="green" if is_on else "default", font_size=11)
+
+    def _apply_slider_pos(self, key: str, mouse_x: int, on_bgm, on_sfx):
+        hit = self._slider_rects.get(key)
+        if not hit:
+            return
+        track_x = hit.x + 8
+        track_w = max(1, hit.width - 16)
+        pct = max(0.0, min(100.0, ((mouse_x - track_x) / float(track_w)) * 100.0))
+        iv = int(round(pct))
+        if key == "music":
+            self._music_val = float(iv)
+            write_db("settings", sub_domain="Sound", key="Music", value=iv)
+            if on_bgm:
+                on_bgm(iv / 100.0)
+        elif key == "sfx":
+            self._sfx_val = float(iv)
+            write_db("settings", sub_domain="Sound", key="SFX", value=iv)
+            if on_sfx:
+                on_sfx(iv / 100.0)
+
+    def handle_event(
+        self,
+        event: pygame.event.Event,
+        bounds: Tuple[int, int],
+        current_bgm_vol: float = 0.4,
+        current_sfx_vol: float = 1.0,
+        is_fullscreen: bool = False,
+        on_toggle_fullscreen: Optional[Callable[[bool], None]] = None,
+        on_music_volume_change: Optional[Callable[[float], None]] = None,
+        on_sfx_volume_change: Optional[Callable[[float], None]] = None,
+        on_close: Optional[Callable[[], None]] = None,
+    ) -> bool:
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            if self._dragging_slider is not None:
+                self._dragging_slider = None
+                return True
+
+        if event.type == pygame.MOUSEMOTION and self._dragging_slider is not None:
+            self._apply_slider_pos(self._dragging_slider, event.pos[0], on_music_volume_change, on_sfx_volume_change)
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = event.pos
+            if self._close_rect.collidepoint(pos):
+                if self.sfx_mgr:
+                    self.sfx_mgr.play("UIClick")
+                if on_close:
+                    on_close()
+                return True
+
+            for tab_key, rect in self._tab_rects:
+                if rect.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    self.current_sub_tab = tab_key
+                    return True
+
+            if self.current_sub_tab == "Sound":
+                for s_key, rect in self._slider_rects.items():
+                    if rect.collidepoint(pos):
+                        self._dragging_slider = s_key
+                        self._apply_slider_pos(s_key, pos[0], on_music_volume_change, on_sfx_volume_change)
+                        return True
+
+            elif self.current_sub_tab == "Game":
+                fs_r = self._toggle_rects.get("fullscreen")
+                if fs_r and fs_r.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    if on_toggle_fullscreen:
+                        on_toggle_fullscreen(not is_fullscreen)
+                    return True
+
+                tr_r = self._toggle_rects.get("trainer")
+                if tr_r and tr_r.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    self._trainer_mode = not self._trainer_mode
+                    write_db("settings", sub_domain="Game", key="TrainerMode", value=self._trainer_mode)
+                    return True
+
+        return False

@@ -1,53 +1,38 @@
 import pygame
 from typing import Callable, Optional, List, Dict, Tuple, Any
 from .UIFactory import (
-    UIFactory,
-    UIWidget,
-    TDSInteractiveWidget,
-    TDSModalPanel,
-    UILabel,
-    TDS_PALETTE,
-    UI_PRESETS,
-    get_cached_icon,
+    PALETTE,
+    RenderCache,
+    AssetCache,
+    TweenEngine,
+    TMXTacticalBackdrop,
+    SmoothScrollView,
+    resolve_portrait_path,
+    draw_diamond_pip,
+    draw_corner_brackets,
+    draw_keycap,
 )
 from ..Campaign.Reader import CampaignReader
-from ..Database.Database import get_all_currencies, subscribe_data_change
+from ..Database.Database import get_all_currencies, get_active_save_slot, UnitConstruct
 
-MAIN_MENU_CONFIG = {
-    "page_spacing": 28,
-    "texts": {
-        "game_title": "COLLECTIVE CONCIOUSNESS",
-        "select_campaign_prefix": "OPERATION CHANNEL  //  {title}",
-        "empty_campaign_msg": "NO OPERATIONS AVAILABLE IN THIS CHANNEL.",
-    },
-    "top_bar": {
-        "top_strip_height": 54,
-        "bottom_dock_height": 84,
-        "nav_spacing": 14,
-        "title_font_size": 18,
-        "stats_font_size": 14,
-        "nav_buttons": [
-            {"label": "LOBBY", "code": "01", "page": "Lobby"},
-            {"label": "PROFILE", "code": "02", "page": "Profile"},
-            {"label": "LOADOUT", "code": "03", "page": "Loadout"},
-            {"label": "ALMANAC", "code": "04", "page": "Research"},
-            {"label": "SHOP", "code": "05", "page": "Shop"},
-            {"label": "SETTINGS", "code": "06", "page": "Settings"},
-        ],
-    },
-    "side_menu": {
-        "vbox_spacing": 14,
-        "card_width": 310,
-        "card_height": 82,
-    },
-    "sub_campaign_grid": {
-        "grid_vbox_spacing": 16,
-        "row_hbox_spacing": 20,
-        "columns": 2,
-        "card_width": 360,
-        "card_height": 152,
-    }
+NAV_TABS: List[Dict[str, str]] = [
+    {"code": "01", "label": "DEPLOY", "page": "Lobby"},
+    {"code": "02", "label": "INVENTORY", "page": "Loadout"},
+    {"code": "03", "label": "ALMANAC", "page": "Research"},
+    {"code": "04", "label": "COMMANDER", "page": "Profile"},
+    {"code": "05", "label": "SYSTEM", "page": "Settings"},
+]
+
+DIFFICULTY_COLORS: Dict[str, Tuple[int, int, int]] = {
+    "Tutorial": (56, 146, 212),
+    "Easy": (46, 168, 104),
+    "Beginner": (46, 168, 104),
+    "Medium": (212, 165, 55),
+    "Hard": (196, 56, 56),
+    "Insane": (168, 36, 68),
 }
+
+SQUAD_PREVIEW_KEYS: List[str] = ["Warlord", "Chargeback", "Sparrow", "BattleAngel"]
 
 
 def _to_roman(num: int) -> str:
@@ -66,425 +51,503 @@ def _to_roman(num: int) -> str:
     return "".join(res)
 
 
-def _get_screen_size() -> Tuple[int, int]:
-    surf = pygame.display.get_surface()
-    return surf.get_size() if surf is not None else (1920, 1080)
+class MainMenuFactory:
+    """
+    Tactical Command HUD baru terinspirasi referensi:
+    - Top Dual-Tier Header:
+      * Baris 1: [Q]  DEPLOY  ◆  INVENTORY  ◆  ALMANAC  ◆  COMMANDER  ◆  SYSTEM  [E] dengan garis bawah emas
+      * Baris 2: Resource & Currency Strip (Cash, Diamond, Blueprint) + Commander Progress Bar & Framed Slot Badge
+    - Lobby Asimetris berbingkai emas antik yang membiarkan ilustrasi tengah tetap terbuka.
+    """
 
+    TOP_NAV_H = 48
+    TELEMETRY_H = 38
+    TOP_H = TOP_NAV_H + TELEMETRY_H
+    DOCK_H = 34
 
-class TDSBottomTabItem(TDSInteractiveWidget):
-    """Satu Item Tab penuh pada Bottom Selection Dock bergaya Modern Roblox TDS."""
-
-    def __init__(
-        self,
-        label_text: str,
-        code_text: str,
-        page_key: str,
-        is_active: bool = False,
-        on_click: Optional[Callable[[str], None]] = None,
-        style_scope: Optional[dict] = None
-    ):
-        super().__init__(width=200, height=62, on_click=on_click)
-        self.page_key = page_key
-        self.is_active = is_active
-
-        self._code_lbl = UILabel(
-            code_text,
-            font_size=13,
-            text_color=TDS_PALETTE["tds_cyan"] if is_active else TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self._main_lbl = UILabel(
-            label_text.upper(),
-            font_size=16,
-            text_color=TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self.add(self._code_lbl)
-        self.add(self._main_lbl)
-        self.reposition_children()
-
-    def _trigger_click(self, event: pygame.event.Event):
-        if self.on_click:
-            self.on_click(self.page_key)
-
-    def _on_hover_changed(self, hovered: bool):
-        self._sync_colors()
-
-    def set_active(self, active: bool):
-        if self.is_active != active:
-            self.is_active = active
-            self._sync_colors()
-
-    def _sync_colors(self):
-        if self.is_active or self.hovered:
-            self._code_lbl.set_color(TDS_PALETTE["tds_cyan"])
-            self._main_lbl.set_color(TDS_PALETTE["off_white"])
-        else:
-            self._code_lbl.set_color(TDS_PALETTE["text_muted"])
-            self._main_lbl.set_color(TDS_PALETTE["off_white"])
-
-    def reposition_children(self):
-        badge_w = 36
-        total_w = badge_w + 10 + self._main_lbl.width
-        start_x = self.x + max(12, (self.width - total_w) // 2)
-        self._code_lbl.set_position(start_x + (badge_w - self._code_lbl.width) // 2, self.y + (self.height - self._code_lbl.height) // 2)
-        self._main_lbl.set_position(start_x + badge_w + 10, self.y + (self.height - self._main_lbl.height) // 2)
-
-    def do_render(self, surface: pygame.Surface):
-        x, y, w, h = self.x, self.y, self.width, self.height
-        rad = UI_PRESETS["card"]["border_radius"]
-        if self.is_active:
-            bg, border, badge_bg = TDS_PALETTE["tds_blue"], TDS_PALETTE["tds_cyan"], TDS_PALETTE["ink_black"]
-        elif self.hovered:
-            bg, border, badge_bg = TDS_PALETTE["card_hover"], TDS_PALETTE["tds_blue"], TDS_PALETTE["asphalt_dark"]
-        else:
-            bg, border, badge_bg = TDS_PALETTE["card_surface"], TDS_PALETTE["border_rim"], TDS_PALETTE["asphalt_dark"]
-
-        pygame.draw.rect(surface, TDS_PALETTE["ink_black"], (x + 1, y + 3, w, h), border_radius=rad)
-        pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=rad)
-        pygame.draw.rect(surface, border, (x, y, w, h), width=2, border_radius=rad)
-
-        if self.is_active:
-            bar_w = min(56, w // 3)
-            pygame.draw.rect(surface, TDS_PALETTE["tds_cyan"], (x + (w - bar_w) // 2, y - 4, bar_w, 5), border_radius=3)
-
-        badge_w = 36
-        total_w = badge_w + 10 + self._main_lbl.width
-        start_x = x + max(12, (w - total_w) // 2)
-        pygame.draw.rect(surface, badge_bg, (start_x, y + (h - 26) // 2, badge_w, 26), border_radius=6)
-
-
-class TDSBottomSelectionDock(UIWidget):
-    """Full-Screen Bottom Selection Bar (Tab) + Top Currency Header Strip (Realtime Synced)."""
-
-    ICON_SIZE = 20
-
-    def __init__(
-        self,
-        nav_buttons: List[Dict],
-        active_page: str,
-        on_nav_click: Callable[[str], None],
-        blueprint: int = 0,
-        diamond: int = 0,
-        cash: int = 0,
-        sfx_mgr=None,
-        style_scope: Optional[dict] = None
-    ):
-        sw, sh = _get_screen_size()
-        tb_cfg = MAIN_MENU_CONFIG["top_bar"]
-        self.top_h = tb_cfg["top_strip_height"]
-        self.dock_h = tb_cfg["bottom_dock_height"]
-
-        super().__init__(width=sw, height=self.dock_h, x=0, y=sh - self.dock_h)
-        self.on_nav_click = on_nav_click
+    def __init__(self, tweens: TweenEngine, sfx_mgr=None, campaigns_dir: Optional[str] = None):
+        self.tweens = tweens
         self.sfx_mgr = sfx_mgr
-        self.active_page = active_page
-        self._last_screen_size: Tuple[int, int] = (sw, sh)
+        self.active_page: str = "Lobby"
+        self.campaign_reader = CampaignReader(campaign_dir=campaigns_dir)
+        self.campaigns_data: Dict[str, Any] = self.campaign_reader.load_campaigns()
 
-        self._game_title = UILabel(
-            MAIN_MENU_CONFIG["texts"]["game_title"],
-            font_size=tb_cfg["title_font_size"],
-            text_color=TDS_PALETTE["off_white"],
-            is_bold=True,
-            style_scope=style_scope
-        )
-        self._currency_items = []
-        for cur_key, short_tag, val, col in [
-            ("Blueprint", "BP", blueprint, TDS_PALETTE["tds_cyan"]),
-            ("Diamond", "DM", diamond, TDS_PALETTE["tds_blue"]),
-            ("Cash", "CASH", cash, TDS_PALETTE["tds_green"]),
-        ]:
-            icon_surf = get_cached_icon(cur_key, self.ICON_SIZE)
-            text_str = f"{val:,}" if icon_surf is not None else f"{short_tag}  {val:,}"
-            lbl = UILabel(text_str, font_size=tb_cfg["stats_font_size"], text_color=TDS_PALETTE["off_white"], is_bold=True, style_scope=style_scope)
-            self._currency_items.append([cur_key, short_tag, col, icon_surf, lbl])
+        self._currencies: Dict[str, int] = {"Blueprint": 0, "Diamond": 0, "Cash": 0}
+        self.refresh_currencies()
 
-        self.tab_widgets: List[TDSBottomTabItem] = []
-        for btn_info in nav_buttons:
-            p_key = btn_info["page"]
-            tab = TDSBottomTabItem(
-                label_text=btn_info["label"],
-                code_text=btn_info.get("code", "01"),
-                page_key=p_key,
-                is_active=(p_key.lower() == active_page.lower()),
-                on_click=self._on_tab_selected,
-                style_scope=style_scope
-            )
-            self.tab_widgets.append(tab)
-            self.add(tab)
+        self._squad_units: List[Dict[str, Any]] = []
+        for uk in SQUAD_PREVIEW_KEYS:
+            info = UnitConstruct(uk)
+            self._squad_units.append(info if isinstance(info, dict) else {"Name": uk, "key_name": uk})
 
-        self._relayout_full_screen(sw, sh)
+        self._indicator_norm_x: float = 0.0
+        self._channel_slide_x: float = 0.0
+        self._selected_stage_idx: int = 0
+        self._mission_scroll = SmoothScrollView()
 
-        # Subscribe langsung ke RealtimeDataEditor agar perubahan Currency & Save Slot
-        # langsung memperbarui bar mata uang Main Menu secara realtime
-        subscribe_data_change(self._on_realtime_data_changed, observer_id="main_menu_top_bar")
+        self._tab_rects: List[Tuple[str, pygame.Rect]] = []
+        self._q_pill_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._e_pill_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._profile_pill_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._channel_rects: List[Tuple[str, pygame.Rect]] = []
+        self._stage_rects: List[Tuple[Dict[str, Any], pygame.Rect]] = []
+        self._squad_rects: List[Tuple[str, pygame.Rect]] = []
 
-    def _on_realtime_data_changed(self, payload: Dict[str, Any]):
-        if not payload.get("is_active_slot", True):
-            return
-        top_key = payload.get("top_key", "")
-        evt = payload.get("event", "")
-        if top_key in ("Currencies", "All") or evt in ("active_slot_changed", "save_slot_created"):
-            slot_data = payload.get("slot_data")
-            if isinstance(slot_data, dict) and isinstance(slot_data.get("Currencies"), dict):
-                cur = slot_data["Currencies"]
-                self.refresh_currencies(
-                    int(cur.get("Blueprint", 0)),
-                    int(cur.get("Diamond", 0)),
-                    int(cur.get("Cash", 0)),
-                )
-            else:
-                cur = get_all_currencies()
-                self.refresh_currencies(cur["Blueprint"], cur["Diamond"], cur["Cash"])
-
-    def refresh_currencies(self, blueprint: int, diamond: int, cash: int):
-        vals = {"Blueprint": blueprint, "Diamond": diamond, "Cash": cash}
-        for item in self._currency_items:
-            cur_key, short_tag, _, icon_surf, lbl = item
-            if icon_surf is None:
-                icon_surf = get_cached_icon(cur_key, self.ICON_SIZE)
-                item[3] = icon_surf
-            if cur_key in vals:
-                v = int(vals[cur_key])
-                lbl.set_text(f"{v:,}" if icon_surf is not None else f"{short_tag}  {v:,}")
-        self._relayout_full_screen(*_get_screen_size())
-
-    def _on_tab_selected(self, page_key: str):
-        if self.sfx_mgr:
-            self.sfx_mgr.play("UIClick")
-        self.set_active_page(page_key)
-        if self.on_nav_click:
-            self.on_nav_click(page_key)
+    def refresh_currencies(self):
+        cur = get_all_currencies()
+        self._currencies = {
+            "Blueprint": int(cur.get("Blueprint", 0)),
+            "Diamond": int(cur.get("Diamond", 0)),
+            "Cash": int(cur.get("Cash", 0)),
+        }
 
     def set_active_page(self, page_key: str):
         self.active_page = page_key
-        for tab in self.tab_widgets:
-            tab.set_active(tab.page_key.lower() == page_key.lower())
+        for idx, t in enumerate(NAV_TABS):
+            if t["page"].lower() == page_key.lower():
+                self.tweens.tween_value(
+                    "dock_tab_ind",
+                    self._indicator_norm_x,
+                    float(idx),
+                    lambda v: setattr(self, "_indicator_norm_x", v),
+                    duration=0.20,
+                    ease="easeOutExpo",
+                )
+                break
 
-    def set_position(self, x: int, y: int):
-        self._relayout_full_screen(*_get_screen_size())
+    def cycle_page(self, delta: int) -> str:
+        cur_idx = 0
+        for idx, t in enumerate(NAV_TABS):
+            if t["page"].lower() == self.active_page.lower():
+                cur_idx = idx
+                break
+        nxt_idx = (cur_idx + delta) % len(NAV_TABS)
+        return NAV_TABS[nxt_idx]["page"]
 
-    def _relayout_full_screen(self, screen_w: int, screen_h: int):
-        self._last_screen_size = (screen_w, screen_h)
-        dock_y = screen_h - self.dock_h
-        self._rect.update(0, dock_y, screen_w, self.dock_h)
+    def trigger_channel_transition(self):
+        self._selected_stage_idx = 0
+        self._mission_scroll.scroll_y = 0.0
+        self._channel_slide_x = 16.0
+        self.tweens.tween_value(
+            "lobby_chan_slide",
+            16.0,
+            0.0,
+            lambda v: setattr(self, "_channel_slide_x", v),
+            duration=0.20,
+            ease="easeOutCubic",
+        )
 
-        self._game_title.set_position(28, (self.top_h - self._game_title.height) // 2)
-        cursor_x = screen_w - 22
-        for _, _, _, icon_surf, lbl in reversed(self._currency_items):
-            left_lead = (10 + self.ICON_SIZE + 8) if icon_surf is not None else 19
-            pill_w = left_lead + lbl.width + 14
-            cursor_x -= pill_w
-            lbl.set_position(cursor_x + left_lead, (self.top_h - lbl.height) // 2)
-            cursor_x -= 14
+    # ==========================================================================
+    # PERSISTENT DUAL-STRIP TOP HEADER & MINIMALIST BOTTOM KEYBIND BAR
+    # ==========================================================================
+    def draw_chrome(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
+        sw, sh = bounds
+        mouse = pygame.mouse.get_pos()
 
-        if self.tab_widgets:
-            gap = MAIN_MENU_CONFIG["top_bar"]["nav_spacing"]
-            avail_w = max(240, screen_w - 44)
-            count = len(self.tab_widgets)
-            tab_w = (avail_w - gap * (count - 1)) // count
-            for idx, tab in enumerate(self.tab_widgets):
-                tab.width = tab_w
-                tab.height = self.dock_h - 22
-                tab.set_position(22 + idx * (tab_w + gap), dock_y + 11)
+        # Full-width dark obsidian top header background
+        surf.blit(RenderCache.box(sw, self.TOP_H, PALETTE["glass_dark"], radius=0), (0, 0))
+        pygame.draw.line(surf, PALETTE["border_subtle"], (0, self.TOP_NAV_H), (sw, self.TOP_NAV_H), 1)
+        pygame.draw.line(surf, PALETTE["border_subtle"], (0, self.TOP_H), (sw, self.TOP_H), 1)
 
-    def handle_event(self, event: pygame.event.Event) -> bool:
-        if not self.visible or not self.enabled:
-            return False
-        cur_size = _get_screen_size()
-        if cur_size != self._last_screen_size:
-            self._relayout_full_screen(*cur_size)
-        for tab in reversed(self.tab_widgets):
-            if tab.handle_event(event):
+        # --- TIER 1: CENTERED NAVIGATION TABS WITH [Q] & [E] + DIAMOND PIPS ---
+        tab_spacing = min(168, max(124, (sw - 220) // len(NAV_TABS)))
+        total_nav_w = tab_spacing * len(NAV_TABS)
+        nav_start_x = (sw - total_nav_w) // 2
+
+        # [Q] Left Cycle Pill
+        self._q_pill_rect = pygame.Rect(nav_start_x - 42, 14, 28, 20)
+        q_hov = self._q_pill_rect.collidepoint(mouse)
+        surf.blit(
+            RenderCache.box(28, 20, PALETTE["text_primary"] if q_hov else PALETTE["text_secondary"], border=PALETTE["border_gold"], border_w=1, radius=4),
+            self._q_pill_rect.topleft,
+        )
+        q_lbl = RenderCache.text("Q", size=11, color=PALETTE["ink_black"], bold=True)
+        surf.blit(q_lbl, (self._q_pill_rect.centerx - q_lbl.get_width() // 2, self._q_pill_rect.centery - q_lbl.get_height() // 2))
+
+        # [E] Right Cycle Pill
+        self._e_pill_rect = pygame.Rect(nav_start_x + total_nav_w + 14, 14, 28, 20)
+        e_hov = self._e_pill_rect.collidepoint(mouse)
+        surf.blit(
+            RenderCache.box(28, 20, PALETTE["text_primary"] if e_hov else PALETTE["text_secondary"], border=PALETTE["border_gold"], border_w=1, radius=4),
+            self._e_pill_rect.topleft,
+        )
+        e_lbl = RenderCache.text("E", size=11, color=PALETTE["ink_black"], bold=True)
+        surf.blit(e_lbl, (self._e_pill_rect.centerx - e_lbl.get_width() // 2, self._e_pill_rect.centery - e_lbl.get_height() // 2))
+
+        self._tab_rects.clear()
+        for idx, tab in enumerate(NAV_TABS):
+            p_key = tab["page"]
+            tx = nav_start_x + idx * tab_spacing
+            t_rect = pygame.Rect(tx, 2, tab_spacing, self.TOP_NAV_H - 3)
+            self._tab_rects.append((p_key, t_rect))
+
+            is_act = p_key.lower() == self.active_page.lower()
+            is_hov = t_rect.collidepoint(mouse)
+
+            # Diamond emblem centered above each tab label (matching reference image)
+            draw_diamond_pip(
+                surf,
+                t_rect.centerx,
+                11,
+                radius=6,
+                fill=PALETTE["card_active"] if is_act else PALETTE["glass_header"],
+                border=PALETTE["accent_gold"] if (is_act or is_hov) else PALETTE["border_bright"],
+                active=is_act,
+            )
+
+            lbl_col = PALETTE["text_primary"] if (is_act or is_hov) else PALETTE["text_muted"]
+            lbl_surf = RenderCache.text(tab["label"], size=13, color=lbl_col, bold=True)
+            surf.blit(lbl_surf, (t_rect.centerx - lbl_surf.get_width() // 2, 22))
+
+        # Smooth sliding gold underline beneath active tab
+        ind_w = int(tab_spacing * 0.64)
+        ind_cx = nav_start_x + (self._indicator_norm_x + 0.5) * tab_spacing
+        surf.blit(RenderCache.box(ind_w, 2, PALETTE["accent_gold"], radius=1), (int(ind_cx - ind_w // 2), self.TOP_NAV_H - 2))
+
+        # --- TIER 2: HORIZONTAL RESOURCE & COMMANDER TELEMETRY STRIP ---
+        ty = self.TOP_NAV_H + 1
+        th = self.TELEMETRY_H - 1
+
+        # Left Title Mark + Currencies
+        surf.blit(RenderCache.text("COLLECTIVE CONSCIOUSNESS", size=12, color=PALETTE["accent_gold"], bold=True), (24, ty + 10))
+        cur_x = 248
+        for cur_key, tag in [("Cash", "GOLD"), ("Diamond", "GEM"), ("Blueprint", "BP")]:
+            val_str = f"{self._currencies.get(cur_key, 0):,}"
+            icon = AssetCache.get_icon(cur_key, 17)
+            if icon:
+                surf.blit(icon, (cur_x, ty + 10))
+            else:
+                draw_diamond_pip(surf, cur_x + 8, ty + 18, radius=6, fill=PALETTE["accent_gold"], border=PALETTE["text_primary"])
+            v_surf = RenderCache.text(val_str, size=14, color=PALETTE["text_primary"], bold=True)
+            surf.blit(v_surf, (cur_x + 24, ty + 8))
+            cur_x += max(108, v_surf.get_width() + 56)
+
+        # Right: Active Save Slot Progress Bar + Framed Numeric Slot Box
+        slot = get_active_save_slot()
+        slot_idx = int(slot.get("slot_index", 1))
+        slot_name = str(slot.get("Name", f"Save Slot {slot_idx}")).upper()
+        prog = slot.get("Progression") if isinstance(slot.get("Progression"), dict) else {}
+        camp_len = len(prog.get("Campaign", [])) if isinstance(prog.get("Campaign"), list) else 1
+        xp_ratio = max(0.15, min(1.0, camp_len / 10.0))
+
+        # Framed slot number box [ 01 ] on far right
+        box_w, box_h = 30, 24
+        box_x = sw - 24 - box_w
+        box_y = ty + (th - box_h) // 2
+        surf.blit(RenderCache.box(box_w, box_h, PALETTE["card_bg"], border=PALETTE["border_bright"], border_w=1, radius=2), (box_x, box_y))
+        idx_s = RenderCache.text(f"{slot_idx:02d}", size=12, color=PALETTE["text_primary"], bold=True)
+        surf.blit(idx_s, (box_x + (box_w - idx_s.get_width()) // 2, box_y + (box_h - idx_s.get_height()) // 2))
+
+        # Sleek gold progress bar next to framed slot badge
+        bar_w, bar_h = 150, 8
+        bar_x = box_x - bar_w - 14
+        bar_y = ty + (th - bar_h) // 2
+        surf.blit(RenderCache.box(bar_w, bar_h, (18, 22, 28, 240), border=PALETTE["border_subtle"], border_w=1, radius=1), (bar_x, bar_y))
+        surf.blit(RenderCache.box(max(6, int(bar_w * xp_ratio)), bar_h, PALETTE["accent_gold"], radius=1), (bar_x, bar_y))
+
+        # Clickable Active Profile Name Pill
+        p_lbl = RenderCache.text(f"CMD // {slot_name}", size=11, color=PALETTE["text_secondary"], bold=True, max_width=220)
+        pw = p_lbl.get_width() + 20
+        self._profile_pill_rect = pygame.Rect(bar_x - pw - 14, ty + 6, pw, 24)
+        p_hov = self._profile_pill_rect.collidepoint(mouse)
+        surf.blit(
+            RenderCache.box(
+                pw,
+                24,
+                PALETTE["card_hover"] if p_hov else PALETTE["card_bg"],
+                border=PALETTE["border_gold"] if p_hov else PALETTE["border_subtle"],
+                border_w=1,
+                radius=2,
+            ),
+            self._profile_pill_rect.topleft,
+        )
+        surf.blit(p_lbl, (self._profile_pill_rect.x + 10, self._profile_pill_rect.y + 4))
+
+        # Bottom minimalist keybind hints & FPS watermark
+        by = sh - 28
+        kx = 24
+        kx += draw_keycap(surf, kx, by, "Q / E", "SWITCH TAB") + 20
+        draw_keycap(surf, kx, by, "ESC", "RETURN LOBBY")
+
+        fps_surf = RenderCache.text(f"VER 0.4 // {fps} FPS", size=11, color=PALETTE["text_muted"], bold=True)
+        surf.blit(fps_surf, (sw - fps_surf.get_width() - 24, by + 2))
+
+    def handle_chrome_event(self, event: pygame.event.Event, bounds: Tuple[int, int], on_nav_click: Callable[[str], None]) -> bool:
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = event.pos
+            if self._q_pill_rect.collidepoint(pos):
+                if self.sfx_mgr:
+                    self.sfx_mgr.play("UIClick")
+                on_nav_click(self.cycle_page(-1))
                 return True
+            if self._e_pill_rect.collidepoint(pos):
+                if self.sfx_mgr:
+                    self.sfx_mgr.play("UIClick")
+                on_nav_click(self.cycle_page(1))
+                return True
+            if self._profile_pill_rect.collidepoint(pos):
+                if self.sfx_mgr:
+                    self.sfx_mgr.play("UIClick")
+                on_nav_click("Profile")
+                return True
+            for p_key, t_rect in self._tab_rects:
+                if t_rect.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    on_nav_click(p_key)
+                    return True
         return False
 
-    def draw(self, surface: pygame.Surface):
-        if not self.visible:
-            return
-        sw, sh = surface.get_size()
-        if (sw, sh) != self._last_screen_size:
-            self._relayout_full_screen(sw, sh)
-
-        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (0, 0, sw, self.top_h))
-        pygame.draw.line(surface, TDS_PALETTE["border_rim"], (0, self.top_h - 1), (sw, self.top_h - 1), 2)
-        pygame.draw.rect(surface, TDS_PALETTE["tds_blue"], (16, 12, 5, self.top_h - 24), border_radius=3)
-        self._game_title.draw(surface)
-
-        for _, _, accent_col, icon_surf, lbl in self._currency_items:
-            left_lead = (10 + self.ICON_SIZE + 8) if icon_surf is not None else 19
-            pill_x = lbl.x - left_lead
-            pill_w = left_lead + lbl.width + 14
-            pill_rect = pygame.Rect(pill_x, 9, pill_w, self.top_h - 18)
-            pygame.draw.rect(surface, TDS_PALETTE["card_surface"], pill_rect, border_radius=8)
-            pygame.draw.rect(surface, TDS_PALETTE["border_rim"], pill_rect, width=1, border_radius=8)
-            if icon_surf is not None:
-                surface.blit(icon_surf, (pill_x + 10, (self.top_h - self.ICON_SIZE) // 2))
-            else:
-                pygame.draw.circle(surface, accent_col, (pill_x + 11, self.top_h // 2), 5)
-            lbl.draw(surface)
-
-        dock_y = sh - self.dock_h
-        pygame.draw.rect(surface, TDS_PALETTE["asphalt_dark"], (0, dock_y, sw, self.dock_h))
-        pygame.draw.line(surface, TDS_PALETTE["tds_blue"], (0, dock_y), (sw, dock_y), 2)
-        for tab in self.tab_widgets:
-            tab.draw(surface)
-
-
-class TDSLobbyBoardPanel(TDSModalPanel):
-    """Kontainer Utama Halaman Lobby bergaya Modern Roblox TDS."""
-
-    def __init__(self, width: int, height: int, title_text: str, count_text: str, style_scope: Optional[dict] = None):
-        super().__init__(
-            width=width,
-            height=height,
-            title=title_text,
-            badge_text=count_text,
-            header_height=52,
-            style_scope=style_scope
-        )
-
-
-class MainMenuFactory:
-    def __init__(self, ui_factory: UIFactory, campaigns_dir: Optional[str] = None):
-        self.factory = ui_factory
-        self.cfg = MAIN_MENU_CONFIG
-        self.active_page: str = "Lobby"
-        self.campaign_reader = CampaignReader(campaign_dir=campaigns_dir)
-        self.campaigns_data: Dict = self.campaign_reader.load_campaigns()
-
-    def reload_campaigns(self):
-        self.campaigns_data = self.campaign_reader.load_campaigns(force_reload=True)
-
-    def _read_profile_currencies(self) -> Tuple[int, int, int]:
-        currencies = get_all_currencies()
-        return (
-            currencies.get("Blueprint", 0),
-            currencies.get("Diamond", 0),
-            currencies.get("Cash", 0),
-        )
-
-    def create_top_bar(
+    # ==========================================================================
+    # ASYMMETRIC TACTICAL LOBBY (FRAMES CENTER CHARACTER ARTWORK)
+    # ==========================================================================
+    def draw_lobby(
         self,
-        on_nav_click: Callable[[str], None],
-        blueprint_count: Optional[int] = None,
-        diamond_count: Optional[int] = None,
-        cash_count: Optional[int] = None,
-    ) -> UIWidget:
-        db_bp, db_dm, db_cs = self._read_profile_currencies()
-        bp = blueprint_count if blueprint_count is not None else db_bp
-        dm = diamond_count if diamond_count is not None else db_dm
-        cs = cash_count if cash_count is not None else db_cs
-
-        def _wrapped_nav(page_key: str):
-            self.active_page = page_key
-            if on_nav_click:
-                on_nav_click(page_key)
-
-        return TDSBottomSelectionDock(
-            nav_buttons=self.cfg["top_bar"]["nav_buttons"],
-            active_page=self.active_page,
-            on_nav_click=_wrapped_nav,
-            blueprint=bp,
-            diamond=dm,
-            cash=cs,
-            sfx_mgr=self.factory.sfx_mgr,
-            style_scope=self.factory.style_scope
-        )
-
-    def create_lobby_page(
-        self,
+        surf: pygame.Surface,
+        bounds: Tuple[int, int],
         current_sub_page: str,
-        on_sub_page_change: Callable[[str], None],
-        on_select_sub_campaign: Optional[Callable[[str], None]] = None,
-    ) -> UIWidget:
-        lobby_hbox = self.factory.create_hbox(spacing=self.cfg["page_spacing"])
+        y_offset: int = 0,
+    ):
+        sw, sh = bounds
+        mouse = pygame.mouse.get_pos()
+        top_y = self.TOP_H + 18 + y_offset
+        avail_h = sh - self.TOP_H - self.DOCK_H - 28
+
         campaign_keys = list(self.campaigns_data.keys())
         active_key = current_sub_page if current_sub_page in self.campaigns_data else (campaign_keys[0] if campaign_keys else current_sub_page)
-
-        side_cfg = self.cfg["side_menu"]
-        side_vbox = self.factory.create_vbox(spacing=side_cfg["vbox_spacing"])
-
-        for idx, (page_key, page_info) in enumerate(self.campaigns_data.items(), start=1):
-            raw_id = page_info.get("order", page_info.get("id"))
-            roman_badge = _to_roman(int(raw_id)) if (isinstance(raw_id, (int, str)) and str(raw_id).isdigit() and int(raw_id) > 0) else _to_roman(idx)
-
-            card = self.factory.create_side_menu_card(
-                title=page_info.get("title", page_key),
-                subtitle=page_info.get("subtitle", ""),
-                icon_str=roman_badge,
-                title_color=tuple(page_info.get("color", list(TDS_PALETTE["tds_blue"]))),
-                width=side_cfg["card_width"],
-                height=side_cfg["card_height"],
-                is_active=(active_key == page_key),
-                on_click=lambda e, pk=page_key: on_sub_page_change(pk)
-            )
-            self.factory.attach(side_vbox, card)
-
-        self.factory.attach(lobby_hbox, side_vbox)
-
         active_info = self.campaigns_data.get(active_key, {})
-        grid = self._build_campaign_grid(
-            campaign_title=active_info.get("title", active_key),
-            sub_campaigns=active_info.get("sub_campaigns", []),
-            on_select_sub_campaign=on_select_sub_campaign
-        )
-        self.factory.attach(lobby_hbox, grid)
-        return lobby_hbox
+        sub_campaigns: List[Dict[str, Any]] = active_info.get("sub_campaigns", [])
 
-    def _build_campaign_grid(
-        self,
-        campaign_title: str,
-        sub_campaigns: List[Dict[str, str]],
-        on_select_sub_campaign: Optional[Callable[[str], None]] = None,
-    ) -> UIWidget:
-        grid_cfg = self.cfg["sub_campaign_grid"]
-        txt_cfg = self.cfg["texts"]
-        cols, card_w, card_h = grid_cfg["columns"], grid_cfg["card_width"], grid_cfg["card_height"]
-        gap_x, gap_y = grid_cfg["row_hbox_spacing"], grid_cfg["grid_vbox_spacing"]
+        # --- LEFT RAIL: THEATER CHANNELS + SQUAD READINESS ---
+        left_w = min(336, max(270, int(sw * 0.22)))
+        left_x = 24
 
-        board_w = 44 + cols * card_w + (cols - 1) * gap_x
-        rows_count = max(1, (len(sub_campaigns) + cols - 1) // cols)
-        board_h = 90 + rows_count * card_h + (rows_count - 1) * gap_y
+        surf.blit(RenderCache.box(left_w, 34, PALETTE["glass_header"], border=PALETTE["border_subtle"], border_w=1, radius=3), (left_x, top_y))
+        draw_diamond_pip(surf, left_x + 16, top_y + 17, radius=5, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
+        surf.blit(RenderCache.text("THEATER OF OPERATIONS", size=12, color=PALETTE["text_primary"], bold=True), (left_x + 28, top_y + 8))
 
-        board = TDSLobbyBoardPanel(
-            width=board_w,
-            height=board_h,
-            title_text=txt_cfg["select_campaign_prefix"].format(title=campaign_title),
-            count_text=f"{len(sub_campaigns)} STAGE{'S' if len(sub_campaigns) != 1 else ''}",
-            style_scope=self.factory.style_scope
-        )
+        self._channel_rects.clear()
+        cy = top_y + 42
+        card_h = 72
+        for idx, (page_key, page_info) in enumerate(self.campaigns_data.items()):
+            raw_id = page_info.get("order", page_info.get("id"))
+            roman = _to_roman(int(raw_id)) if (isinstance(raw_id, (int, str)) and str(raw_id).isdigit() and int(raw_id) > 0) else _to_roman(idx + 1)
+            is_act = active_key == page_key
+            c_rect = pygame.Rect(left_x, cy, left_w, card_h)
+            self._channel_rects.append((page_key, c_rect))
+            is_hov = c_rect.collidepoint(mouse)
 
-        if not sub_campaigns:
-            empty_lbl = self.factory.create_label(txt_cfg["empty_campaign_msg"], font_size=15, color=TDS_PALETTE["text_muted"], is_bold=True)
-            empty_lbl.set_position(22, 80)
-            board.add(empty_lbl)
-            return board
+            draw_x = left_x + (5 if (is_act or is_hov) else 0)
+            fill = PALETTE["card_active"] if is_act else (PALETTE["card_hover"] if is_hov else PALETTE["glass_panel"])
+            border = PALETTE["border_gold"] if is_act else (PALETTE["border_bright"] if is_hov else PALETTE["border_subtle"])
+            surf.blit(RenderCache.box(left_w, card_h, fill, border=border, border_w=1, radius=3, top_highlight=is_act), (draw_x, cy))
+            if is_act:
+                draw_corner_brackets(surf, pygame.Rect(draw_x, cy, left_w, card_h), PALETTE["accent_gold"], length=8, thickness=2)
 
-        grid_vbox = self.factory.create_vbox(spacing=gap_y)
-        grid_vbox.set_position(22, 68)
+            title_str = str(page_info.get("title", page_key)).upper()
+            sub_str = str(page_info.get("subtitle", ""))
+            surf.blit(RenderCache.text(title_str, size=14, color=PALETTE["text_primary"], bold=True, max_width=left_w - 78), (draw_x + 16, cy + 13))
+            surf.blit(
+                RenderCache.text(sub_str, size=11, color=PALETTE["accent_gold"] if is_act else PALETTE["text_muted"], bold=True, max_width=left_w - 78),
+                (draw_x + 16, cy + 38),
+            )
 
-        for i in range(0, len(sub_campaigns), cols):
-            row_hbox = self.factory.create_hbox(spacing=gap_x)
-            for item in sub_campaigns[i:i + cols]:
-                card = self.factory.create_sub_campaign_card(
-                    title=item["title"],
-                    difficulty=item.get("difficulty", "Medium"),
-                    image_path=item.get("image_path"),
-                    width=card_w,
-                    height=card_h,
-                    on_click=lambda e, sub=item: self._on_card_click(sub, on_select_sub_campaign)
+            # Roman numeral square badge
+            surf.blit(RenderCache.box(38, 34, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=2), (draw_x + left_w - 50, cy + 19))
+            r_surf = RenderCache.text(roman, size=13, color=PALETTE["accent_gold"] if is_act else PALETTE["text_secondary"], bold=True)
+            surf.blit(r_surf, (draw_x + left_w - 50 + (38 - r_surf.get_width()) // 2, cy + 19 + (34 - r_surf.get_height()) // 2))
+
+            cy += card_h + 10
+
+        # Bottom-Left: Active Strike Squad (klik unit -> langsung buka Inventory Showcase unit tsb)
+        squad_h = 114
+        squad_y = top_y + avail_h - squad_h
+        if squad_y > cy + 12:
+            surf.blit(RenderCache.box(left_w, squad_h, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=3), (left_x, squad_y))
+            surf.blit(RenderCache.text("ACTIVE STRIKE SQUAD", size=11, color=PALETTE["accent_gold"], bold=True), (left_x + 14, squad_y + 9))
+            surf.blit(RenderCache.text("INVENTORY >", size=10, color=PALETTE["text_secondary"], bold=True), (left_x + left_w - 82, squad_y + 10))
+
+            self._squad_rects.clear()
+            slot_gap = 8
+            slot_w = (left_w - 28 - slot_gap * 3) // 4
+            slot_h = 72
+            for idx, u_data in enumerate(self._squad_units):
+                sx = left_x + 14 + idx * (slot_w + slot_gap)
+                sy = squad_y + 30
+                s_rect = pygame.Rect(sx, sy, slot_w, slot_h)
+                u_key = SQUAD_PREVIEW_KEYS[idx]
+                self._squad_rects.append((u_key, s_rect))
+                s_hov = s_rect.collidepoint(mouse)
+
+                surf.blit(
+                    RenderCache.box(
+                        slot_w,
+                        slot_h,
+                        PALETTE["card_hover"] if s_hov else PALETTE["glass_tray"],
+                        border=PALETTE["border_gold"] if s_hov else PALETTE["border_subtle"],
+                        border_w=1,
+                        radius=2,
+                    ),
+                    (sx, sy),
                 )
-                self.factory.attach(row_hbox, card)
-            self.factory.attach(grid_vbox, row_hbox)
+                p_surf = AssetCache.get_fitted(resolve_portrait_path(u_data), slot_w - 6, slot_h - 20)
+                if p_surf:
+                    surf.blit(p_surf, (sx + 3, sy + 2))
+                u_short = str(u_data.get("Name") or u_key).upper()
+                u_lbl = RenderCache.text(u_short, size=10, color=PALETTE["text_primary"], bold=True, max_width=slot_w - 4)
+                surf.blit(u_lbl, (sx + (slot_w - u_lbl.get_width()) // 2, sy + slot_h - 16))
 
-        board.add(grid_vbox)
-        return board
+        # --- RIGHT BOARD: TACTICAL MISSION DEPLOYMENT PANEL ---
+        board_w = min(560, max(440, int(sw * 0.36)))
+        board_x = sw - board_w - 24
+        slide_dx = int(round(self._channel_slide_x))
+        bx = board_x + slide_dx
 
-    def _on_card_click(self, sub_campaign_item: Dict, callback: Optional[Callable[[str], None]]):
-        title = sub_campaign_item.get("title", "Unknown")
-        print(f"[CAMPAIGN SELECTED] {title} | Difficulty: {sub_campaign_item.get('difficulty', 'Medium')}")
-        if callback:
-            callback(title)
+        cols = 2
+        card_gap = 12
+        card_w = (board_w - 32 - card_gap) // cols
+        card_h = 156
+        rows_count = max(1, (len(sub_campaigns) + cols - 1) // cols)
+        desired_h = 64 + rows_count * card_h + (rows_count - 1) * card_gap + 16
+        board_h = min(avail_h, max(230, desired_h))
+
+        surf.blit(
+            RenderCache.box(board_w, board_h, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=4, top_highlight=True),
+            (bx, top_y),
+        )
+
+        # Board Header
+        hdr_rect = pygame.Rect(bx + 1, top_y + 1, board_w - 2, 44)
+        surf.blit(RenderCache.box(hdr_rect.width, hdr_rect.height, PALETTE["glass_header"], radius=3), hdr_rect.topleft)
+        pygame.draw.line(surf, PALETTE["border_subtle"], (hdr_rect.left, hdr_rect.bottom), (hdr_rect.right, hdr_rect.bottom), 1)
+        draw_diamond_pip(surf, hdr_rect.x + 18, hdr_rect.centery, radius=5, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
+
+        chan_title = f"SECTOR // {str(active_info.get('title', active_key)).upper()}"
+        surf.blit(RenderCache.text(chan_title, size=14, color=PALETTE["text_primary"], bold=True, max_width=board_w - 140), (hdr_rect.x + 32, hdr_rect.y + 13))
+
+        cnt_txt = f"{len(sub_campaigns)} STAGE{'S' if len(sub_campaigns) != 1 else ''}"
+        c_surf = RenderCache.text(cnt_txt, size=10, color=PALETTE["accent_gold"], bold=True)
+        cw = max(84, c_surf.get_width() + 18)
+        surf.blit(RenderCache.box(cw, 24, PALETTE["card_bg"], border=PALETTE["border_gold"], border_w=1, radius=2), (hdr_rect.right - cw - 12, hdr_rect.y + 10))
+        surf.blit(c_surf, (hdr_rect.right - cw - 12 + (cw - c_surf.get_width()) // 2, hdr_rect.y + 15))
+
+        self._stage_rects.clear()
+        if not sub_campaigns:
+            empty_t = RenderCache.text("NO OPERATIONS AVAILABLE IN THIS SECTOR.", size=13, color=PALETTE["text_muted"], bold=True)
+            surf.blit(empty_t, (bx + (board_w - empty_t.get_width()) // 2, top_y + 110))
+            return
+
+        viewport = pygame.Rect(bx + 12, top_y + 54, board_w - 24, board_h - 64)
+        total_content_h = rows_count * card_h + (rows_count - 1) * card_gap + 8
+        self._mission_scroll.set_metrics(viewport, total_content_h)
+
+        prev_clip = surf.get_clip()
+        surf.set_clip(viewport)
+
+        for idx, item in enumerate(sub_campaigns):
+            row, col = idx // cols, idx % cols
+            cx = viewport.x + 4 + col * (card_w + card_gap)
+            cy = viewport.y + 4 + row * (card_h + card_gap) - int(round(self._mission_scroll.scroll_y))
+            c_rect = pygame.Rect(cx, cy, card_w, card_h)
+
+            if c_rect.bottom < viewport.top or c_rect.top > viewport.bottom:
+                continue
+
+            self._stage_rects.append((item, c_rect))
+            is_hov = viewport.collidepoint(mouse) and c_rect.collidepoint(mouse)
+            lift = -2 if is_hov else 0
+
+            surf.blit(
+                RenderCache.box(
+                    card_w,
+                    card_h,
+                    PALETTE["card_hover"] if is_hov else PALETTE["card_bg"],
+                    border=PALETTE["border_gold"] if is_hov else PALETTE["border_subtle"],
+                    border_w=1,
+                    radius=3,
+                    top_highlight=is_hov,
+                ),
+                (cx, cy + lift),
+            )
+            if is_hov:
+                draw_corner_brackets(surf, pygame.Rect(cx, cy + lift, card_w, card_h), PALETTE["accent_gold"], length=7, thickness=2)
+
+            img_w = card_w - 6
+            img_h = card_h - 44
+            thumb = TMXTacticalBackdrop.render_tmx_surface(item.get("tmx_path"), img_w, img_h)
+            if thumb is None:
+                thumb = AssetCache.get_aspect_fill(item.get("image_path"), img_w, img_h, border_radius=2)
+            if thumb is not None:
+                surf.blit(thumb, (cx + 3, cy + 3 + lift))
+            else:
+                surf.blit(RenderCache.box(img_w, img_h, PALETTE["glass_tray"], radius=2), (cx + 3, cy + 3 + lift))
+
+            # Difficulty Tag
+            diff = str(item.get("difficulty", "Medium"))
+            diff_col = DIFFICULTY_COLORS.get(diff, (176, 138, 52))
+            d_surf = RenderCache.text(diff.upper(), size=9, color=PALETTE["text_primary"], bold=True)
+            dw = max(64, d_surf.get_width() + 14)
+            dx = cx + card_w - dw - 8
+            dy = cy + 8 + lift
+            surf.blit(RenderCache.box(dw, 18, diff_col, border=PALETTE["ink_black"], border_w=1, radius=2), (dx, dy))
+            surf.blit(d_surf, (dx + (dw - d_surf.get_width()) // 2, dy + (18 - d_surf.get_height()) // 2))
+
+            # Stage Index Tag
+            st_code = f"OP-{idx + 1:02d}"
+            sc_surf = RenderCache.text(st_code, size=9, color=PALETTE["accent_gold"], bold=True)
+            surf.blit(RenderCache.box(44, 18, (12, 16, 22, 225), border=PALETTE["border_subtle"], border_w=1, radius=2), (cx + 8, dy))
+            surf.blit(sc_surf, (cx + 8 + (44 - sc_surf.get_width()) // 2, dy + (18 - sc_surf.get_height()) // 2))
+
+            # Footer Strip
+            fy = cy + card_h - 36 + lift
+            surf.blit(RenderCache.box(card_w - 2, 35, PALETTE["glass_header"], radius=2), (cx + 1, fy))
+            m_title = str(item.get("title", "Unknown")).upper()
+            surf.blit(RenderCache.text(m_title, size=12, color=PALETTE["text_primary"], bold=True, max_width=card_w - 72), (cx + 9, fy + 9))
+
+            deploy_col = PALETTE["accent_green"] if is_hov else PALETTE["accent_blue"]
+            dep_txt = RenderCache.text("DEPLOY" if is_hov else "READY", size=9, color=PALETTE["text_primary"] if is_hov else PALETTE["ink_black"], bold=True)
+            surf.blit(RenderCache.box(50, 19, deploy_col, radius=2), (cx + card_w - 58, fy + 8))
+            surf.blit(dep_txt, (cx + card_w - 58 + (50 - dep_txt.get_width()) // 2, fy + 8 + (19 - dep_txt.get_height()) // 2))
+
+        surf.set_clip(prev_clip)
+        self._mission_scroll.draw_scrollbar(surf)
+
+    def handle_lobby_event(
+        self,
+        event: pygame.event.Event,
+        bounds: Tuple[int, int],
+        current_sub_page: str,
+        on_sub_page_change: Callable[[str], None],
+        on_select_sub_campaign: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_open_loadout: Optional[Callable[[Optional[str]], None]] = None,
+    ) -> bool:
+        if self._mission_scroll.handle_event(event):
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = event.pos
+            for page_key, rect in self._channel_rects:
+                if rect.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    on_sub_page_change(page_key)
+                    return True
+
+            if self._mission_scroll.viewport.collidepoint(pos):
+                for item, rect in self._stage_rects:
+                    if rect.collidepoint(pos):
+                        if self.sfx_mgr:
+                            self.sfx_mgr.play("UIClick")
+                        if on_select_sub_campaign:
+                            on_select_sub_campaign(item)
+                        return True
+
+            for u_key, rect in self._squad_rects:
+                if rect.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    if on_open_loadout:
+                        on_open_loadout(u_key)
+                    return True
+
+        return False
