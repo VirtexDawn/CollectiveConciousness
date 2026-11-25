@@ -32,7 +32,7 @@ DIFFICULTY_COLORS: Dict[str, Tuple[int, int, int]] = {
     "Insane": (168, 36, 68),
 }
 
-SQUAD_PREVIEW_KEYS: List[str] = ["Warlord", "Chargeback", "Sparrow", "BattleAngel"]
+SQUAD_PREVIEW_KEYS: List[str] = ["Trooper", "Chargeback", "Sparrow", "BattleAngel"]
 
 
 def _to_roman(num: int) -> str:

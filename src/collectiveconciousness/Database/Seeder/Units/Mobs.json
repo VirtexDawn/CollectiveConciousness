@@ -3,6 +3,7 @@
         "Information": {
             "Name": "Enforcer",
             "Nickname": "Enforcer",
+            "Description": "",
             "UnitID": 2000,
             "Class": ["Enforcer"],
             "Gender": 0
@@ -28,6 +29,7 @@
         "Information": {
             "Name": "Punk",
             "Nickname": "Punk",
+            "Description": "",
             "UnitID": 2001,
             "Class": ["Punk"],
             "Gender": 0
@@ -53,6 +55,7 @@
         "Information": {
             "Name": "Rogue",
             "Nickname": "Rogue",
+            "Description": "Wong Kentir",
             "UnitID": 2002,
             "Class": ["Rogue"],
             "Gender": 0

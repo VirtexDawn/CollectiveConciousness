@@ -1,10 +1,11 @@
 {
-    "Warlord": {
+    "Trooper": {
         "Information": {
             "Name": "Regulus Smith",
             "Nickname": "Regulus",
+            "Description": "",
             "UnitID": 1000,
-            "Class": ["Warlord"],
+            "Class": ["Trooper"],
             "Gender": 1
         },
         "Stats": {
@@ -28,6 +29,7 @@
         "Information": {
             "Name": "Alessia Aletheia",
             "Nickname": "Alessia",
+            "Description": "",
             "UnitID": 1001,
             "Class": ["Chargeback"],
             "Gender": 2
@@ -53,6 +55,7 @@
         "Information": {
             "Name": "Leo Phantera",
             "Nickname": "Leo",
+            "Description": "",
             "UnitID": 1002,
             "Class": ["Sparrow"],
             "Gender": 1
@@ -78,6 +81,7 @@
         "Information": {
             "Name": "Samsara Angel",
             "Nickname": "Sarah",
+            "Description": "",
             "UnitID": 1003,
             "Class": ["BattleAngel"],
             "Gender": 2
