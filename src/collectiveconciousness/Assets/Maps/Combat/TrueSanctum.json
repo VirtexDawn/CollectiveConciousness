@@ -1,0 +1,93 @@
+{
+    "TrueSanctum": {
+        "Information": {
+            "MapID": 1001,
+            "Name": "True Sanctum",
+            "Subtitle": "APEX OF THE CELESTIAL OBSERVATORY",
+            "Theme": "celestial_dusk"
+        },
+        "Atmosphere": {
+            "Starfield": true,
+            "DistantVista": "grand_sanctum_sky",
+            "CloudSea": true,
+            "SunDirection": [0.24, 0.56, 0.79],
+            "SunbeamColor": [1.0, 0.78, 0.42],
+            "Wind": {
+                "Strength": 3.35,
+                "Direction": 1.0,
+                "GustFrequency": 1.75,
+                "WindStreaks": true
+            },
+            "AstrolabeBackdrop": {
+                "Enabled": true,
+                "Rings": 5,
+                "Sunbeams": true
+            },
+            "Particles": {
+                "Type": "WindPetalsAndEmbers",
+                "Count": 120,
+                "Color": [1.0, 0.72, 0.32]
+            }
+        },
+        "Stage": {
+            "HalfWidth": 11.2,
+            "HalfDepth": 2.45,
+            "UnderbellyDepth": 2.65,
+            "HasCarpet": true,
+            "Architecture": {
+                "SteppedPlinth": true,
+                "CenterDais": true,
+                "Colonnade": {
+                    "Enabled": true,
+                    "Count": 8,
+                    "SpanX": 10.5,
+                    "Z": -2.72,
+                    "Height": 5.55,
+                    "UpperBeam": true,
+                    "Chandeliers": true
+                },
+                "TacticalRunes": {
+                    "Enabled": true,
+                    "CenterAstrolabe": true,
+                    "SlotCircles": true
+                }
+            },
+            "Props": [
+                { "Type": "Banner", "X": [0.0], "Z": -2.32, "Width": 1.52, "Height": 4.05, "Style": "Sovereign" },
+                { "Type": "Banner", "X": [-3.0, 3.0], "Z": -2.48, "Width": 0.94, "Height": 3.25, "Style": "Gold" },
+                { "Type": "Banner", "X": [-9.0, -6.0, 6.0, 9.0], "Z": -2.48, "Width": 0.86, "Height": 2.90, "Style": "Crimson" },
+
+                { "Type": "Obelisk", "X": [-10.5, -7.5, -1.5, 1.5, 7.5, 10.5], "Y": 0.28, "Z": -1.82, "Height": 3.35, "Style": "Gold" },
+                { "Type": "Brazier", "X": [-9.85, -6.85, -3.85, -2.15, 2.15, 3.85, 6.85, 9.85], "Z": -1.86, "Height": 1.32 },
+
+                { "Type": "StainedGlass", "X": [0.0], "Z": -4.15, "Width": 2.10, "Height": 5.85, "Style": "Celestial" },
+                { "Type": "StainedGlass", "X": [-3.0, 3.0], "Z": -4.05, "Width": 1.75, "Height": 5.15, "Style": "Gold" },
+                { "Type": "StainedGlass", "X": [-9.0, -6.0, 6.0, 9.0], "Z": -4.05, "Width": 1.60, "Height": 4.80, "Style": "Crimson" }
+            ]
+        },
+        "Formations": {
+            "Player": [
+                [-2.35, 0.78],
+                [-3.40, -0.78],
+                [-4.65, 0.70],
+                [-5.70, -0.70],
+                [-6.95, 0.60],
+                [-8.00, -0.60]
+            ],
+            "Enemy": [
+                [2.35, 0.78],
+                [3.40, -0.78],
+                [4.65, 0.70],
+                [5.70, -0.70],
+                [6.95, 0.60],
+                [8.00, -0.60]
+            ]
+        },
+        "Encounters": {
+            "DefaultPlayerSquad": [1000, 1001, 1002, 1003],
+            "Waves": [
+                [1000, 1000, 1000, 1000]
+            ]
+        }
+    }
+}

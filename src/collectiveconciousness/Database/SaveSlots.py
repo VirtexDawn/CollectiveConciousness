@@ -12,7 +12,7 @@ _DEFAULT_SAVE_TEMPLATE_FALLBACK: Dict[str, Any] = {
     "DateOfCreation": "00/00/0000",
     "Progression": {
         "Weapons": {
-            "Warlord": [],
+            "Trooper": [],
             "Chargeback": [],
             "Sparrow": [],
             "BattleAngel": [],

@@ -4,6 +4,7 @@ Menyediakan seluruh API publik & internal dari sub-modul terpecah agar
 kode legacy yang mengimpor dari `Database.py` tetap berfungsi 100%.
 """
 
+from .MapSeeder import MapConstruct, init_map_database_seeder, reseed_maps
 from . import CacheEngine
 from .Config import (
     BASE_DIR,
@@ -257,4 +258,7 @@ __all__ = [
     'set_unit_weapons',
     'equip_weapon',
     'unequip_weapon',
+    'MapConstruct',
+    'init_map_database_seeder',
+    'reseed_maps',
 ]

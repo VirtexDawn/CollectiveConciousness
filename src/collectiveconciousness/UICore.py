@@ -1,8 +1,8 @@
 import os
 import pygame
 from typing import Optional, Tuple, Dict, List, Any
-from .MusicManager import MusicManager
-from .SFXManager import SFXManager
+from .MusicManager import MusicManager, get_music_manager
+from .SFXManager import SFXManager, get_sfx_manager
 from .Factories.UIFactory import (
     AssetCache,
     RenderCache,
@@ -10,15 +10,20 @@ from .Factories.UIFactory import (
     TMXTacticalBackdrop,
     resolve_portrait_path,
 )
-from .Factories.MainMenuFactory import MainMenuFactory
-from .Factories.SettingsFactory import SettingsFactory
-from .Factories.ResearchFactory import AlmanacFactory
-from .Factories.LoadoutFactory import LoadoutFactory
-from .Factories.ProfileFactory import ProfileFactory
 from .Factories.Loading import LoadingFactory, LoadingTask
+from .Factories.TweenService import TweenService
+from .Factories.PageManager import (
+    AppContext,
+    PageManager,
+    MainMenuRenderer,
+    GameplayPageGroup,
+)
+from .WorldFactories import WorldRenderer
+from .GameFactories import IngameRenderer
 from .Database.PortraitMapper import DecalManager
 from .Database.Database import JSONManager, write_db, read_db, subscribe_data_change
-from .Factories.CinematicEffects import CinematicBackdropFX
+from .WorldFactories.Renderer import apply_dgpu_driver_hints
+apply_dgpu_driver_hints()
 
 
 def _parse_bool(val: Any, default: bool = False) -> bool:
@@ -74,22 +79,60 @@ class UICore:
         self._apply_display_mode(initial=True, preload_backdrop=False)
         pygame.display.set_caption(self.title)
 
-        self.music_mgr = MusicManager(default_volume=bgm_vol)
-        self.sfx_mgr = SFXManager(default_volume=sfx_vol)
+        try:
+            self.music_mgr = get_music_manager()
+            self.music_mgr.set_volume(bgm_vol)
+        except Exception:
+            self.music_mgr = MusicManager(default_volume=bgm_vol)
+
+        try:
+            self.sfx_mgr = get_sfx_manager()
+            self.sfx_mgr.set_volume(sfx_vol)
+        except Exception:
+            self.sfx_mgr = SFXManager(default_volume=sfx_vol)
+
         self.tweens = TweenEngine()
-        self.backdrop_fx = CinematicBackdropFX()
-
         self.loading_page = LoadingFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr, intro_duration=5.2)
-        self.main_menu = MainMenuFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr)
-        self.settings_page = SettingsFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr)
-        self.almanac_page = AlmanacFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr)
-        self.loadout_page = LoadoutFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr)
-        self.profile_page = ProfileFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr)
 
-        self.current_main_page: str = "Lobby"
-        self.current_sub_page: str = self._resolve_default_sub_page()
+        # Shared Context untuk seluruh Renderer Group
+        self.app_ctx = AppContext(
+            tweens=self.tweens,
+            sfx_mgr=self.sfx_mgr,
+            music_mgr=self.music_mgr,
+            decal_mgr=self.decal_mgr,
+            loading_page=self.loading_page,
+            get_backdrop=lambda: self.bg_image,
+            get_bg_color=lambda: self.bg_color,
+            is_fullscreen=lambda: self.fullscreen,
+            set_fullscreen=self.set_fullscreen,
+        )
+
+        # Inisialisasi Paging System & 3 Renderer Group
+        self.page_manager = PageManager(self.app_ctx)
+        self.menu_renderer = MainMenuRenderer(
+            self.app_ctx,
+            on_deploy_campaign=self.launch_campaign_session,
+        )
+        self.world_renderer = WorldRenderer(
+            self.app_ctx,
+            on_stage_completed=lambda _camp: self.return_to_main_menu(),
+        )
+        self.ingame_renderer = IngameRenderer(
+            self.app_ctx,
+            world_renderer=self.world_renderer,
+            on_return_main_menu=self.return_to_main_menu,
+        )
+        self.gameplay_group = GameplayPageGroup(
+            self.app_ctx,
+            world_renderer=self.world_renderer,
+            ingame_renderer=self.ingame_renderer,
+        )
+
+        self.page_manager.register("main_menu", self.menu_renderer)
+        self.page_manager.register("gameplay", self.gameplay_group)
+        self.page_manager.switch_to("main_menu", use_fade=False)
+
         self.fps_counter: int = 0
-        self._page_enter_offset: float = 0.0
         self._lobby_bgm_started: bool = False
 
         # Jalankan Preload bertahap -> Intro Ace of Diamonds -> Main Menu
@@ -99,17 +142,9 @@ class UICore:
         )
         subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
 
-    def _resolve_default_sub_page(self) -> str:
-        keys = list(self.main_menu.campaigns_data.keys())
-        if "Host Game" in keys:
-            return "Host Game"
-        return keys[0] if keys else "Host Game"
-
     def _on_realtime_save_event(self, payload: Dict[str, Any]):
         if payload.get("event") in ("active_slot_changed", "save_slot_created"):
-            self.main_menu.refresh_currencies()
-            self.loadout_page.invalidate_cache()
-            self.profile_page.invalidate_cache()
+            self.menu_renderer.on_save_data_changed()
 
     def _clamp_windowed_size(self, target_w: int, target_h: int) -> Tuple[int, int]:
         info = pygame.display.Info()
@@ -166,7 +201,7 @@ class UICore:
                 pass
 
         thumb_paths, tmx_paths = [], []
-        for camp_info in self.main_menu.campaigns_data.values():
+        for camp_info in self.menu_renderer.main_menu.campaigns_data.values():
             for sub in camp_info.get("sub_campaigns", []):
                 if sub.get("image_path"):
                     thumb_paths.append(sub["image_path"])
@@ -178,11 +213,8 @@ class UICore:
     def _build_preload_tasks(self) -> List[LoadingTask]:
         portrait_paths, thumb_paths, tmx_paths = self._collect_warmup_paths()
         return [
-            LoadingTask(
-                label="COMPILING TACTICAL BACKDROP",
-                fn=self._resolve_backdrop,
-                weight=1.5,
-            ),
+            LoadingTask(label="SYNCING AUDIO & DATABASE INDEX", fn=lambda: self.music_mgr.sync_and_reload(force=False), weight=1.0),
+            LoadingTask(label="COMPILING TACTICAL BACKDROP", fn=self._resolve_backdrop, weight=1.5),
             LoadingTask(
                 label="CACHING OPERATIVE PORTRAITS",
                 fn=lambda: AssetCache.warmup(portrait_paths=portrait_paths, thumbnail_paths=[], tmx_paths=[]),
@@ -200,39 +232,59 @@ class UICore:
             ),
         ]
 
-    def _warmup_assets(self):
-        portrait_paths, thumb_paths, tmx_paths = self._collect_warmup_paths()
-        AssetCache.warmup(portrait_paths=portrait_paths, thumbnail_paths=thumb_paths, tmx_paths=tmx_paths)
-
     def _on_boot_intro_finished(self):
-        """Dipanggil otomatis tepat setelah Intro Ace of Diamonds selesai."""
         if not self._lobby_bgm_started:
-            self.music_mgr.play("Novo")
+            self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
-        self._page_enter_offset = 12.0
-        self.tweens.tween_value(
-            "page_slide",
-            12.0,
-            0.0,
-            lambda v: setattr(self, "_page_enter_offset", v),
-            duration=0.22,
-            ease="easeOutCubic",
+        self.menu_renderer.on_enter()
+
+    def launch_campaign_session(self, campaign_item: Dict[str, Any]):
+        """Berpindah dari MainMenuRenderer -> Loading Screen -> GameplayPageGroup (World + Ingame UI)."""
+        title = str(campaign_item.get("title") or "SECTOR").upper()
+
+        def _deploy_and_play_music():
+            self.page_manager.switch_to("gameplay", payload={"campaign": campaign_item}, use_fade=False)
+            self.music_mgr.play_for_campaign(campaign_item)
+
+        tasks = [
+            LoadingTask(
+                label=f"CONSTRUCTING 2.5D WORLD // {title}",
+                fn=_deploy_and_play_music,
+                weight=2.0,
+            ),
+        ]
+        self.loading_page.start_loading(
+            tasks=tasks,
+            header_title=f"DEPLOYING // {title}",
         )
+
+    def return_to_main_menu(self):
+        """Kembali dari Gameplay (World + Ingame UI) ke MainMenuRenderer dengan transisi halus."""
+        self.music_mgr.play_category("Lobby", shuffle=False, keep_if_already_in_category=True)
+        self.page_manager.switch_to("main_menu", payload={"sub_page": "Lobby"}, use_fade=True)
+
+    def _set_window_surface(self, size: Tuple[int, int], flags: int) -> pygame.Surface:
+        try:
+            return pygame.display.set_mode(size, flags | pygame.DOUBLEBUF)
+        except pygame.error:
+            return pygame.display.set_mode(size, flags)
 
     def _apply_display_mode(self, initial: bool = False, preload_backdrop: bool = True):
         if self.fullscreen:
             try:
-                self.screen = pygame.display.set_mode((1920, 1080), pygame.FULLSCREEN)
+                self.screen = self._set_window_surface((1920, 1080), pygame.FULLSCREEN)
             except pygame.error:
-                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                self.screen = self._set_window_surface((0, 0), pygame.FULLSCREEN)
         else:
             safe_w, safe_h = self._clamp_windowed_size(*self.windowed_size)
             self.windowed_size = (safe_w, safe_h)
-            self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
+            self.screen = self._set_window_surface(self.windowed_size, pygame.RESIZABLE)
 
         self.width, self.height = self.screen.get_size()
         if preload_backdrop:
             self._resolve_backdrop()
+        if hasattr(self, "page_manager"):
+            self.page_manager.on_resize((self.width, self.height))
 
     def set_fullscreen(self, enabled: bool):
         enabled = bool(enabled)
@@ -247,128 +299,23 @@ class UICore:
             pass
         self._apply_display_mode(initial=False, preload_backdrop=True)
 
-    def switch_main_page(self, page_name: str):
-        if page_name == "Shop":
-            self.loadout_page.set_sub_mode("SHOP")
-            page_name = "Loadout"
-
-        if self.current_main_page == page_name:
-            return
-
-        self.current_main_page = page_name
-        if page_name == "Lobby" and self.current_sub_page not in self.main_menu.campaigns_data:
-            self.current_sub_page = self._resolve_default_sub_page()
-        elif page_name == "Loadout":
-            self.loadout_page.invalidate_cache()
-
-        self.main_menu.set_active_page(page_name)
-        self._page_enter_offset = 14.0
-        self.tweens.tween_value(
-            "page_slide",
-            14.0,
-            0.0,
-            lambda v: setattr(self, "_page_enter_offset", v),
-            duration=0.18,
-            ease="easeOutCubic",
-        )
-
-    def switch_sub_page(self, sub_page_name: str):
-        if self.current_sub_page != sub_page_name:
-            self.current_sub_page = sub_page_name
-            self.main_menu.trigger_channel_transition()
-
-    def _on_select_sub_campaign(self, campaign_item: Dict[str, Any]):
-        title = campaign_item.get("title", "Unknown")
-        print(f"[ACTION] Memilih Sub-Campaign: {title}")
-
-    def _handle_active_page_event(self, event: pygame.event.Event) -> bool:
-        bounds = (self.width, self.height)
-        if self.current_main_page == "Lobby":
-            return self.main_menu.handle_lobby_event(
-                event,
-                bounds,
-                current_sub_page=self.current_sub_page,
-                on_sub_page_change=self.switch_sub_page,
-                on_select_sub_campaign=self._on_select_sub_campaign,
-                on_open_loadout=lambda u_key=None: (
-                    self.loadout_page.select_operative(u_key) if u_key else None,
-                    self.switch_main_page("Loadout"),
-                ),
-            )
-        if self.current_main_page == "Loadout":
-            return self.loadout_page.handle_event(event, bounds)
-        if self.current_main_page == "Research":
-            return self.almanac_page.handle_event(event, bounds)
-        if self.current_main_page == "Profile":
-            return self.profile_page.handle_event(event, bounds)
-        if self.current_main_page == "Settings":
-            return self.settings_page.handle_event(
-                event,
-                bounds,
-                current_bgm_vol=self.music_mgr.volume,
-                current_sfx_vol=self.sfx_mgr.volume,
-                is_fullscreen=self.fullscreen,
-                on_toggle_fullscreen=self.set_fullscreen,
-                on_music_volume_change=self.music_mgr.set_volume,
-                on_sfx_volume_change=self.sfx_mgr.set_volume,
-                on_close=lambda: self.switch_main_page("Lobby"),
-            )
-        return False
-
     def setup(self):
-        # BGM utama diputar setelah Preload & Intro Ace of Diamonds selesai
         if not self.loading_page.is_active and not self._lobby_bgm_started:
-            self.music_mgr.play("Novo")
+            self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
-
-    def _draw_main_shell(self):
-        if self.bg_image is not None:
-            self.screen.blit(self.bg_image, (0, 0))
-        else:
-            self.screen.fill(self.bg_color)
-
-        bounds = (self.width, self.height)
-        fx_intensity = 1.0 if self.current_main_page == "Lobby" else 0.35
-        self.backdrop_fx.draw(self.screen, bounds, intensity=fx_intensity)
-
-        y_off = int(round(self._page_enter_offset))
-
-        if self.current_main_page == "Lobby":
-            self.main_menu.draw_lobby(
-                self.screen,
-                bounds,
-                current_sub_page=self.current_sub_page,
-                y_offset=y_off,
-            )
-        elif self.current_main_page == "Loadout":
-            self.loadout_page.draw(self.screen, bounds, y_offset=y_off)
-        elif self.current_main_page == "Research":
-            self.almanac_page.draw(self.screen, bounds, y_offset=y_off)
-        elif self.current_main_page == "Profile":
-            self.profile_page.draw(self.screen, bounds, y_offset=y_off)
-        elif self.current_main_page == "Settings":
-            self.settings_page.draw(
-                self.screen,
-                bounds,
-                current_bgm_vol=self.music_mgr.volume,
-                current_sfx_vol=self.sfx_mgr.volume,
-                is_fullscreen=self.fullscreen,
-                y_offset=y_off,
-            )
-
-        self.main_menu.draw_chrome(self.screen, bounds, fps=self.fps_counter)
 
     def on_draw(self):
         bounds = (self.width, self.height)
 
         if self.loading_page.is_active:
-            # Saat fase fade-out di akhir intro, render Main Menu di belakangnya agar transisi mulus
             if self.loading_page.is_intro_fading_out:
-                self._draw_main_shell()
+                self.page_manager.draw(self.screen, bounds, fps=self.fps_counter)
             self.loading_page.draw(self.screen, bounds)
             return
 
-        self._draw_main_shell()
+        self.page_manager.draw(self.screen, bounds, fps=self.fps_counter)
+        placement = "gameplay" if self.page_manager.active_group_id == "gameplay" else "menu"
+        self.music_mgr.draw_now_playing(self.screen, bounds, placement=placement)
 
     def run(self):
         self.setup()
@@ -378,6 +325,7 @@ class UICore:
         while running:
             dt = min(0.05, clock.tick(60) / 1000.0)
             self.fps_counter = int(clock.get_fps())
+            bounds = (self.width, self.height)
 
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -389,40 +337,26 @@ class UICore:
                 elif event.type == pygame.VIDEORESIZE and not self.fullscreen:
                     self.width, self.height = max(1024, event.w), max(640, event.h)
                     self.windowed_size = (self.width, self.height)
-                    self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
+                    self.screen = self._set_window_surface(self.windowed_size, pygame.RESIZABLE)
                     self._resolve_backdrop()
+                    self.page_manager.on_resize((self.width, self.height))
                     continue
 
                 if self.loading_page.is_active:
-                    self.loading_page.handle_event(event, (self.width, self.height))
+                    self.loading_page.handle_event(event, bounds)
                     continue
 
-                if event.type == pygame.KEYDOWN:
-                    if self.profile_page._editing_slot is None:
-                        if event.key == pygame.K_q:
-                            if self.sfx_mgr:
-                                self.sfx_mgr.play("UIClick")
-                            self.switch_main_page(self.main_menu.cycle_page(-1))
-                            continue
-                        if event.key == pygame.K_e:
-                            if self.sfx_mgr:
-                                self.sfx_mgr.play("UIClick")
-                            self.switch_main_page(self.main_menu.cycle_page(1))
-                            continue
-                    if event.key == pygame.K_ESCAPE and self.current_main_page != "Lobby":
-                        if not self._handle_active_page_event(event):
-                            self.switch_main_page("Lobby")
-                        continue
-
-                if self.main_menu.handle_chrome_event(event, (self.width, self.height), on_nav_click=self.switch_main_page):
+                if self.music_mgr.handle_overlay_event(event):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
                     continue
 
-                self._handle_active_page_event(event)
+                self.page_manager.handle_event(event, bounds)
 
             self.loading_page.update(dt)
-            self.backdrop_fx.update(dt, (self.width, self.height))
-            self.loading_page.update(dt)
-            self.tweens.update(dt)
+            self.page_manager.update(dt, bounds)
+            self.music_mgr.update(dt)
+            TweenService.update(dt)
             self.tweens.update(dt)
             self.on_draw()
             pygame.display.flip()

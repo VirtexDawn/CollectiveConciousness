@@ -6,6 +6,7 @@ from .Models import (
     Music,
     SFX,
     Portraits,
+    Maps,
     MODEL_REGISTRY,
 )
 from . import CacheEngine
@@ -216,7 +217,10 @@ def read_db(domain: str, *args, **kwargs):
         return final_res
 
     query = model.select()
-    had_unique_lookup = any(k in kwargs for k in ('name', 'unit_id', 'ability_id', 'key_name'))
+    if model == Maps and 'key' in kwargs and 'name' not in kwargs:
+        kwargs['name'] = kwargs.pop('key')
+
+    had_unique_lookup = any(k in kwargs for k in ('name', 'unit_id', 'ability_id', 'map_id', 'key_name'))
 
     if 'sub_domain' in kwargs:
         query = query.where(model.sub_domain == kwargs.pop('sub_domain'))
@@ -228,6 +232,8 @@ def read_db(domain: str, *args, **kwargs):
         query = query.where(model.unit_id == kwargs.pop('unit_id'))
     if 'ability_id' in kwargs and hasattr(model, 'ability_id'):
         query = query.where(model.ability_id == kwargs.pop('ability_id'))
+    if 'map_id' in kwargs and hasattr(model, 'map_id'):
+        query = query.where(model.map_id == kwargs.pop('map_id'))
 
     results = []
     for row in query:
@@ -246,6 +252,8 @@ def read_db(domain: str, *args, **kwargs):
                 data.setdefault('UnitID', row.unit_id)
             if hasattr(row, 'ability_id'):
                 data.setdefault('AbilityID', row.ability_id)
+            if hasattr(row, 'map_id'):
+                data.setdefault('MapID', row.map_id)
             results.append(data)
 
     final_res = results[0] if (len(results) == 1 and had_unique_lookup) else results
@@ -290,6 +298,38 @@ def write_db(domain: str, *args, **kwargs):
         row.value = json.dumps(val)
         row.save()
         success = True
+
+    elif model == Maps:
+        target_key = str(kwargs.pop('key', None) or kwargs.pop('name', '')).strip().replace('\\', '/')
+        payload = kwargs.pop('value', None)
+        if not target_key or not isinstance(payload, dict):
+            return False
+
+        info = payload.get('Information') if isinstance(payload.get('Information'), dict) else {}
+        parts = target_key.split('/', 1)
+        sub_domain = str(info.get('Category') or (parts[0] if len(parts) > 1 else 'Combat')).strip()
+        key_name = str(info.get('MapKey') or (parts[-1] if parts[-1] else target_key)).strip()
+        raw_mid = info.get('MapID') if info.get('MapID') is not None else payload.get('MapID')
+        map_id = int(raw_mid) if isinstance(raw_mid, (int, str)) and str(raw_mid).isdigit() else None
+        attr_str = json.dumps(payload)
+
+        row, created = Maps.get_or_create(
+            name=target_key,
+            defaults={
+                'sub_domain': sub_domain,
+                'key_name': key_name,
+                'map_id': map_id,
+                'attributes': attr_str,
+            }
+        )
+        if not created:
+            row.sub_domain = sub_domain
+            row.key_name = key_name
+            row.map_id = map_id
+            row.attributes = attr_str
+            row.save()
+        success = True
+        
     else:
         name = kwargs.pop('name', None)
         if not name:

@@ -1,0 +1,79 @@
+{
+    "CelestialSanctum": {
+        "Information": {
+            "MapID": 1000,
+            "Name": "Celestial Sanctum",
+            "Subtitle": "IMPERIAL ASTRAL OBSERVATORY",
+            "Theme": "celestial_ruins"
+        },
+        "Atmosphere": {
+            "Starfield": true,
+            "DistantVista": "cathedral_spires",
+            "AstrolabeBackdrop": {
+                "Enabled": true,
+                "Rings": 3,
+                "Sunbeams": true
+            },
+            "Particles": {
+                "Type": "Embers",
+                "Count": 56,
+                "Color": [1.0, 0.78, 0.34]
+            }
+        },
+        "Stage": {
+            "HalfWidth": 8.2,
+            "HalfDepth": 2.05,
+            "UnderbellyDepth": 1.85,
+            "HasCarpet": true,
+            "Architecture": {
+                "SteppedPlinth": true,
+                "CenterDais": true,
+                "Colonnade": {
+                    "Enabled": true,
+                    "Count": 6,
+                    "SpanX": 7.4,
+                    "Z": -2.45,
+                    "Height": 4.25,
+                    "UpperBeam": true,
+                    "Chandeliers": true
+                },
+                "TacticalRunes": {
+                    "Enabled": true,
+                    "CenterAstrolabe": true,
+                    "SlotCircles": true
+                }
+            },
+            "Props": [
+                { "Type": "Brazier", "X": [-7.35, -3.65, 3.65, 7.35], "Z": -1.68, "Height": 1.15 },
+                { "Type": "Obelisk", "X": [-8.35, 8.35], "Y": 0.25, "Z": -1.35, "Height": 2.65, "Style": "Gold" },
+                { "Type": "Banner", "X": [-5.92, -2.96, 2.96, 5.92], "Z": -2.22, "Height": 2.55, "Style": "Crimson" },
+                { "Type": "Banner", "X": [-4.44, 4.44], "Z": -2.22, "Height": 2.75, "Style": "Blue" },
+                { "Type": "StainedGlass", "X": [-4.44, 0.0, 4.44], "Z": -3.65, "Width": 1.45, "Height": 4.4, "Style": "Gold" }
+            ]
+        },
+        "Formations": {
+            "Player": [
+                [-2.15, 0.68],
+                [-3.05, -0.68],
+                [-4.10, 0.62],
+                [-5.00, -0.62],
+                [-6.05, 0.54],
+                [-6.90, -0.54]
+            ],
+            "Enemy": [
+                [2.15, 0.68],
+                [3.05, -0.68],
+                [4.10, 0.62],
+                [5.00, -0.62],
+                [6.05, 0.54],
+                [6.90, -0.54]
+            ]
+        },
+        "Encounters": {
+            "DefaultPlayerSquad": [1000, 1001, 1002, 1003],
+            "Waves": [
+                [1000, 1000, 1000, 1000]
+            ]
+        }
+    }
+}

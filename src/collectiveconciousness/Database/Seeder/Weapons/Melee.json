@@ -8,7 +8,7 @@
             "Puzzle": "LinePrecision"
         },
         "Stats": {
-            "Damage": 18,
+            "Damage": 25,
             "Iteration": 3,
             "Penetration": 3,
             "Cost": 1,

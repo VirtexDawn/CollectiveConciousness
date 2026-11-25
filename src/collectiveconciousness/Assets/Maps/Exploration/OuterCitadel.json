@@ -1,0 +1,58 @@
+{
+    "OuterCitadel": {
+        "Information": {
+            "MapID": 3000,
+            "Name": "Outer Citadel",
+            "Theme": "verdant_outpost"
+        },
+        "Spawn": {
+            "UnitID": 1000,
+            "WestEntry": [-14.0, 0.0, 0.0],
+            "EastEntry": [14.2, 0.0, 0.0]
+        },
+        "Doors": {
+            "WestDoor": { "Position": [-15.8, 0.0, 0.0], "Radius": [1.0, 1.3] },
+            "EastDoor": { "Position": [16.5, 0.0, 0.0], "Radius": [1.1, 1.4] }
+        },
+        "Stage": {
+            "Platforms": {
+                "WestPlaza": { "X": [-16.5, -5.5], "Y": 0.0, "HalfDepth": 1.85, "HasCarpet": true, "UnderbellyDepth": 1.85 },
+                "WestBridge": { "X": [-5.5, -2.5], "Y": 0.0, "HalfDepth": 1.05, "Kind": "Bridge" },
+                "CentralSanctuary": { "X": [-2.5, 6.5], "Y": 0.0, "HalfDepth": 1.95, "HasCarpet": true, "UnderbellyDepth": 2.05 },
+                "EastBridge": { "X": [6.5, 9.5], "Y": 0.0, "HalfDepth": 1.05, "Kind": "Bridge" },
+                "EastWatchtower": { "X": [9.5, 17.5], "Y": 0.0, "HalfDepth": 1.80, "HasCarpet": true, "UnderbellyDepth": 1.85 }
+            },
+            "Props": [
+                { "Type": "PillarRow", "StartX": -15.0, "EndX": 16.0, "Spacing": 4.2, "Z": -2.30 },
+                { "Type": "Banner", "X": -11.0, "Z": -2.15, "Style": "Blue" },
+                { "Type": "Banner", "X": 2.0, "Z": -2.15, "Style": "Emerald" },
+                { "Type": "Banner", "X": 13.5, "Z": -2.15, "Style": "Crimson" },
+                { "Type": "Foliage", "X": [-14.8, -7.2, -1.2, 5.2, 11.2, 15.8], "Y": 0.0, "Z": -1.55, "Width": 1.15, "Height": 0.95 }
+            ]
+        },
+        "NPCs": {
+            "CommanderVael": { "UnitID": 1001, "Name": "Commander Vael", "Position": [-8.8, 0.0, -0.45], "Facing": -1 }
+        },
+        "Triggers": {
+            "SupplyCache": {
+                "Type": "Chest",
+                "Label": "OPEN // SUPPLY CACHE",
+                "Position": [-1.2, 0.0, -0.45],
+                "Radius": [1.1, 1.0],
+                "AutoTrigger": false,
+                "Repeatable": false
+            },
+            "StarterEncounter": {
+                "Type": "CombatEncounter",
+                "Label": "COMBAT // STARTER SQUAD",
+                "Position": [4.2, 0.0, 0.0],
+                "Radius": [1.35, 1.45],
+                "AutoTrigger": true,
+                "Repeatable": false,
+                "Payload": {
+                    "ArenaKey": "Starter"
+                }
+            }
+        }
+    }
+}

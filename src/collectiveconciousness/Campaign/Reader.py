@@ -1,9 +1,18 @@
-import os
+from __future__ import annotations
+
+import copy
 import json
-from typing import Dict, List, Optional, Any
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
+try:
+    from ..Database.Database import write_db, read_db
+except Exception:
+    write_db = None  # type: ignore
+    read_db = None  # type: ignore
 
-DIFFICULTY_MAP: Dict[int, str] = {
+DIFFICULTY_NAMES: Dict[int, str] = {
     0: "Tutorial",
     1: "Easy",
     2: "Medium",
@@ -11,181 +20,147 @@ DIFFICULTY_MAP: Dict[int, str] = {
     4: "Insane",
 }
 
-DEFAULT_SECTION_COLORS = [
-    (80, 220, 120),   # CampaignID 0 (Tutorial)
-    (80, 200, 240),   # CampaignID 1 (Combat Tractors)
-    (245, 190, 65),   # CampaignID 2
-    (235, 95, 95),    # CampaignID 3
-    (195, 130, 245),  # CampaignID 4
-]
+_CAMPAIGN_CACHE_BY_ID: Dict[int, Dict[str, Any]] = {}
+_SUBCAMPAIGN_CACHE: Dict[tuple[int, int], Dict[str, Any]] = {}
 
 
 class CampaignReader:
-    """Membaca struktur folder Campaign, Sub-Campaign, Thumbnail, dan Schema secara dinamis."""
+    """Membaca & men-seed Campaign berbasis ID (`index.json`, SubCampaign `ID`, dan `Schema/<SchemaName>.json`)."""
 
     def __init__(self, campaign_dir: Optional[str] = None):
-        self.campaign_dir = campaign_dir or os.path.dirname(os.path.abspath(__file__))
-        self._campaigns_cache: Optional[Dict[str, Dict[str, Any]]] = None
+        if campaign_dir and os.path.isdir(campaign_dir):
+            self.campaign_dir = Path(campaign_dir)
+        else:
+            base = Path(__file__).resolve().parent
+            self.campaign_dir = base
 
-    def _read_json_file(self, filepath: str) -> Optional[Dict[str, Any]]:
+    @staticmethod
+    def _read_json(path: Path) -> Optional[Dict[str, Any]]:
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data if isinstance(data, dict) else None
-        except Exception as e:
-            print(f"[CampaignReader] Warning: Gagal membaca JSON '{filepath}': {e}")
+            return data if isinstance(data, dict) else None
+        except Exception as exc:
+            print(f"[CampaignReader] Gagal membaca '{path}': {exc}")
             return None
 
-    def _resolve_difficulty(self, raw_diff: Any, campaign_name: str) -> str:
-        """Mengonversi integer Difficulty (0-4) menjadi label string."""
-        if isinstance(raw_diff, int) and not isinstance(raw_diff, bool):
-            return DIFFICULTY_MAP.get(raw_diff, "Medium")
+    @staticmethod
+    def _normalize_difficulty(raw: Any) -> str:
+        if isinstance(raw, int):
+            return DIFFICULTY_NAMES.get(raw, "Medium")
+        if isinstance(raw, str):
+            if raw.isdigit():
+                return DIFFICULTY_NAMES.get(int(raw), "Medium")
+            return raw
+        return "Medium"
 
-        if isinstance(raw_diff, str):
-            cleaned = raw_diff.strip()
-            if cleaned.isdigit():
-                return DIFFICULTY_MAP.get(int(cleaned), "Medium")
-            if cleaned:
-                return cleaned
+    def load_campaigns(self) -> Dict[str, Any]:
+        global _CAMPAIGN_CACHE_BY_ID, _SUBCAMPAIGN_CACHE
+        _CAMPAIGN_CACHE_BY_ID.clear()
+        _SUBCAMPAIGN_CACHE.clear()
 
-        return "Tutorial" if campaign_name.lower() == "tutorial" else "Medium"
+        campaigns_out: Dict[str, Any] = {}
+        if not self.campaign_dir.exists():
+            return campaigns_out
 
-    def _resolve_thumbnail_path(self, folder_path: str, thumbnail_name: str) -> Optional[str]:
-        if not thumbnail_name:
-            return None
-
-        thumb_path = os.path.join(folder_path, "Thumbnail", thumbnail_name)
-        if os.path.exists(thumb_path):
-            return thumb_path
-
-        direct_path = os.path.join(folder_path, thumbnail_name)
-        if os.path.exists(direct_path):
-            return direct_path
-
-        return thumb_path
-
-    def _resolve_schema_path(self, folder_path: str, schema_name: str) -> Optional[str]:
-        """Mencari file schema di dalam subfolder Schema/ milik campaign."""
-        if not schema_name:
-            return None
-
-        schema_dir = os.path.join(folder_path, "Schema")
-        candidates = [schema_name]
-        if not schema_name.lower().endswith(".json"):
-            candidates.append(f"{schema_name}.json")
-
-        for filename in candidates:
-            full_path = os.path.join(schema_dir, filename)
-            if os.path.exists(full_path):
-                return full_path
-
-        return os.path.join(schema_dir, f"{schema_name}.json")
-
-    def load_campaigns(self, force_reload: bool = False) -> Dict[str, Dict[str, Any]]:
-        """
-        Memindai seluruh folder di dalam direktori Campaign.
-        Folder dengan `index.json` dijadikan Section, dan JSON lainnya menjadi SubSection.
-        """
-        if self._campaigns_cache is not None and not force_reload:
-            return self._campaigns_cache
-
-        if not os.path.exists(self.campaign_dir):
-            print(f"[CampaignReader] Warning: Direktori '{self.campaign_dir}' tidak ditemukan.")
-            self._campaigns_cache = {}
-            return self._campaigns_cache
-
-        parsed_campaigns: List[Dict[str, Any]] = []
-
-        for entry_name in os.listdir(self.campaign_dir):
-            folder_path = os.path.join(self.campaign_dir, entry_name)
-            if not os.path.isdir(folder_path) or entry_name.startswith((".", "__")):
+        # Urutkan folder berdasarkan CampaignID di index.json
+        entries: List[tuple[int, Path, Dict[str, Any]]] = []
+        for folder in sorted(self.campaign_dir.iterdir()):
+            if not folder.is_dir() or folder.name.startswith("__"):
                 continue
-
-            index_path = os.path.join(folder_path, "index.json")
-            if not os.path.exists(index_path):
-                alt_index_path = os.path.join(folder_path, "index.js")
-                if os.path.exists(alt_index_path):
-                    index_path = alt_index_path
-                else:
-                    continue
-
-            index_data = self._read_json_file(index_path)
-            if not index_data:
+            idx_file = folder / "index.json"
+            if not idx_file.exists():
                 continue
+            idx_doc = self._read_json(idx_file)
+            if not idx_doc:
+                continue
+            cid = int(idx_doc.get("CampaignID", len(entries)))
+            entries.append((cid, folder, idx_doc))
 
-            campaign_name = index_data.get("Name", entry_name)
-            campaign_id = index_data.get("CampaignID", 999)
-            sub_id_order = index_data.get("SubCampaign", [])
+        entries.sort(key=lambda item: item[0])
 
-            sub_by_id: Dict[Any, Dict[str, Any]] = {}
-            extra_subs: List[Dict[str, Any]] = []
+        for cid, folder, idx_doc in entries:
+            camp_name = str(idx_doc.get("Name") or folder.name)
+            sub_order: List[int] = [int(x) for x in idx_doc.get("SubCampaign", []) if str(x).isdigit()]
 
-            for file_name in os.listdir(folder_path):
-                if not file_name.endswith(".json") or file_name.lower() == "index.json":
+            # Kumpulkan seluruh SubCampaign JSON di folder ini berdasarkan ID
+            sub_by_id: Dict[int, Dict[str, Any]] = {}
+            for fp in sorted(folder.glob("*.json")):
+                if fp.name.lower() == "index.json":
+                    continue
+                sub_doc = self._read_json(fp)
+                if not sub_doc:
                     continue
 
-                sub_file_path = os.path.join(folder_path, file_name)
-                sub_data = self._read_json_file(sub_file_path)
-                if not sub_data:
-                    continue
+                sid = int(sub_doc.get("ID", len(sub_by_id)))
+                schema_name = str(sub_doc.get("SchemaName") or fp.stem)
+                schema_path = folder / "Schema" / f"{schema_name}.json"
+                schema_doc = self._read_json(schema_path) if schema_path.exists() else {}
+                if not isinstance(schema_doc, dict):
+                    schema_doc = {}
 
-                sub_id = sub_data.get("ID")
-                sub_title = sub_data.get("Name", os.path.splitext(file_name)[0])
-                thumb_name = sub_data.get("ThumbnailName", "")
-                schema_name = sub_data.get("SchemaName", "")
-                raw_difficulty = sub_data.get("Difficulty")
+                thumb_name = sub_doc.get("ThumbnailName")
+                thumb_path = str(folder / "Thumbnail" / str(thumb_name)) if thumb_name else None
+                tmx_candidate = folder / "Maps" / f"{schema_name}.tmx"
 
-                sub_entry = {
-                    "id": sub_id,
-                    "title": sub_title,
-                    "difficulty_level": raw_difficulty if isinstance(raw_difficulty, int) else None,
-                    "difficulty": self._resolve_difficulty(raw_difficulty, campaign_name),
-                    "thumbnail_name": thumb_name,
-                    "image_path": self._resolve_thumbnail_path(folder_path, thumb_name),
+                item: Dict[str, Any] = {
+                    "id": sid,
+                    "ID": sid,
+                    "campaign_id": cid,
+                    "CampaignID": cid,
+                    "campaign_name": camp_name,
+                    "title": str(sub_doc.get("Name") or fp.stem),
+                    "difficulty": self._normalize_difficulty(sub_doc.get("Difficulty", 0)),
+                    "difficulty_id": int(sub_doc.get("Difficulty", 0)) if str(sub_doc.get("Difficulty", 0)).isdigit() else 0,
                     "schema_name": schema_name,
-                    "schema_path": self._resolve_schema_path(folder_path, schema_name),
-                    "json_path": sub_file_path,
-                    "raw_data": sub_data,
+                    "SchemaName": schema_name,
+                    "schema": schema_doc,
+                    "image_path": thumb_path if (thumb_path and os.path.exists(thumb_path)) else None,
+                    "tmx_path": str(tmx_candidate) if tmx_candidate.exists() else None,
                 }
+                sub_by_id[sid] = item
+                _SUBCAMPAIGN_CACHE[(cid, sid)] = copy.deepcopy(item)
 
-                if sub_id is not None:
-                    sub_by_id[sub_id] = sub_entry
-                else:
-                    extra_subs.append(sub_entry)
-
+            # Susun sesuai array urutan ID di index.json -> "SubCampaign": [0, 1]
             ordered_subs: List[Dict[str, Any]] = []
-            used_ids = set()
+            seen_ids = set()
+            for sid in sub_order:
+                if sid in sub_by_id:
+                    ordered_subs.append(sub_by_id[sid])
+                    seen_ids.add(sid)
+            for sid in sorted(sub_by_id.keys()):
+                if sid not in seen_ids:
+                    ordered_subs.append(sub_by_id[sid])
 
-            if isinstance(sub_id_order, list):
-                for target_id in sub_id_order:
-                    if target_id in sub_by_id:
-                        ordered_subs.append(sub_by_id[target_id])
-                        used_ids.add(target_id)
-
-            for sid in sorted(k for k in sub_by_id.keys() if k not in used_ids):
-                ordered_subs.append(sub_by_id[sid])
-            ordered_subs.extend(extra_subs)
-
-            default_color = (
-                DEFAULT_SECTION_COLORS[campaign_id % len(DEFAULT_SECTION_COLORS)]
-                if isinstance(campaign_id, int)
-                else (80, 200, 240)
-            )
-            subtitle = index_data.get("Subtitle") or f"{len(ordered_subs)} Mission{'s' if len(ordered_subs) != 1 else ''}"
-
-            parsed_campaigns.append({
-                "campaign_id": campaign_id,
-                "folder_name": entry_name,
-                "title": campaign_name,
-                "subtitle": subtitle,
-                "icon": index_data.get("Icon", "[C]"),
-                "color": index_data.get("Color", list(default_color)),
+            camp_record = {
+                "id": cid,
+                "CampaignID": cid,
+                "order": cid + 1,
+                "title": camp_name,
+                "subtitle": f"CAMPAIGN {cid:02d} // {len(ordered_subs)} OPERATIONS",
                 "sub_campaigns": ordered_subs,
-            })
+            }
+            campaigns_out[camp_name] = camp_record
+            _CAMPAIGN_CACHE_BY_ID[cid] = copy.deepcopy(camp_record)
 
-        parsed_campaigns.sort(key=lambda item: item["campaign_id"] if isinstance(item["campaign_id"], int) else 999)
+            if write_db is not None:
+                try:
+                    write_db("campaigns", key=str(cid), value=camp_record)
+                except Exception:
+                    pass
 
-        self._campaigns_cache = {
-            camp["title"]: camp for camp in parsed_campaigns
-        }
-        return self._campaigns_cache
+        return campaigns_out
+
+
+def get_campaign_by_id(campaign_id: int) -> Optional[Dict[str, Any]]:
+    if not _CAMPAIGN_CACHE_BY_ID:
+        CampaignReader().load_campaigns()
+    rec = _CAMPAIGN_CACHE_BY_ID.get(int(campaign_id))
+    return copy.deepcopy(rec) if rec else None
+
+
+def get_subcampaign_by_id(campaign_id: int, sub_campaign_id: int) -> Optional[Dict[str, Any]]:
+    if not _SUBCAMPAIGN_CACHE:
+        CampaignReader().load_campaigns()
+    rec = _SUBCAMPAIGN_CACHE.get((int(campaign_id), int(sub_campaign_id)))
+    return copy.deepcopy(rec) if rec else None

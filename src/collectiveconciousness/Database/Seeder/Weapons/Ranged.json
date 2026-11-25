@@ -8,7 +8,7 @@
             "Puzzle": "DirectPrecision"
         },
         "Stats": {
-            "Damage": 18,
+            "Damage": 1,
             "Iteration": 3,
             "Penetration": 3,
             "Cost": 1,

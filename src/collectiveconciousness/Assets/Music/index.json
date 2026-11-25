@@ -29,10 +29,25 @@
         }
     },
     "Chapter_1": {
+        "Calm": {
+            "Name": "Winter Bliss",
+            "Source": "Castle Crashers",
+            "Url": "CastleCrashers/WinterBliss2.ogg"
+        },
         "BastionRemnant": {
             "Name": "Devil Trigger (Metal Cover)",
             "Source": "RichaadEB",
             "Url": "DMC/DevilTrigger.ogg"
+        },
+        "BastionRemnant_Instrumental": {
+            "Name": "Devil Trigger (Metal Cover) - Instrumental",
+            "Source": "RichaadEB",
+            "Url": "DMC/DevilTrigger_Instrumental.ogg"
+        },
+        "Mastermind": {
+            "Name": "Trinity Council",
+            "Source": "Miaw",
+            "Url": "BlockTales/TrinityCouncil.ogg"
         }
     },
     "Credits": {

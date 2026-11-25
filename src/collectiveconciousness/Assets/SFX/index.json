@@ -1,5 +1,6 @@
 {
     "UI": {
-        "Click": "UIClick.ogg"
+        "Click": "UIClick.ogg",
+        "Shatter": "Shatter.ogg"
     }
 }

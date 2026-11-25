@@ -85,3 +85,4 @@ pypirc
 # File sistem cadangan
 .DS_Store
 Thumbs.db
+/src/collectiveconciousness/Assets/.dsp_cache

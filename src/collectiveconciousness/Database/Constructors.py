@@ -550,57 +550,94 @@ def get_unit_constructor(unit_id: Union[int, str], slot_index: Optional[int] = N
 # Database Preloader & Setup Entrypoint
 # -----------------------------------------------------------------------------
 
+def warm_audio_pedalboard_cache(async_mode: bool = True):
+    """
+    Mengkompilasi objek filter C++ Pedalboard ke cache RAM (< 3 ms, < 1 MB)
+    tanpa memuat seluruh file lagu ke memori saat startup.
+    """
+    _ = async_mode  # Dipertahankan untuk kompatibilitas signature pemanggil
+    try:
+        from ..MusicManager import get_music_manager
+        get_music_manager().warm_pedalboard_presets()
+    except Exception:
+        pass
+
+    try:
+        from ..SFXManager import get_sfx_manager
+        get_sfx_manager().warm_pedalboard_presets()
+    except Exception:
+        pass
+
+
 def preload_database(force: bool = False):
-    """Melakukan Preload seluruh record Peewee ke Memory RAM dalam satu pass tanpa N+1 queries."""
+    """Melakukan Preload seluruh record Peewee ke Memory RAM dalam satu pass tanpa rekursi."""
+    if CacheEngine._IS_PRELOADING:
+        return
     if CacheEngine._IS_PRELOADED and not force:
         return
 
-    init_db()
-    _ensure_seeded_once()
-    CacheEngine.clear_cache()
+    CacheEngine._IS_PRELOADING = True
+    try:
+        init_db()
+        _ensure_seeded_once()
+        CacheEngine.clear_cache()
 
-    traits_rows = read_db('traits', use_cache=True)
-    if isinstance(traits_rows, list):
-        CacheEngine._index_traits_in_memory(traits_rows)
+        traits_rows = read_db('traits', use_cache=True)
+        if isinstance(traits_rows, list):
+            CacheEngine._index_traits_in_memory(traits_rows)
 
-    weapons_rows = read_db('weapons', use_cache=True)
-    if isinstance(weapons_rows, list):
-        CacheEngine._index_weapons_in_memory(weapons_rows)
-        for w in weapons_rows:
-            if w.get('AbilityID'):
-                WeaponConstruct(w['AbilityID'], use_cache=True)
-            if w.get('name'):
-                WeaponConstruct(w['name'], use_cache=True)
+        weapons_rows = read_db('weapons', use_cache=True)
+        if isinstance(weapons_rows, list):
+            CacheEngine._index_weapons_in_memory(weapons_rows)
+            for w in weapons_rows:
+                if w.get('AbilityID'):
+                    WeaponConstruct(w['AbilityID'], use_cache=True)
+                if w.get('name'):
+                    WeaponConstruct(w['name'], use_cache=True)
 
-    portraits_rows = read_db('portraits', use_cache=True, check_fs=False)
-    if isinstance(portraits_rows, list):
-        CacheEngine._index_portraits_in_memory(portraits_rows)
+        portraits_rows = read_db('portraits', use_cache=True, check_fs=False)
+        if isinstance(portraits_rows, list):
+            CacheEngine._index_portraits_in_memory(portraits_rows)
 
-    units_rows = read_db('units', use_cache=True)
-    if isinstance(units_rows, list):
-        CacheEngine._index_units_in_memory(units_rows)
-        for u in units_rows:
-            if u.get('UnitID'):
-                UnitConstruct(u['UnitID'], use_cache=True)
-            if u.get('name'):
-                UnitConstruct(u['name'], use_cache=True)
+        units_rows = read_db('units', use_cache=True)
+        if isinstance(units_rows, list):
+            CacheEngine._index_units_in_memory(units_rows)
+            for u in units_rows:
+                if u.get('UnitID'):
+                    UnitConstruct(u['UnitID'], use_cache=True)
+                if u.get('name'):
+                    UnitConstruct(u['name'], use_cache=True)
 
-    music_rows = read_db('music', use_cache=True)
-    if isinstance(music_rows, list):
-        CacheEngine._index_music_in_memory(music_rows)
+        music_rows = read_db('music', use_cache=True)
+        if isinstance(music_rows, list):
+            CacheEngine._index_music_in_memory(music_rows)
 
-    sfx_rows = read_db('sfx', use_cache=True)
-    if isinstance(sfx_rows, list):
-        CacheEngine._index_sfx_in_memory(sfx_rows)
+        sfx_rows = read_db('sfx', use_cache=True)
+        if isinstance(sfx_rows, list):
+            CacheEngine._index_sfx_in_memory(sfx_rows)
 
-    _hydrate_save_slots_cache(force_db=True)
-    get_active_slot_index()
+        _hydrate_save_slots_cache(force_db=True)
+        get_active_slot_index()
 
-    for domain in ('player', 'settings'):
-        read_db(domain, use_cache=True)
+        for domain in ('player', 'settings'):
+            read_db(domain, use_cache=True)
 
-    CacheEngine._IS_PRELOADED = True
-    print("[Database Cache] Preload database Peewee ke Memory RAM selesai 100%.")
+        maps_rows = read_db('maps', use_cache=True)
+        if isinstance(maps_rows, list):
+            from .MapSeeder import MapConstruct
+            CacheEngine._index_maps_in_memory(maps_rows)
+            for m in maps_rows:
+                if m.get('MapID'):
+                    MapConstruct(m['MapID'], use_cache=True)
+                if m.get('name'):
+                    MapConstruct(m['name'], use_cache=True)
+
+        # Tandai selesai SEBELUM warm_audio_pedalboard_cache agar tidak memicu preload ulang
+        CacheEngine._IS_PRELOADED = True
+        warm_audio_pedalboard_cache(async_mode=True)
+        print("[Database Cache] Preload database Peewee + Pedalboard DSP ke Memory RAM selesai 100%.")
+    finally:
+        CacheEngine._IS_PRELOADING = False
 
 
 def setup_database():

@@ -79,6 +79,12 @@ class Portraits(BaseModel):
     dir_signature = CharField(default='')               # SHA-256 signature (mtime_ns + size) isi folder
     attributes = TextField(default='{}')                # Metadata tambahan (file_map, file_count, dll)
 
+class Maps(BaseModel):
+    sub_domain = CharField(index=True)            # Category: 'Combat' / 'Exploration'
+    key_name = CharField(default='', index=True)  # MapKey: mis. 'Starter'
+    name = CharField(unique=True, index=True)     # TargetKey: mis. 'Combat/Starter'
+    map_id = IntegerField(null=True, index=True)  # Numeric MapID: mis. 1000, 3000
+    attributes = TextField(default='{}')
 
 class SeederLog(BaseModel):
     domain_name = CharField(unique=True)
@@ -94,5 +100,6 @@ MODEL_REGISTRY = {
     'music': Music,
     'sfx': SFX,
     'portraits': Portraits,
+    'maps': Maps,
     'seeder_log': SeederLog,
 }

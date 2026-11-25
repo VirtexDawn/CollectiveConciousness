@@ -1,0 +1,23 @@
+{
+    "Format": "1.0",
+    "Priority": 10,
+    "Changes": [
+        {
+            "LogName": "Switch Sanctum to Eclipse Theme",
+            "Action": "EditMap",
+            "Target": "Combat/CelestialSanctum",
+            "When": {
+                "CampaignCompleted": 0
+            },
+            "Fields": {
+                "Information": {
+                    "Theme": "obsidian_citadel",
+                    "Difficulty": "Hard"
+                }
+            },
+            "AddProps": [
+                { "Type": "Banner", "X": 0.0, "Z": -2.02, "Style": "Gold" }
+            ]
+        }
+    ]
+}

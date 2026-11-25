@@ -1,4 +1,6 @@
 import sys
+import threading
+from collections import OrderedDict
 from typing import Optional, Dict, Any, Union, List, Tuple, Callable
 
 # -----------------------------------------------------------------------------
@@ -21,6 +23,12 @@ _WEAPON_CACHE: Dict[Union[int, str], Any] = {}
 _MUSIC_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
 _SFX_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
 
+# Lightweight Audio Caches (Hanya menyimpan instance C++ Pedalboard & SFX kecil)
+_AUDIO_CACHE_LOCK = threading.RLock()
+_PEDALBOARD_BOARD_CACHE: Dict[Tuple[str, str, str], Any] = {}
+_SFX_RAW_AUDIO_CACHE: "OrderedDict[str, Tuple[Any, int]]" = OrderedDict()
+_SFX_SOUND_CACHE: "OrderedDict[Tuple[str, str, float], Any]" = OrderedDict()
+
 _PORTRAIT_RAW_BY_KEY: Dict[str, Dict[str, Any]] = {}
 _PORTRAIT_RAW_BY_UNIT_ID: Dict[int, Dict[str, Any]] = {}
 _PORTRAIT_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
@@ -28,14 +36,18 @@ _PORTRAIT_ACTIVE_HASH: str = ""
 _PORTRAIT_LAST_CHECK_TS: float = 0.0
 _PORTRAIT_CHECK_INTERVAL_SEC: float = 0.25
 
+_MAP_RAW_BY_ID: Dict[int, Dict[str, Any]] = {}
+_MAP_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
+_MAP_CACHE: Dict[Union[int, str, Tuple[Any, ...]], Any] = {}
+
 _SAVE_SLOTS_CACHE: Dict[int, Dict[str, Any]] = {}
 _ACTIVE_SAVE_SLOT_INDEX: Optional[int] = None
 
 _DB_INITIALIZED: bool = False
 _IS_PRELOADED: bool = False
+_IS_PRELOADING: bool = False
 _AUTO_SEED_CHECKED: bool = False
 
-# Lifecycle hooks yang didaftarkan oleh Seeder & StorageIO (menghindari circular import)
 _INIT_DB_HOOK: Optional[Callable[[], None]] = None
 _ENSURE_SEEDED_HOOK: Optional[Callable[[], None]] = None
 _READ_DB_HOOK: Optional[Callable[..., Any]] = None
@@ -89,6 +101,16 @@ def _notify_portrait_mapper_cache_clear():
                 pass
 
 
+def clear_audio_dsp_cache(target: Optional[str] = None):
+    """Membersihkan cache Pedalboard DSP di RAM."""
+    with _AUDIO_CACHE_LOCK:
+        if target in (None, 'sfx'):
+            _SFX_RAW_AUDIO_CACHE.clear()
+            _SFX_SOUND_CACHE.clear()
+        if target is None:
+            _PEDALBOARD_BOARD_CACHE.clear()
+
+
 def clear_cache(domain: Optional[str] = None):
     """API publik untuk mengosongkan / meng-invalidate cache RAM."""
     global _IS_PRELOADED, _PORTRAIT_ACTIVE_HASH, _PORTRAIT_LAST_CHECK_TS, _ACTIVE_SAVE_SLOT_INDEX
@@ -115,8 +137,10 @@ def clear_cache(domain: Optional[str] = None):
             _UNIT_CACHE.clear()
         elif dom_key == 'music':
             _MUSIC_RAW_BY_NAME.clear()
+            clear_audio_dsp_cache('music')
         elif dom_key == 'sfx':
             _SFX_RAW_BY_NAME.clear()
+            clear_audio_dsp_cache('sfx')
         elif dom_key == 'portraits':
             _PORTRAIT_RAW_BY_KEY.clear()
             _PORTRAIT_RAW_BY_UNIT_ID.clear()
@@ -128,6 +152,10 @@ def clear_cache(domain: Optional[str] = None):
         elif dom_key == 'player':
             _SAVE_SLOTS_CACHE.clear()
             _ACTIVE_SAVE_SLOT_INDEX = None
+        elif dom_key == 'maps':
+            _MAP_RAW_BY_ID.clear()
+            _MAP_RAW_BY_NAME.clear()
+            _MAP_CACHE.clear()
     else:
         _DB_CACHE.clear()
         _TRAIT_RAW_BY_ID.clear()
@@ -141,6 +169,7 @@ def clear_cache(domain: Optional[str] = None):
         _WEAPON_CACHE.clear()
         _MUSIC_RAW_BY_NAME.clear()
         _SFX_RAW_BY_NAME.clear()
+        clear_audio_dsp_cache(None)
         _PORTRAIT_RAW_BY_KEY.clear()
         _PORTRAIT_RAW_BY_UNIT_ID.clear()
         _PORTRAIT_RAW_BY_NAME.clear()
@@ -149,6 +178,9 @@ def clear_cache(domain: Optional[str] = None):
         _SAVE_SLOTS_CACHE.clear()
         _ACTIVE_SAVE_SLOT_INDEX = None
         _notify_portrait_mapper_cache_clear()
+        _MAP_RAW_BY_ID.clear()
+        _MAP_RAW_BY_NAME.clear()
+        _MAP_CACHE.clear()
         _IS_PRELOADED = False
 
 
@@ -242,3 +274,23 @@ def _index_portraits_in_memory(rows: List[Dict[str, Any]]):
         for alias in (u_name, folder_name):
             if alias and isinstance(alias, str):
                 _PORTRAIT_RAW_BY_NAME.setdefault(alias.strip().lower(), item)
+
+
+def _index_maps_in_memory(rows: List[Dict[str, Any]]):
+    _MAP_RAW_BY_ID.clear()
+    _MAP_RAW_BY_NAME.clear()
+    for item in rows:
+        info = item.get('Information') if isinstance(item.get('Information'), dict) else {}
+        m_id = item.get('MapID') if item.get('MapID') is not None else info.get('MapID')
+        if isinstance(m_id, int):
+            _MAP_RAW_BY_ID[m_id] = item
+
+        target_key = item.get('name') or info.get('TargetKey')
+        map_key = item.get('key_name') or info.get('MapKey')
+        display_name = info.get('Name')
+
+        if target_key and isinstance(target_key, str):
+            _MAP_RAW_BY_NAME[target_key.strip().lower()] = item
+        for alias in (map_key, display_name):
+            if alias and isinstance(alias, str):
+                _MAP_RAW_BY_NAME.setdefault(alias.strip().lower(), item)

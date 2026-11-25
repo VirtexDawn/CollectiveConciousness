@@ -50,6 +50,8 @@ def _migrate_schema():
         ("portraits", "files", "TEXT DEFAULT '[]'"),
         ("portraits", "dir_signature", "VARCHAR(255) DEFAULT ''"),
         ("portraits", "attributes", "TEXT DEFAULT '{}'"),
+        ("maps", "key_name", "VARCHAR(255) DEFAULT ''"),
+        ("maps", "map_id", "INTEGER"),
     ]
     for table_name, col_name, col_def in migrations:
         try:
@@ -96,6 +98,10 @@ def _ensure_seeded_once():
 
     sync_audio_indexes(force=False)
     sync_portrait_assets(force=False)
+    sync_audio_indexes(force=False)
+    sync_portrait_assets(force=False)
+    seed_domain('Maps', force=False)
+    _ensure_default_save_slot()
     _ensure_default_save_slot()
 
 
@@ -165,6 +171,10 @@ def seed_domain(domain_name: str, force: bool = False):
         current_hash = _compute_file_hash(SFX_INDEX_PATH)
     elif dom_key == 'portraits':
         current_hash, matched_portraits = _scan_matched_portrait_folders()
+    elif dom_key == 'maps':
+        from .MapSeeder import sync_maps_domain
+        sync_maps_domain(force=force)
+        return
     else:
         target_dir = os.path.join(SEEDER_DIR, domain_name)
         if not os.path.exists(target_dir):
@@ -181,6 +191,7 @@ def seed_domain(domain_name: str, force: bool = False):
             return
 
     with db.atomic():
+        
         if dom_key == 'units':
             _seed_units(os.path.join(SEEDER_DIR, domain_name))
         elif dom_key == 'weapons':
