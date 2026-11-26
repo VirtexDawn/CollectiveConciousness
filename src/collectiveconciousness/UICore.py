@@ -1,7 +1,7 @@
 import os
 import pygame
 from typing import Optional, Tuple, Dict, List, Any
-from .MusicManager import MusicManager, get_music_manager
+from .MusicManager import MusicManager, get_music_manager, shutdown_soloud_engine
 from .SFXManager import SFXManager, get_sfx_manager
 from .Factories.UIFactory import (
     AssetCache,
@@ -23,6 +23,7 @@ from .GameFactories import IngameRenderer
 from .Database.PortraitMapper import DecalManager
 from .Database.Database import JSONManager, write_db, read_db, subscribe_data_change
 from .WorldFactories.Renderer import apply_dgpu_driver_hints
+
 apply_dgpu_driver_hints()
 
 
@@ -361,6 +362,10 @@ class UICore:
             self.on_draw()
             pygame.display.flip()
 
+        RenderCache.trim_if_needed()
+        self.music_mgr.stop(fade_ms=0)
+        self.sfx_mgr.clear_cache()
+        shutdown_soloud_engine()
         RenderCache.trim_if_needed()
         pygame.quit()
 

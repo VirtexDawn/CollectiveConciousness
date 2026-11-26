@@ -11,7 +11,6 @@ dependencies = [
     "moderngl>=5.13.0",
     "numpy>=2.5.4",
     "opencv-python>=5.1.0.95",
-    "pedalboard>=0.9.26",
     "peewee>=4.5.3",
     "pygame-ce>=2.5.8",
     "pygame-gui>=0.6.14",

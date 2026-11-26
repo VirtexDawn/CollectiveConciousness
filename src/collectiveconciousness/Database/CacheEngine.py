@@ -1,6 +1,5 @@
 import sys
 import threading
-from collections import OrderedDict
 from typing import Optional, Dict, Any, Union, List, Tuple, Callable
 
 # -----------------------------------------------------------------------------
@@ -23,11 +22,9 @@ _WEAPON_CACHE: Dict[Union[int, str], Any] = {}
 _MUSIC_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
 _SFX_RAW_BY_NAME: Dict[str, Dict[str, Any]] = {}
 
-# Lightweight Audio Caches (Hanya menyimpan instance C++ Pedalboard & SFX kecil)
-_AUDIO_CACHE_LOCK = threading.RLock()
-_PEDALBOARD_BOARD_CACHE: Dict[Tuple[str, str, str], Any] = {}
-_SFX_RAW_AUDIO_CACHE: "OrderedDict[str, Tuple[Any, int]]" = OrderedDict()
-_SFX_SOUND_CACHE: "OrderedDict[Tuple[str, str, float], Any]" = OrderedDict()
+# Shared SoLoud Engine State
+_SOLOUD_LOCK = threading.RLock()
+_SOLOUD_ENGINE: Optional[Any] = None
 
 _PORTRAIT_RAW_BY_KEY: Dict[str, Dict[str, Any]] = {}
 _PORTRAIT_RAW_BY_UNIT_ID: Dict[int, Dict[str, Any]] = {}
@@ -101,16 +98,6 @@ def _notify_portrait_mapper_cache_clear():
                 pass
 
 
-def clear_audio_dsp_cache(target: Optional[str] = None):
-    """Membersihkan cache Pedalboard DSP di RAM."""
-    with _AUDIO_CACHE_LOCK:
-        if target in (None, 'sfx'):
-            _SFX_RAW_AUDIO_CACHE.clear()
-            _SFX_SOUND_CACHE.clear()
-        if target is None:
-            _PEDALBOARD_BOARD_CACHE.clear()
-
-
 def clear_cache(domain: Optional[str] = None):
     """API publik untuk mengosongkan / meng-invalidate cache RAM."""
     global _IS_PRELOADED, _PORTRAIT_ACTIVE_HASH, _PORTRAIT_LAST_CHECK_TS, _ACTIVE_SAVE_SLOT_INDEX
@@ -137,10 +124,8 @@ def clear_cache(domain: Optional[str] = None):
             _UNIT_CACHE.clear()
         elif dom_key == 'music':
             _MUSIC_RAW_BY_NAME.clear()
-            clear_audio_dsp_cache('music')
         elif dom_key == 'sfx':
             _SFX_RAW_BY_NAME.clear()
-            clear_audio_dsp_cache('sfx')
         elif dom_key == 'portraits':
             _PORTRAIT_RAW_BY_KEY.clear()
             _PORTRAIT_RAW_BY_UNIT_ID.clear()
@@ -169,7 +154,6 @@ def clear_cache(domain: Optional[str] = None):
         _WEAPON_CACHE.clear()
         _MUSIC_RAW_BY_NAME.clear()
         _SFX_RAW_BY_NAME.clear()
-        clear_audio_dsp_cache(None)
         _PORTRAIT_RAW_BY_KEY.clear()
         _PORTRAIT_RAW_BY_UNIT_ID.clear()
         _PORTRAIT_RAW_BY_NAME.clear()

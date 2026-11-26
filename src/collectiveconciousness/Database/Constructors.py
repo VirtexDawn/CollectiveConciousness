@@ -568,6 +568,9 @@ def warm_audio_pedalboard_cache(async_mode: bool = True):
     except Exception:
         pass
 
+# -----------------------------------------------------------------------------
+# Database Preloader & Setup Entrypoint
+# -----------------------------------------------------------------------------
 
 def preload_database(force: bool = False):
     """Melakukan Preload seluruh record Peewee ke Memory RAM dalam satu pass tanpa rekursi."""
@@ -632,10 +635,8 @@ def preload_database(force: bool = False):
                 if m.get('name'):
                     MapConstruct(m['name'], use_cache=True)
 
-        # Tandai selesai SEBELUM warm_audio_pedalboard_cache agar tidak memicu preload ulang
         CacheEngine._IS_PRELOADED = True
-        warm_audio_pedalboard_cache(async_mode=True)
-        print("[Database Cache] Preload database Peewee + Pedalboard DSP ke Memory RAM selesai 100%.")
+        print("[Database Cache] Preload database Peewee ke Memory RAM selesai 100%.")
     finally:
         CacheEngine._IS_PRELOADING = False
 

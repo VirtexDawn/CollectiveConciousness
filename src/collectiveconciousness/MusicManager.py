@@ -1,40 +1,118 @@
 from __future__ import annotations
 
-import hashlib
+import importlib.util
 import json
 import os
 import random
-import threading
-import time
-import wave
+import re
+import sys
 from dataclasses import dataclass, field
 import pygame
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-try:
-    import numpy as np
-    from pedalboard import (
-        Chorus,
-        Compressor,
-        Delay,
-        Distortion,
-        Gain,
-        HighShelfFilter,
-        HighpassFilter,
-        Limiter,
-        LowShelfFilter,
-        LowpassFilter,
-        Pedalboard,
-        PitchShift,
-        Reverb,
-    )
-    from pedalboard.io import AudioFile
-    HAS_PEDALBOARD = True
-except Exception:
-    np = None  # type: ignore
-    Pedalboard = None  # type: ignore
-    AudioFile = None  # type: ignore
-    HAS_PEDALBOARD = False
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ASSETS_DIR = os.path.join(BASE_DIR, "Assets")
+MUSIC_DIR = os.path.join(ASSETS_DIR, "Music")
+MUSIC_INDEX_PATH = os.path.join(MUSIC_DIR, "index.json")
+SOLOUD_LIB_DIR = os.path.join(BASE_DIR, "Libraries", "Soloud")
+
+_SOLOUD_MODULE: Optional[Any] = None
+_SOLOUD_LOAD_ATTEMPTED: bool = False
+_SOLOUD_INIT_ATTEMPTED: bool = False
+HAS_SOLOUD: bool = False
+
+
+def _patch_soloud_py(soloud_py_path: str) -> bool:
+    """Memperbaiki indentasi tab/spasi serta konstanta WAVE_SQUARE pada wrapper soloud.py."""
+    try:
+        with open(soloud_py_path, "r", encoding="utf-8") as f:
+            src = f.read()
+
+        cleaned = re.sub(r"^[ \t]*WAVE_SQUARE\s*=\s*0[ \t]*\r?\n", "", src, flags=re.MULTILINE)
+
+        match = re.search(r"^(class Soloud\b[^\r\n]*:\r?\n)([ \t]+)", cleaned, flags=re.MULTILINE)
+        if match:
+            header, member_indent = match.group(1), match.group(2)
+            patched = (
+                cleaned[: match.start()]
+                + f"{header}{member_indent}WAVE_SQUARE = 0\n{member_indent}"
+                + cleaned[match.end() :]
+            )
+        else:
+            patched = re.sub(
+                r"^(class Soloud\b[^\r\n]*:)",
+                r"\1\n\tWAVE_SQUARE = 0",
+                cleaned,
+                count=1,
+                flags=re.MULTILINE,
+            )
+
+        if patched != src:
+            with open(soloud_py_path, "w", encoding="utf-8") as f:
+                f.write(patched)
+            return True
+    except Exception as patch_err:
+        print(f"[SoLoud] Warning: Gagal mem-patch soloud.py: {patch_err}")
+    return False
+
+
+def get_soloud_module() -> Optional[Any]:
+    """Memuat wrapper soloud.py beserta DLL native-nya sekali saja (anti-spam per frame)."""
+    global _SOLOUD_MODULE, _SOLOUD_LOAD_ATTEMPTED, HAS_SOLOUD
+    if _SOLOUD_MODULE is not None:
+        return _SOLOUD_MODULE
+    if _SOLOUD_LOAD_ATTEMPTED:
+        return None
+
+    _SOLOUD_LOAD_ATTEMPTED = True
+
+    if not os.path.isdir(SOLOUD_LIB_DIR):
+        print(f"[SoLoud] Warning: Direktori library tidak ditemukan: {SOLOUD_LIB_DIR}")
+        return None
+
+    if hasattr(os, "add_dll_directory"):
+        try:
+            os.add_dll_directory(SOLOUD_LIB_DIR)
+        except Exception:
+            pass
+    if SOLOUD_LIB_DIR not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = SOLOUD_LIB_DIR + os.pathsep + os.environ.get("PATH", "")
+    if SOLOUD_LIB_DIR not in sys.path:
+        sys.path.insert(0, SOLOUD_LIB_DIR)
+
+    soloud_py_path = os.path.join(SOLOUD_LIB_DIR, "soloud.py")
+    if not os.path.isfile(soloud_py_path):
+        print(f"[SoLoud] Warning: File wrapper '{soloud_py_path}' tidak ditemukan.")
+        return None
+
+    def _exec_soloud() -> Any:
+        spec = importlib.util.spec_from_file_location("_cc_soloud_native", soloud_py_path)
+        if spec is None or spec.loader is None:
+            raise ImportError("Gagal membuat module spec untuk soloud.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["_cc_soloud_native"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    try:
+        try:
+            mod = _exec_soloud()
+        except (TabError, SyntaxError, AttributeError) as err:
+            if isinstance(err, (TabError, SyntaxError)) or "WAVE_SQUARE" in str(err):
+                _patch_soloud_py(soloud_py_path)
+                mod = _exec_soloud()
+            else:
+                raise
+
+        _SOLOUD_MODULE = mod
+        HAS_SOLOUD = True
+        return mod
+    except Exception as e:
+        sys.modules.pop("_cc_soloud_native", None)
+        HAS_SOLOUD = False
+        print(f"[SoLoud] Warning: Gagal memuat library SoLoud: {e}")
+        return None
+
 
 from .Database import CacheEngine
 from .Database.Database import setup_database, seed_domain, read_db
@@ -56,27 +134,57 @@ except Exception:
     }
     RenderCache = None  # type: ignore
 
-# ==============================================================================
-# PATHS & AUDIO CONSTANTS
-# ==============================================================================
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ASSETS_DIR = os.path.join(BASE_DIR, "Assets")
-MUSIC_DIR = os.path.join(ASSETS_DIR, "Music")
-MUSIC_INDEX_PATH = os.path.join(MUSIC_DIR, "index.json")
-DSP_DISK_CACHE_DIR = os.path.join(ASSETS_DIR, ".dsp_cache", "music")
-
-DEFAULT_SAMPLE_RATE = 44100
-DEFAULT_CHANNELS = 2
 DEFAULT_FADE_MS = 450
-STREAM_CHUNK_FRAMES = 65536     # ~1.48 detik per potongan -> puncak RAM < 1.5 MB!
-MAX_DISK_CACHE_MB = 300         # Batas aman ukuran folder .dsp_cache/music
 
-_PEDALBOARD_BOARD_CACHE = CacheEngine._PEDALBOARD_BOARD_CACHE
-_CACHE_LOCK = CacheEngine._AUDIO_CACHE_LOCK
 
-# Melacak file yang sedang diproses agar tidak dikerjakan ganda
-_BAKING_INFLIGHT: Set[str] = set()
-_BAKING_GUARD = threading.Lock()
+def get_soloud_engine() -> Optional[Any]:
+    """Mengembalikan instance global Soloud yang dipakai bersama oleh MusicManager & SFXManager."""
+    global _SOLOUD_INIT_ATTEMPTED
+    soloud_mod = get_soloud_module()
+    if soloud_mod is None:
+        return None
+    with CacheEngine._SOLOUD_LOCK:
+        if CacheEngine._SOLOUD_ENGINE is not None:
+            return CacheEngine._SOLOUD_ENGINE
+        if _SOLOUD_INIT_ATTEMPTED:
+            return None
+
+        _SOLOUD_INIT_ATTEMPTED = True
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.quit()
+        except Exception:
+            pass
+        try:
+            engine = soloud_mod.Soloud()
+            err = engine.init()
+            if err != 0:
+                print(f"[SoLoud] Gagal inisialisasi engine (kode error: {err})")
+                return None
+            try:
+                engine.set_max_active_voice_count(32)
+            except Exception:
+                pass
+            CacheEngine._SOLOUD_ENGINE = engine
+            return engine
+        except Exception as e:
+            print(f"[SoLoud] Exception saat init engine: {e}")
+            return None
+
+
+def shutdown_soloud_engine():
+    """Menghentikan seluruh suara dan melepas resource C++ SoLoud saat aplikasi ditutup."""
+    global _SOLOUD_INIT_ATTEMPTED
+    with CacheEngine._SOLOUD_LOCK:
+        engine = CacheEngine._SOLOUD_ENGINE
+        if engine is not None:
+            try:
+                engine.stop_all()
+                engine.deinit()
+            except Exception:
+                pass
+            CacheEngine._SOLOUD_ENGINE = None
+        _SOLOUD_INIT_ATTEMPTED = False
 
 
 def _resolve_music_path(raw_url: str) -> str:
@@ -103,157 +211,6 @@ def _resolve_music_path(raw_url: str) -> str:
 
 def _normalize_token(text: str) -> str:
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
-
-
-# ==============================================================================
-# PEDALBOARD DSP ENGINE (CACHED C++ INSTANCES + CHUNKED STREAMING)
-# ==============================================================================
-MUSIC_DSP_PRESETS: Tuple[str, ...] = (
-    "clean",
-    "master",
-    "lobby",
-    "combat",
-    "muffled",
-    "pause",
-    "radio",
-    "comms",
-    "hall",
-    "credits",
-)
-
-
-def _build_music_pedalboard(
-    preset: str = "master",
-    custom_params: Optional[Dict[str, Any]] = None,
-) -> Optional[Any]:
-    if not HAS_PEDALBOARD:
-        return None
-
-    p = str(preset or "master").strip().lower()
-    custom_sig = json.dumps(custom_params, sort_keys=True) if isinstance(custom_params, dict) and custom_params else ""
-    board_key = ("music", p, custom_sig)
-
-    with _CACHE_LOCK:
-        cached_board = _PEDALBOARD_BOARD_CACHE.get(board_key)
-        if cached_board is not None:
-            return cached_board
-
-    plugins: List[Any] = []
-
-    if p in ("bypass", "clean"):
-        plugins.append(Limiter(threshold_db=-0.5, release_ms=100.0))
-    elif p == "lobby":
-        plugins.extend([
-            HighpassFilter(cutoff_frequency_hz=30.0),
-            LowShelfFilter(cutoff_frequency_hz=110.0, gain_db=1.8, q=0.707),
-            Reverb(room_size=0.22, damping=0.65, wet_level=0.08, dry_level=0.95, width=1.0),
-            Limiter(threshold_db=-0.8, release_ms=110.0),
-        ])
-    elif p == "combat":
-        plugins.extend([
-            HighpassFilter(cutoff_frequency_hz=35.0),
-            LowShelfFilter(cutoff_frequency_hz=120.0, gain_db=3.0, q=0.707),
-            HighShelfFilter(cutoff_frequency_hz=6500.0, gain_db=2.0, q=0.707),
-            Compressor(threshold_db=-14.0, ratio=3.2, attack_ms=6.0, release_ms=90.0),
-            Limiter(threshold_db=-0.5, release_ms=80.0),
-        ])
-    elif p in ("muffled", "pause"):
-        plugins.extend([
-            LowpassFilter(cutoff_frequency_hz=720.0),
-            LowShelfFilter(cutoff_frequency_hz=140.0, gain_db=2.5, q=0.707),
-            Reverb(room_size=0.45, damping=0.75, wet_level=0.22, dry_level=0.80, width=0.85),
-            Gain(gain_db=-3.5),
-            Limiter(threshold_db=-1.0, release_ms=120.0),
-        ])
-    elif p in ("radio", "comms"):
-        plugins.extend([
-            HighpassFilter(cutoff_frequency_hz=420.0),
-            LowpassFilter(cutoff_frequency_hz=3200.0),
-            Distortion(drive_db=6.0),
-            Compressor(threshold_db=-18.0, ratio=4.5, attack_ms=3.0, release_ms=60.0),
-            Limiter(threshold_db=-1.0, release_ms=90.0),
-        ])
-    elif p in ("hall", "credits"):
-        plugins.extend([
-            HighpassFilter(cutoff_frequency_hz=30.0),
-            Reverb(room_size=0.62, damping=0.50, wet_level=0.22, dry_level=0.88, width=1.0),
-            Limiter(threshold_db=-0.8, release_ms=120.0),
-        ])
-    else:
-        plugins.extend([
-            HighpassFilter(cutoff_frequency_hz=28.0),
-            Compressor(threshold_db=-16.0, ratio=2.2, attack_ms=12.0, release_ms=140.0),
-            Limiter(threshold_db=-0.8, release_ms=110.0),
-        ])
-
-    if isinstance(custom_params, dict):
-        if "Highpass" in custom_params:
-            plugins.insert(0, HighpassFilter(cutoff_frequency_hz=float(custom_params["Highpass"])))
-        if "Lowpass" in custom_params:
-            plugins.insert(0, LowpassFilter(cutoff_frequency_hz=float(custom_params["Lowpass"])))
-        if "Pitch" in custom_params and abs(float(custom_params["Pitch"])) > 1e-3:
-            plugins.insert(0, PitchShift(semitones=float(custom_params["Pitch"])))
-        if "Reverb" in custom_params:
-            wet = max(0.0, min(1.0, float(custom_params["Reverb"])))
-            plugins.append(Reverb(room_size=0.5, damping=0.55, wet_level=wet, dry_level=1.0 - wet * 0.4))
-        if "Delay" in custom_params:
-            d_sec = max(0.01, min(2.0, float(custom_params["Delay"])))
-            plugins.append(Delay(delay_seconds=d_sec, feedback=0.25, mix=0.20))
-        if "Chorus" in custom_params and custom_params["Chorus"]:
-            plugins.append(Chorus(rate_hz=1.2, depth=0.25, mix=0.25))
-        if "GainDb" in custom_params:
-            plugins.append(Gain(gain_db=float(custom_params["GainDb"])))
-
-    board = Pedalboard(plugins)
-    with _CACHE_LOCK:
-        _PEDALBOARD_BOARD_CACHE[board_key] = board
-    return board
-
-
-def _wav_duration_from_file(wav_path: str) -> float:
-    try:
-        with wave.open(wav_path, "rb") as wf:
-            return float(wf.getnframes()) / float(max(1, wf.getframerate()))
-    except Exception:
-        return 0.0
-
-
-def _disk_cache_path(resolved_path: str, sig: str) -> Optional[str]:
-    try:
-        st = os.stat(resolved_path)
-        raw_id = f"{os.path.abspath(resolved_path)}|{st.st_mtime_ns}|{st.st_size}|{sig}".encode("utf-8")
-        digest = hashlib.sha256(raw_id).hexdigest()[:24]
-        return os.path.join(DSP_DISK_CACHE_DIR, f"{digest}.wav")
-    except Exception:
-        return None
-
-
-def _prune_disk_cache_if_needed(max_bytes: int = MAX_DISK_CACHE_MB * 1024 * 1024):
-    """Menjaga ukuran folder .dsp_cache/music tetap terkendali."""
-    try:
-        if not os.path.isdir(DSP_DISK_CACHE_DIR):
-            return
-        entries = []
-        total_size = 0
-        for fname in os.listdir(DSP_DISK_CACHE_DIR):
-            fpath = os.path.join(DSP_DISK_CACHE_DIR, fname)
-            if os.path.isfile(fpath) and fname.endswith(".wav"):
-                st = os.stat(fpath)
-                total_size += st.st_size
-                entries.append((st.st_atime, st.st_size, fpath))
-        if total_size <= max_bytes:
-            return
-        entries.sort(key=lambda x: x[0])
-        for _, sz, fpath in entries:
-            if total_size <= max_bytes * 0.8:
-                break
-            try:
-                os.remove(fpath)
-                total_size -= sz
-            except Exception:
-                pass
-    except Exception:
-        pass
 
 
 # ==============================================================================
@@ -306,13 +263,6 @@ class MusicTrack:
         if isinstance(raw, str):
             return raw.strip().lower() not in ("false", "0", "no")
         return bool(raw)
-
-    @property
-    def preferred_dsp(self) -> Optional[str]:
-        raw = self.attributes.get("DSP", self.attributes.get("dsp"))
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip().lower()
-        return None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -491,11 +441,8 @@ class NowPlayingOverlay:
         text_x = eq_x + 18
         avail_text_w = max(80, self._next_btn_rect.x - text_x - 8)
 
-        dsp_mode = self.music_mgr.get_dsp_preset()
-        dsp_badge = f" [{dsp_mode.upper()}]" if (self.music_mgr.is_pedalboard_active() and dsp_mode not in ("master", "clean")) else ""
-
         if expanded:
-            title_s = RenderCache.text(f"{track.display_title}{dsp_badge}", size=12, color=PALETTE["text_primary"], bold=True, max_width=avail_text_w)
+            title_s = RenderCache.text(track.display_title, size=12, color=PALETTE["text_primary"], bold=True, max_width=avail_text_w)
             surf.blit(title_s, (text_x, py + 7))
 
             cred_s = RenderCache.text(f"CREDITS // {track.credits}", size=10, color=PALETTE["accent_gold"], bold=True, max_width=avail_text_w)
@@ -507,7 +454,7 @@ class NowPlayingOverlay:
 
 
 # ==============================================================================
-# MUSIC MANAGER (ZERO-RAM-BLOAT DISK STREAMING + CHUNKED PEDALBOARD DSP)
+# MUSIC MANAGER (SOLOUD WAVSTREAM ENGINE)
 # ==============================================================================
 class MusicManager:
     def __init__(
@@ -515,25 +462,20 @@ class MusicManager:
         default_volume: Optional[float] = None,
         fade_ms: int = DEFAULT_FADE_MS,
         preload: bool = False,
-        default_dsp: str = "master",
-        enable_dsp: bool = True,
-        enable_disk_cache: bool = True,
     ):
         self.fade_ms = max(0, int(fade_ms))
         self.current_key: Optional[str] = None
         self.current_track: Optional[MusicTrack] = None
         self._is_paused: bool = False
 
-        # Playback position tracking
+        # SoLoud voice, stream & filter references (menjaga object C++ dari GC saat aktif/fade)
+        self._engine = get_soloud_engine()
+        self._voice_handle: int = 0
+        self._active_stream: Optional[Any] = None
+        self._active_filter: Optional[Any] = None
+        self._fading_streams: List[Tuple[int, Any, Any]] = []
         self._current_loop: bool = True
-        self._current_duration_sec: float = 0.0
-        self._play_offset_sec: float = 0.0
-
-        # Pedalboard DSP state
-        self._dsp_enabled: bool = bool(enable_dsp and HAS_PEDALBOARD)
-        self._dsp_preset: str = str(default_dsp or "master").strip().lower()
-        self._custom_dsp_params: Optional[Dict[str, Any]] = None
-        self._enable_disk_cache: bool = bool(enable_disk_cache)
+        self._dsp_preset: str = "default"
 
         # Playlist / Queue state
         self._playlist: List[str] = []
@@ -549,12 +491,6 @@ class MusicManager:
         self._alias_to_canonical: Dict[str, str] = {}
         self._by_category: Dict[str, List[str]] = {}
 
-        if not pygame.mixer.get_init():
-            try:
-                pygame.mixer.init(frequency=DEFAULT_SAMPLE_RATE, size=-16, channels=DEFAULT_CHANNELS, buffer=512)
-            except Exception as e:
-                print(f"[MusicManager] Error init mixer: {e}")
-
         self.sync_and_reload(force=False)
 
         if default_volume is not None:
@@ -569,243 +505,70 @@ class MusicManager:
         self.overlay = NowPlayingOverlay(self)
         self.subscribe_track_change(self.overlay.notify_track_started)
 
-        if self.is_pedalboard_active():
-            self.warm_pedalboard_presets()
-
         if preload:
             self.preload_tracks()
 
+    def _ensure_engine(self) -> Optional[Any]:
+        if self._engine is None:
+            self._engine = get_soloud_engine()
+        return self._engine
+
+    def _cleanup_fading_streams(self):
+        if not self._fading_streams:
+            return
+        engine = self._ensure_engine()
+        if engine is None:
+            self._fading_streams.clear()
+            return
+        alive: List[Tuple[int, Any, Any]] = []
+        for handle, stream, flt in self._fading_streams:
+            try:
+                if engine.is_valid_voice_handle(handle):
+                    alive.append((handle, stream, flt))
+            except Exception:
+                pass
+        self._fading_streams = alive
+
     # ==========================================================================
-    # PEDALBOARD DSP & CHUNKED DISK-STREAMING ENGINE (RAM < 2 MB)
+    # SOLOUD NATIVE DSP PRESETS
     # ==========================================================================
-    def is_pedalboard_active(self) -> bool:
-        return bool(HAS_PEDALBOARD and self._dsp_enabled)
+    def _apply_dsp_to_stream(self, stream: Optional[Any]):
+        """Menerapkan filter DSP native SoLoud ke WavStream sesuai preset aktif."""
+        if stream is None:
+            return
+        soloud_mod = get_soloud_module()
+        if soloud_mod is None:
+            return
+
+        preset = self._dsp_preset
+        try:
+            if preset in ("pause", "muffled", "lowpass", "modal", "dialogue"):
+                biquad_cls = getattr(soloud_mod, "BiquadResonantFilter", None)
+                if biquad_cls is not None:
+                    flt = biquad_cls()
+                    lowpass_type = getattr(biquad_cls, "LOWPASS", 1)
+                    flt.set_params(lowpass_type, 1100.0, 1.5)
+                    stream.set_filter(0, flt)
+                    self._active_filter = flt
+                    return
+
+            # Preset "combat", "battle", "boss", "menu", "default", "normal", "clear":
+            # Bersihkan muffle filter agar frekuensi penuh & jernih.
+            stream.set_filter(0, None)
+            self._active_filter = None
+        except Exception:
+            self._active_filter = None
+
+    def set_dsp_preset(self, preset: Optional[str] = "default"):
+        """Mengatur preset filter audio BGM (idempoten, aman dipanggil di dalam loop draw())."""
+        normalized = str(preset or "default").strip().lower()
+        if normalized == self._dsp_preset:
+            return
+        self._dsp_preset = normalized
+        self._apply_dsp_to_stream(self._active_stream)
 
     def get_dsp_preset(self) -> str:
         return self._dsp_preset
-
-    def get_available_dsp_presets(self) -> List[str]:
-        return list(MUSIC_DSP_PRESETS)
-
-    def warm_pedalboard_presets(self, presets: Optional[Tuple[str, ...]] = None):
-        """Mengkompilasi filter C++ Pedalboard ke cache RAM (< 3 ms, < 1 MB)."""
-        if not self.is_pedalboard_active():
-            return
-        for p in (presets or MUSIC_DSP_PRESETS):
-            _build_music_pedalboard(preset=p)
-
-    def _default_preset_for_track(self, track: MusicTrack) -> str:
-        if track.preferred_dsp:
-            return track.preferred_dsp
-        norm_cat = _normalize_token(track.sub_domain)
-        if norm_cat == "lobby":
-            return "lobby"
-        if norm_cat == "credits":
-            return "credits"
-        if norm_cat.startswith("chapter"):
-            return "combat"
-        return "master"
-
-    def _make_dsp_signature(
-        self,
-        track: MusicTrack,
-        preset_override: Optional[str] = None,
-    ) -> Tuple[str, Optional[Dict[str, Any]], str]:
-        effective_preset = preset_override or track.preferred_dsp or self._dsp_preset
-        merged_custom: Dict[str, Any] = {}
-        for k in ("Highpass", "Lowpass", "Pitch", "Reverb", "Delay", "Chorus", "GainDb"):
-            if k in track.attributes:
-                merged_custom[k] = track.attributes[k]
-        if self._custom_dsp_params and preset_override is None:
-            merged_custom.update(self._custom_dsp_params)
-
-        custom_arg = merged_custom if merged_custom else None
-        sig = f"{effective_preset}:{json.dumps(merged_custom, sort_keys=True)}"
-        return effective_preset, custom_arg, sig
-
-    def _bake_track_to_disk_chunked(
-        self,
-        track: MusicTrack,
-        preset_override: Optional[str] = None,
-        yield_for_fps: bool = True,
-    ) -> Optional[str]:
-        """
-        Memproses audio secara streaming per potongan 65.536 frame (~1.5 detik)
-        langsung ke file WAV di disk sehingga puncak penggunaan RAM < 2 MB
-        dan tidak mengganggu 60 FPS main thread.
-        """
-        if not self.is_pedalboard_active() or not self._enable_disk_cache:
-            return None
-
-        resolved = track.resolved_path or _resolve_music_path(track.url)
-        if not os.path.isfile(resolved):
-            return None
-
-        eff_preset, custom_arg, sig = self._make_dsp_signature(track, preset_override=preset_override)
-        d_path = _disk_cache_path(resolved, sig)
-        if not d_path:
-            return None
-
-        if os.path.isfile(d_path) and os.path.getsize(d_path) > 44:
-            return d_path
-
-        with _BAKING_GUARD:
-            if d_path in _BAKING_INFLIGHT:
-                return None
-            _BAKING_INFLIGHT.add(d_path)
-
-        tmp_path = f"{d_path}.{threading.get_ident()}.tmp"
-        try:
-            os.makedirs(DSP_DISK_CACHE_DIR, exist_ok=True)
-            mixer_info = pygame.mixer.get_init()
-            target_sr = mixer_info[0] if mixer_info else DEFAULT_SAMPLE_RATE
-            target_ch = mixer_info[2] if mixer_info else DEFAULT_CHANNELS
-
-            board = _build_music_pedalboard(preset=eff_preset, custom_params=custom_arg)
-            if board is None:
-                return None
-
-            with AudioFile(resolved) as src_af:
-                reader_ctx = src_af.resampled_to(target_sr) if src_af.samplerate != target_sr else None
-                af = reader_ctx.__enter__() if reader_ctx is not None else src_af
-                try:
-                    with wave.open(tmp_path, "wb") as wf:
-                        wf.setnchannels(target_ch)
-                        wf.setsampwidth(2)
-                        wf.setframerate(target_sr)
-
-                        is_first_chunk = True
-                        while af.tell() < af.frames:
-                            chunk = af.read(STREAM_CHUNK_FRAMES)
-                            if chunk is None or chunk.size == 0:
-                                break
-                            if chunk.ndim == 1:
-                                chunk = chunk[np.newaxis, :]
-                            if chunk.shape[0] == 1 and target_ch == 2:
-                                chunk = np.vstack([chunk, chunk])
-                            elif chunk.shape[0] > target_ch:
-                                chunk = chunk[:target_ch, :]
-
-                            processed = board(chunk, target_sr, reset=is_first_chunk)
-                            is_first_chunk = False
-
-                            clipped = np.clip(processed, -1.0, 1.0)
-                            interleaved = np.ascontiguousarray(clipped.T)
-                            pcm_i16 = (interleaved * 32767.0).astype(np.int16)
-                            wf.writeframes(pcm_i16.tobytes())
-
-                            # Beri ruang CPU ke main thread 60 FPS
-                            if yield_for_fps:
-                                time.sleep(0.002)
-                finally:
-                    if reader_ctx is not None:
-                        reader_ctx.__exit__(None, None, None)
-
-            os.replace(tmp_path, d_path)
-            _prune_disk_cache_if_needed()
-            return d_path
-        except Exception as e:
-            print(f"[MusicManager] Warning Pedalboard stream bake '{track.name}': {e}")
-            try:
-                if os.path.isfile(tmp_path):
-                    os.remove(tmp_path)
-            except Exception:
-                pass
-            return None
-        finally:
-            with _BAKING_GUARD:
-                _BAKING_INFLIGHT.discard(d_path)
-
-    def _bake_single_track_async(self, track: MusicTrack, preset_override: Optional[str] = None):
-        """Memproses 1 lagu aktif saja di background (hemat CPU & RAM)."""
-        if not self.is_pedalboard_active() or not self._enable_disk_cache:
-            return
-        t = threading.Thread(
-            target=self._bake_track_to_disk_chunked,
-            args=(track, preset_override, True),
-            name=f"BakeMusic_{track.key_name}",
-            daemon=True,
-        )
-        t.start()
-
-    def set_dsp_enabled(self, enabled: bool, reprocess_active: bool = True):
-        new_state = bool(enabled and HAS_PEDALBOARD)
-        if self._dsp_enabled == new_state:
-            return
-        self._dsp_enabled = new_state
-        if reprocess_active and self.current_key and self.is_playing():
-            self._hot_swap_active_dsp(keep_position=True)
-
-    def set_dsp_preset(
-        self,
-        preset: str,
-        custom_params: Optional[Dict[str, Any]] = None,
-        keep_position: bool = True,
-    ):
-        """
-        Mengubah preset DSP Pedalboard (misal `'muffled'` saat pause, `'combat'` saat resume).
-        Jika file WAV preset sudah ada di disk, langsung di-swap instan; jika belum,
-        di-bake secara ringan tanpa memblokir 60 FPS.
-        """
-        new_preset = str(preset or "master").strip().lower()
-        if new_preset == self._dsp_preset and custom_params == self._custom_dsp_params:
-            return
-
-        self._dsp_preset = new_preset
-        self._custom_dsp_params = dict(custom_params) if isinstance(custom_params, dict) else None
-
-        if self.is_pedalboard_active() and self.current_key and self.is_playing():
-            self._hot_swap_active_dsp(keep_position=keep_position)
-
-    def _get_estimated_position_sec(self) -> float:
-        if not pygame.mixer.get_init():
-            return self._play_offset_sec
-        pos_ms = pygame.mixer.music.get_pos()
-        if pos_ms < 0:
-            return self._play_offset_sec
-        total = self._play_offset_sec + (pos_ms / 1000.0)
-        if self._current_duration_sec > 0.1 and self._current_loop:
-            return total % self._current_duration_sec
-        return total
-
-    def _hot_swap_active_dsp(self, keep_position: bool = True):
-        if not self.current_track or not pygame.mixer.get_init():
-            return
-
-        resolved = self.current_track.resolved_path or _resolve_music_path(self.current_track.url)
-        if not os.path.isfile(resolved):
-            return
-
-        target_path = resolved
-        duration_sec = 0.0
-
-        if self.is_pedalboard_active() and self._enable_disk_cache:
-            eff_preset, _custom_arg, sig = self._make_dsp_signature(self.current_track)
-            d_path = _disk_cache_path(resolved, sig)
-            if d_path and os.path.isfile(d_path) and os.path.getsize(d_path) > 44:
-                target_path = d_path
-                duration_sec = _wav_duration_from_file(d_path)
-            else:
-                self._bake_single_track_async(self.current_track, preset_override=eff_preset)
-                return
-
-        pos_sec = self._get_estimated_position_sec() if keep_position else 0.0
-        try:
-            self._current_duration_sec = duration_sec
-            pygame.mixer.music.load(target_path)
-
-            effective_vol = max(0.0, min(1.0, self.volume * self.current_track.volume_scale))
-            pygame.mixer.music.set_volume(effective_vol)
-            loops_val = -1 if self._current_loop else 0
-
-            try:
-                pygame.mixer.music.play(loops=loops_val, start=max(0.0, pos_sec), fade_ms=90)
-                self._play_offset_sec = max(0.0, pos_sec)
-            except Exception:
-                pygame.mixer.music.play(loops=loops_val, fade_ms=90)
-                self._play_offset_sec = 0.0
-        except Exception as e:
-            print(f"[MusicManager] Warning saat hot-swap DSP: {e}")
 
     # ==========================================================================
     # DATABASE SEEDING & PARSING
@@ -935,8 +698,6 @@ class MusicManager:
             "title": t.display_title,
             "credits": t.credits,
             "formatted": t.formatted_banner,
-            "dsp_preset": self._dsp_preset,
-            "pedalboard_active": self.is_pedalboard_active(),
             "is_playing": self.is_playing(),
             "is_paused": self._is_paused,
         }
@@ -989,26 +750,18 @@ class MusicManager:
                 print(f"[MusicManager] Warning listener error: {e}")
 
     def preload_tracks(self, category: Optional[str] = None):
-        """Pre-bake kategori tertentu ke disk cache dengan puncak RAM < 2 MB."""
+        """Memvalidasi file audio trek kategori tertentu."""
         targets = self.get_tracks_by_category(category) if category else self.get_all_tracks()
         for track in targets:
-            self._bake_track_to_disk_chunked(
-                track,
-                preset_override=self._default_preset_for_track(track),
-                yield_for_fps=False,
-            )
+            resolved = track.resolved_path or _resolve_music_path(track.url)
+            track.resolved_path = resolved
+            track.file_exists = os.path.isfile(resolved)
 
-    def clear_cache(self, clear_disk: bool = False):
-        CacheEngine.clear_audio_dsp_cache("music")
-        if clear_disk and os.path.isdir(DSP_DISK_CACHE_DIR):
-            for fname in os.listdir(DSP_DISK_CACHE_DIR):
-                try:
-                    os.remove(os.path.join(DSP_DISK_CACHE_DIR, fname))
-                except Exception:
-                    pass
+    def clear_cache(self):
+        self._cleanup_fading_streams()
 
     # ==========================================================================
-    # PLAYBACK & PLAYLIST ENGINE (DISK-STREAMED, 0-DELAY, ~0 MB RAM)
+    # PLAYBACK & PLAYLIST ENGINE (SOLOUD WAVSTREAM)
     # ==========================================================================
     def play(
         self,
@@ -1016,18 +769,11 @@ class MusicManager:
         loop: Optional[bool] = None,
         fade_ms: Optional[int] = None,
         force_restart: bool = False,
-        dsp_preset: Optional[str] = None,
-        custom_dsp: Optional[Dict[str, Any]] = None,
     ) -> bool:
         track_meta = self.resolve_track(key)
         if not track_meta:
             print(f"[MusicManager] Warning: Track '{key}' tidak ditemukan di database musik!")
             return False
-
-        if dsp_preset is not None:
-            self._dsp_preset = str(dsp_preset).strip().lower()
-        if custom_dsp is not None:
-            self._custom_dsp_params = dict(custom_dsp)
 
         canonical_key = track_meta.name
         if not force_restart and self.current_key == canonical_key and self.is_playing():
@@ -1040,7 +786,9 @@ class MusicManager:
         elif canonical_key in self._playlist:
             self._playlist_index = self._playlist.index(canonical_key)
 
-        if not pygame.mixer.get_init():
+        soloud_mod = get_soloud_module()
+        engine = self._ensure_engine()
+        if engine is None or soloud_mod is None:
             self.current_key = canonical_key
             self.current_track = track_meta
             self._emit_track_changed()
@@ -1051,43 +799,43 @@ class MusicManager:
             print(f"[MusicManager] Warning: File audio '{resolved}' tidak ditemukan.")
             return False
 
-        # Tentukan file path yang di-stream langsung dari disk oleh SDL_mixer
-        play_path = resolved
-        duration_sec = 0.0
-
-        if self.is_pedalboard_active() and self._enable_disk_cache:
-            eff_preset, _custom_arg, sig = self._make_dsp_signature(track_meta)
-            d_path = _disk_cache_path(resolved, sig)
-            if d_path and os.path.isfile(d_path) and os.path.getsize(d_path) > 44:
-                play_path = d_path
-                duration_sec = _wav_duration_from_file(d_path)
-            else:
-                # Putar OGG asli langsung (0 ms delay, 60 FPS utuh), lalu bake 1 lagu ini ke disk
-                self._bake_single_track_async(track_meta, preset_override=eff_preset)
-
         fade_time = self.fade_ms if fade_ms is None else max(0, int(fade_ms))
+        fade_sec = fade_time / 1000.0
         use_loop = track_meta.default_loop if loop is None else bool(loop)
 
         try:
-            if pygame.mixer.music.get_busy():
-                pygame.mixer.music.stop()
+            self._cleanup_fading_streams()
 
-            self._current_duration_sec = duration_sec
-            self._current_loop = use_loop
-            self._play_offset_sec = 0.0
+            if self._voice_handle and engine.is_valid_voice_handle(self._voice_handle):
+                if fade_sec > 0.0 and self._active_stream is not None:
+                    engine.fade_volume(self._voice_handle, 0.0, fade_sec)
+                    engine.schedule_stop(self._voice_handle, fade_sec)
+                    self._fading_streams.append((self._voice_handle, self._active_stream, self._active_filter))
+                else:
+                    engine.stop(self._voice_handle)
 
-            # Stream langsung dari path file (tidak menyalin megabita ke RAM Python)
-            pygame.mixer.music.load(play_path)
+            stream = soloud_mod.WavStream()
+            err = stream.load(resolved)
+            if err != 0:
+                print(f"[MusicManager] Warning: SoLoud gagal memuat '{resolved}' (kode: {err}).")
+                return False
 
+            stream.set_looping(1 if use_loop else 0)
+            self._apply_dsp_to_stream(stream)
             effective_vol = max(0.0, min(1.0, self.volume * track_meta.volume_scale))
-            pygame.mixer.music.set_volume(effective_vol)
-            loops_val = -1 if use_loop else 0
 
-            if fade_time > 0:
-                pygame.mixer.music.play(loops=loops_val, fade_ms=fade_time)
+            if fade_sec > 0.0:
+                handle = engine.play_background(stream, aVolume=0.0)
+                engine.fade_volume(handle, effective_vol, fade_sec)
             else:
-                pygame.mixer.music.play(loops=loops_val)
+                handle = engine.play_background(stream, aVolume=effective_vol)
 
+            engine.set_looping(handle, 1 if use_loop else 0)
+            engine.set_protect_voice(handle, 1)
+
+            self._active_stream = stream
+            self._voice_handle = handle
+            self._current_loop = use_loop
             self.current_key = canonical_key
             self.current_track = track_meta
             self._is_paused = False
@@ -1097,6 +845,9 @@ class MusicManager:
             print(f"[MusicManager] Warning: Gagal memutar '{track_meta.url}': {e}")
             self.current_key = None
             self.current_track = None
+            self._active_stream = None
+            self._active_filter = None
+            self._voice_handle = 0
             self._emit_track_changed()
             return False
 
@@ -1107,27 +858,14 @@ class MusicManager:
         loop: bool = True,
         fade_ms: Optional[int] = None,
         keep_if_already_in_category: bool = False,
-        dsp_preset: Optional[str] = None,
     ) -> bool:
         tracks = self.get_tracks_by_category(category)
         if not tracks:
             print(f"[MusicManager] Warning: Kategori musik '{category}' kosong atau tidak ditemukan.")
             return False
 
-        if dsp_preset is None:
-            norm_cat = _normalize_token(category)
-            if norm_cat == "lobby":
-                dsp_preset = "lobby"
-            elif norm_cat == "credits":
-                dsp_preset = "credits"
-            elif norm_cat.startswith("chapter"):
-                dsp_preset = "combat"
-            else:
-                dsp_preset = "master"
-
         canons = [t.name for t in tracks]
         if keep_if_already_in_category and self.current_key in canons and self.is_playing():
-            self.set_dsp_preset(dsp_preset, keep_position=True)
             return True
 
         self._playlist = list(canons)
@@ -1135,7 +873,7 @@ class MusicManager:
             random.shuffle(self._playlist)
         self._playlist_index = 0
         self._playlist_loop = loop
-        return self.play(self._playlist[0], loop=loop, fade_ms=fade_ms, dsp_preset=dsp_preset)
+        return self.play(self._playlist[0], loop=loop, fade_ms=fade_ms)
 
     def play_for_campaign(self, campaign_item: Dict[str, Any], fade_ms: Optional[int] = None) -> bool:
         if not isinstance(campaign_item, dict):
@@ -1143,18 +881,11 @@ class MusicManager:
 
         schema = campaign_item.get("schema") if isinstance(campaign_item.get("schema"), dict) else {}
 
-        explicit_dsp: Optional[str] = None
-        for src in (schema, campaign_item):
-            raw_dsp = src.get("DSP") or src.get("dsp")
-            if isinstance(raw_dsp, str) and raw_dsp.strip():
-                explicit_dsp = raw_dsp.strip().lower()
-                break
-
         for src in (schema, campaign_item):
             for key in ("Music", "BGM", "music", "bgm", "Soundtrack"):
                 val = src.get(key)
                 if isinstance(val, str) and val.strip():
-                    if self.play(val.strip(), fade_ms=fade_ms, dsp_preset=explicit_dsp):
+                    if self.play(val.strip(), fade_ms=fade_ms):
                         return True
 
         cat_candidates: List[str] = []
@@ -1190,17 +921,16 @@ class MusicManager:
                 key_candidates.append(raw_k.strip())
 
         for cat in cat_candidates:
-            target_dsp = explicit_dsp or ("combat" if _normalize_token(cat).startswith("chapter") else "master")
             for k in key_candidates:
-                if self.play(f"{cat}.{k}", fade_ms=fade_ms, dsp_preset=target_dsp):
+                if self.play(f"{cat}.{k}", fade_ms=fade_ms):
                     return True
 
         for k in key_candidates:
-            if self.play(k, fade_ms=fade_ms, dsp_preset=explicit_dsp):
+            if self.play(k, fade_ms=fade_ms):
                 return True
 
         for cat in cat_candidates:
-            if self.play_category(cat, shuffle=False, loop=True, fade_ms=fade_ms, dsp_preset=explicit_dsp):
+            if self.play_category(cat, shuffle=False, loop=True, fade_ms=fade_ms):
                 return True
 
         return False
@@ -1238,52 +968,80 @@ class MusicManager:
         return self.play(self._playlist[prev_idx], loop=loop, fade_ms=fade_ms, force_restart=True)
 
     def pause(self):
-        if pygame.mixer.get_init() and pygame.mixer.music.get_busy():
-            pygame.mixer.music.pause()
+        engine = self._ensure_engine()
+        if engine is not None and self._voice_handle and engine.is_valid_voice_handle(self._voice_handle):
+            engine.set_pause(self._voice_handle, 1)
             self._is_paused = True
 
     def resume(self):
-        if pygame.mixer.get_init() and self._is_paused:
-            pygame.mixer.music.unpause()
+        engine = self._ensure_engine()
+        if engine is not None and self._is_paused and self._voice_handle and engine.is_valid_voice_handle(self._voice_handle):
+            engine.set_pause(self._voice_handle, 0)
             self._is_paused = False
 
     def is_playing(self) -> bool:
-        return bool(pygame.mixer.get_init() and pygame.mixer.music.get_busy() and not self._is_paused)
+        if not self._voice_handle or self._is_paused:
+            return False
+        engine = self._ensure_engine()
+        if engine is None:
+            return False
+        return bool(engine.is_valid_voice_handle(self._voice_handle))
+
+    def get_position_sec(self) -> float:
+        if not self._voice_handle:
+            return 0.0
+        engine = self._ensure_engine()
+        if engine is None or not engine.is_valid_voice_handle(self._voice_handle):
+            return 0.0
+        return float(engine.get_stream_position(self._voice_handle))
 
     def stop(self, fade_ms: Optional[int] = None):
         fade_time = self.fade_ms if fade_ms is None else max(0, int(fade_ms))
-        if pygame.mixer.get_init() and pygame.mixer.music.get_busy():
-            if fade_time > 0:
-                pygame.mixer.music.fadeout(fade_time)
+        fade_sec = fade_time / 1000.0
+        engine = self._ensure_engine()
+
+        if engine is not None and self._voice_handle and engine.is_valid_voice_handle(self._voice_handle):
+            if fade_sec > 0.0 and self._active_stream is not None:
+                engine.fade_volume(self._voice_handle, 0.0, fade_sec)
+                engine.schedule_stop(self._voice_handle, fade_sec)
+                self._fading_streams.append((self._voice_handle, self._active_stream, self._active_filter))
             else:
-                pygame.mixer.music.stop()
+                engine.stop(self._voice_handle)
+
+        self._voice_handle = 0
+        self._active_stream = None
+        self._active_filter = None
         self.current_key = None
         self.current_track = None
         self._is_paused = False
-        self._play_offset_sec = 0.0
         self._emit_track_changed()
 
     def set_volume(self, volume: float):
         self.volume = max(0.0, min(1.0, float(volume)))
-        if pygame.mixer.get_init():
+        if not self._voice_handle:
+            return
+        engine = self._ensure_engine()
+        if engine is not None and engine.is_valid_voice_handle(self._voice_handle):
             scale = self.current_track.volume_scale if self.current_track else 1.0
-            pygame.mixer.music.set_volume(max(0.0, min(1.0, self.volume * scale)))
+            engine.set_volume(self._voice_handle, max(0.0, min(1.0, self.volume * scale)))
 
     # ==========================================================================
     # FRAME UPDATE & NOW-PLAYING OVERLAY DELEGATION
     # ==========================================================================
     def update(self, dt: float):
         self.overlay.update(dt)
+        self._cleanup_fading_streams()
 
         if (
             self.current_track is not None
             and not self._is_paused
             and not self._playlist_loop
             and len(self._playlist) > 1
-            and pygame.mixer.get_init()
-            and not pygame.mixer.music.get_busy()
+            and self._voice_handle
         ):
-            self.next_track(loop=False)
+            engine = self._ensure_engine()
+            if engine is not None and not engine.is_valid_voice_handle(self._voice_handle):
+                self.next_track(loop=False)
 
     def handle_overlay_event(self, event: pygame.event.Event) -> bool:
         return self.overlay.handle_event(event)
