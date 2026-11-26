@@ -6,9 +6,14 @@ goto :eof
 from pathlib import Path
 import os, shutil
 
-IGNORE = {'.git', '.venv', 'venv', '__pycache__', '.uv', 'build', 'dist', '.ruff_cache', '.pytest_cache', 'Codebase'}
-EXTS = {'.py', '.glsl', '.vert', '.frag', '.json', '.toml'}
-MAX_LINES = 8000
+IGNORE_DIRS = {
+    '.git', '.venv', 'venv', '__pycache__', '.uv',
+    'build', 'dist', '.ruff_cache', '.pytest_cache',
+    'Codebase', 'Libraries', 'Assets', 'Seeder'
+}
+IGNORE_FILES = {'codebase_map.md', 'SpriteMapper.py'}
+EXTS = {'.py', '.glsl', '.vert', '.frag', '.toml'}
+MAX_LINES = 6500
 
 out_dir = Path('Codebase')
 if out_dir.exists():
@@ -17,41 +22,41 @@ out_dir.mkdir()
 
 files = []
 for root, dirs, fnames in os.walk('.'):
-    dirs[:] = sorted(d for d in dirs if d not in IGNORE and not d.startswith('.'))
+    dirs[:] = sorted(d for d in dirs if d not in IGNORE_DIRS and not d.startswith('.'))
     for f in sorted(fnames):
+        if f in IGNORE_FILES or f == '__init__.py' and Path(root) != Path('src/collectiveconciousness'):
+            continue
         p = Path(root, f)
-        if p.suffix.lower() in EXTS and f != 'codebase_map.md':
-            files.append(p.relative_to('.'))
+        if p.suffix.lower() in EXTS:
+            content = p.read_text(encoding='utf-8', errors='ignore').strip()
+            if content:
+                files.append((p.relative_to('.'), content))
 
-part = 1
+chunks = []
+cur_chunk = []
 cur_lines = 0
-out = None
 
-def start_part(idx):
-    f_out = open(out_dir / f'codebase_{idx:02d}.md', 'w', encoding='utf-8')
-    lines = 0
-    if idx == 1:
-        tree = '# File Tree\n```text\n' + '\n'.join(f.as_posix() for f in files) + '\n```\n\n'
-        f_out.write(tree)
-        lines = tree.count('\n')
-    return f_out, lines
-
-out, cur_lines = start_part(part)
-
-for f in files:
-    content = f.read_text(encoding='utf-8', errors='ignore')
-    block = f'## `{f.as_posix()}`\n```{f.suffix.lstrip(".")}\n{content}\n```\n\n'
+for rel_path, content in files:
+    block = f'## `{rel_path.as_posix()}`\n```{rel_path.suffix.lstrip(".")}\n{content}\n```\n\n'
     block_lines = block.count('\n')
 
-    if cur_lines > 0 and cur_lines + block_lines > MAX_LINES:
-        out.close()
-        part += 1
-        out, cur_lines = start_part(part)
+    if cur_chunk and cur_lines + block_lines > MAX_LINES:
+        chunks.append(cur_chunk)
+        cur_chunk = []
+        cur_lines = 0
 
-    out.write(block)
+    cur_chunk.append((rel_path.as_posix(), block))
     cur_lines += block_lines
 
-if out:
-    out.close()
+if cur_chunk:
+    chunks.append(cur_chunk)
 
-print(f'Packed {len(files)} files into {part} markdown file(s) inside Codebase/')
+for idx, chunk in enumerate(chunks, start=1):
+    with open(out_dir / f'codebase_{idx:02d}.md', 'w', encoding='utf-8') as out:
+        if idx == 1:
+            out.write('# Full Repository File Tree\n```text\n' + '\n'.join(p.as_posix() for p, _ in files) + '\n```\n\n')
+        out.write(f'# Part {idx}/{len(chunks)} Contents\n```text\n' + '\n'.join(name for name, _ in chunk) + '\n```\n\n')
+        for _, block in chunk:
+            out.write(block)
+
+print(f'Packed {len(files)} active files into {len(chunks)} markdown file(s) inside Codebase/')
