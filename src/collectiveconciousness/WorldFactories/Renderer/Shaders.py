@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-SHADOW_MAP_SIZE = 2048
+SHADOW_MAP_SIZE = 512
 
 SKYBOX_VERT_SHADER = """
 #version 330
@@ -156,7 +156,7 @@ void main() {
 }
 """
 
-SCENE_FRAG_SHADER = """
+_SCENE_FRAG_SHADER_TEMPLATE = """
 #version 330
 uniform sampler2D u_tex;
 uniform sampler2D u_shadow_map;
@@ -176,42 +176,41 @@ in vec4 v_shadow_coord;
 
 out vec4 f_color;
 
-float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
+const float INV_SHADOW_MAP_SIZE = __INV_SHADOW_MAP_SIZE__;
 
 float value_noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+
+    vec4 corners = vec4(i.x, i.x + 1.0, i.x, i.x + 1.0) * 123.34
+                 + vec4(i.y, i.y, i.y + 1.0, i.y + 1.0) * 456.21;
+    vec4 h = fract(corners * 0.1031);
+    h += dot(h, h.wzxy + 33.33);
+    vec4 rnd = fract((h.xxyz + h.yzzw) * h.zywx);
+
+    vec2 mx = mix(rnd.xz, rnd.yw, f.x);
+    return mix(mx.x, mx.y, f.y);
 }
 
-float calc_shadow(vec4 shadow_coord, vec3 N, vec3 L) {
+float calc_shadow(vec4 shadow_coord, float cos_theta) {
     vec3 proj = shadow_coord.xyz / max(0.0001, shadow_coord.w);
     proj = proj * 0.5 + 0.5;
     if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
         return 0.0;
     }
 
-    float cos_theta = clamp(dot(N, L), 0.0, 1.0);
-    float bias = max(0.0012, 0.0042 * (1.0 - cos_theta));
+    float bias = max(0.0018, 0.0055 * (1.0 - cos_theta));
+    float depth_ref = proj.z - bias;
 
-    vec2 texel_size = 1.0 / vec2(textureSize(u_shadow_map, 0));
+    // 4-tap Rotated Grid (RGSS) PCF + cel smoothstep untuk bayangan kartun yang ringan
+    vec2 t = vec2(INV_SHADOW_MAP_SIZE * 1.15);
     float shadow = 0.0;
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            float pcf_depth = texture(u_shadow_map, proj.xy + vec2(x, y) * texel_size).r;
-            shadow += (proj.z - bias > pcf_depth) ? 1.0 : 0.0;
-        }
-    }
-    shadow /= 9.0;
+    shadow += (depth_ref > texture(u_shadow_map, proj.xy + vec2(-0.375 * t.x,  0.125 * t.y)).r) ? 1.0 : 0.0;
+    shadow += (depth_ref > texture(u_shadow_map, proj.xy + vec2( 0.125 * t.x,  0.375 * t.y)).r) ? 1.0 : 0.0;
+    shadow += (depth_ref > texture(u_shadow_map, proj.xy + vec2( 0.375 * t.x, -0.125 * t.y)).r) ? 1.0 : 0.0;
+    shadow += (depth_ref > texture(u_shadow_map, proj.xy + vec2(-0.125 * t.x, -0.375 * t.y)).r) ? 1.0 : 0.0;
+    shadow = smoothstep(0.15, 0.85, shadow * 0.25);
 
     vec2 edge_fade = smoothstep(vec2(0.0), vec2(0.04), proj.xy) * smoothstep(vec2(0.0), vec2(0.04), vec2(1.0) - proj.xy);
     return shadow * edge_fade.x * edge_fade.y;
@@ -256,7 +255,8 @@ void main() {
         float foot_ao = mix(0.74, 1.06, smoothstep(0.0, 0.24, v_uv.y));
         vec3 rim = u_light_color * (rim_edge * 0.28 * top_light);
 
-        float env_shadow = calc_shadow(v_shadow_coord, normalize(v_normal), normalize(u_sun_dir));
+        float sp_cos = clamp(dot(normalize(v_normal), normalize(u_sun_dir)), 0.0, 1.0);
+        float env_shadow = calc_shadow(v_shadow_coord, sp_cos);
         float env_shade = mix(1.0, 0.76, env_shadow);
 
         vec3 lit_sprite = (base_rgb * v_color.rgb * foot_ao * env_shade) + rim * (1.0 - env_shadow * 0.5);
@@ -268,7 +268,7 @@ void main() {
     vec3 N = normalize(v_normal);
     vec3 L_sun = normalize(u_sun_dir);
     float ndotl = max(dot(N, L_sun), 0.0);
-    float shadow_factor = calc_shadow(v_shadow_coord, N, L_sun);
+    float shadow_factor = (ndotl > 0.001) ? calc_shadow(v_shadow_coord, ndotl) : 1.0;
 
     vec2 grain_coord = (abs(N.y) > 0.5) ? v_world_pos.xz * 2.4 : vec2(v_world_pos.x * 2.0, v_world_pos.y * 2.4);
     float n1 = value_noise(grain_coord);
@@ -299,6 +299,10 @@ void main() {
 }
 """
 
+SCENE_FRAG_SHADER = _SCENE_FRAG_SHADER_TEMPLATE.replace(
+    "__INV_SHADOW_MAP_SIZE__", f"{1.0 / float(SHADOW_MAP_SIZE):.8f}"
+)
+
 POST_VERT_SHADER = """
 #version 330
 in vec2 in_pos;
@@ -328,20 +332,20 @@ void main() {
     vec3 col = texture(u_scene, v_uv).rgb;
 
     vec2 texel = 1.0 / max(vec2(1.0), u_resolution);
-    vec3 glow = vec3(0.0);
-    float radii[2] = float[2](3.2, 8.0);
-    for (int r = 0; r < 2; r++) {
-        float rad = radii[r];
-        glow += texture(u_scene, v_uv + vec2( rad,  0.0) * texel).rgb;
-        glow += texture(u_scene, v_uv + vec2(-rad,  0.0) * texel).rgb;
-        glow += texture(u_scene, v_uv + vec2( 0.0,  rad) * texel).rgb;
-        glow += texture(u_scene, v_uv + vec2( 0.0, -rad) * texel).rgb;
-        glow += texture(u_scene, v_uv + vec2( rad,  rad) * texel * 0.7).rgb;
-        glow += texture(u_scene, v_uv + vec2(-rad,  rad) * texel * 0.7).rgb;
-        glow += texture(u_scene, v_uv + vec2( rad, -rad) * texel * 0.7).rgb;
-        glow += texture(u_scene, v_uv + vec2(-rad, -rad) * texel * 0.7).rgb;
-    }
-    glow /= 16.0;
+    vec2 d_in = texel * 2.35;
+    vec2 d_out = texel * 7.80;
+
+    // 8-tap rotated dual-ring bloom (bilinear hardware-filtered)
+    vec3 glow = texture(u_scene, v_uv + vec2( d_in.x,  d_in.y)).rgb;
+    glow += texture(u_scene, v_uv + vec2(-d_in.x,  d_in.y)).rgb;
+    glow += texture(u_scene, v_uv + vec2( d_in.x, -d_in.y)).rgb;
+    glow += texture(u_scene, v_uv + vec2(-d_in.x, -d_in.y)).rgb;
+    glow += texture(u_scene, v_uv + vec2( d_out.x, 0.0)).rgb;
+    glow += texture(u_scene, v_uv + vec2(-d_out.x, 0.0)).rgb;
+    glow += texture(u_scene, v_uv + vec2(0.0,  d_out.y)).rgb;
+    glow += texture(u_scene, v_uv + vec2(0.0, -d_out.y)).rgb;
+    glow *= 0.125;
+
     float lum = dot(glow, vec3(0.299, 0.587, 0.114));
     vec3 bloom = max(vec3(0.0), glow - vec3(u_bloom_threshold)) * (u_bloom_intensity * 1.55 + 0.08 * sin(u_time * 2.2));
     col += bloom * smoothstep(u_bloom_threshold - 0.10, 0.92, lum);

@@ -88,3 +88,5 @@ Thumbs.db
 /src/collectiveconciousness/Assets/.dsp_cache
 /Codebase
 *.db
+*.db-shm
+*.db-wal

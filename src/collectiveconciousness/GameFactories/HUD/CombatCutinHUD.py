@@ -5,7 +5,12 @@ import random
 import pygame
 from typing import Any, Dict, List, Optional, Tuple
 
-from ...Factories.UIFactory import AssetCache, RenderCache, draw_corner_brackets
+from ...Factories.UIFactory import (
+    AssetCache,
+    RenderCache,
+    draw_corner_brackets,
+    get_gl_renderer,
+)
 from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
 
 
@@ -21,7 +26,190 @@ class CombatCutinHUD:
         self._cutin_flash_surf: Optional[pygame.Surface] = None
         self._cutin_epicenter: Tuple[float, float] = (0.0, 0.0)
         self._ace_emblem_cache: Dict[int, pygame.Surface] = {}
+        self._chevron_strip_cache: Dict[Tuple[int, int, int], pygame.Surface] = {}
+        self._sheen_quad_cache: Dict[Tuple[int, int], pygame.Surface] = {}
+        self._white_px_surf: Optional[pygame.Surface] = None
+        self._white_ring_surf: Optional[pygame.Surface] = None
+        self._slash_diamond_surf: Optional[pygame.Surface] = None
 
+    # ==========================================================================
+    # MODERNGL GPU-DIRECT HELPERS & SHAPE CACHES
+    # ==========================================================================
+    def _get_white_px(self) -> pygame.Surface:
+        if self._white_px_surf is None:
+            s = pygame.Surface((2, 2), pygame.SRCALPHA)
+            s.fill((255, 255, 255, 255))
+            self._white_px_surf = s
+        return self._white_px_surf
+
+    def _get_white_ring(self) -> pygame.Surface:
+        if self._white_ring_surf is None:
+            sz = 256
+            s = pygame.Surface((sz, sz), pygame.SRCALPHA)
+            pygame.draw.circle(s, (255, 255, 255, 255), (sz // 2, sz // 2), 120, width=6)
+            self._white_ring_surf = s
+        return self._white_ring_surf
+
+    def _get_slash_diamond(self) -> pygame.Surface:
+        if self._slash_diamond_surf is None:
+            w, h = 256, 32
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.polygon(
+                s,
+                (255, 255, 255, 255),
+                [(0, h * 0.5), (w * 0.5, 0), (w, h * 0.5), (w * 0.5, h)],
+            )
+            self._slash_diamond_surf = s
+        return self._slash_diamond_surf
+
+    def _get_cached_chevron_strip(self, total_w: int, h: int, stripe_w: int) -> pygame.Surface:
+        key = (total_w, h, stripe_w)
+        cached = self._chevron_strip_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._chevron_strip_cache) > 16:
+            self._chevron_strip_cache.clear()
+        strip = pygame.Surface((total_w, h), pygame.SRCALPHA)
+        period = stripe_w * 2
+        for sx in range(-period - h, total_w + period, period):
+            pts = [
+                (sx, h),
+                (sx + h, 0),
+                (sx + h + stripe_w, 0),
+                (sx + stripe_w, h),
+            ]
+            pygame.draw.polygon(strip, (255, 255, 255, 255), pts)
+        self._chevron_strip_cache[key] = strip
+        return strip
+
+    def _get_cached_sheen_quad(self, h: int, step_idx: int) -> pygame.Surface:
+        key = (h, step_idx)
+        cached = self._sheen_quad_cache.get(key)
+        if cached is not None:
+            return cached
+        w = 96
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.polygon(
+            s,
+            (255, 255, 255, 255),
+            [(36, 0), (84, 0), (48, h), (0, h)],
+        )
+        self._sheen_quad_cache[key] = s
+        return s
+
+    def _gl_draw_solid_rect(
+        self,
+        gl: Any,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        color: Tuple[int, ...],
+        alpha_mult: float = 1.0,
+    ):
+        if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.002:
+            return
+        tex = gl.surface_to_texture(self._get_white_px(), cache_key=("cutin_white_px",))
+        tint = (color[0], color[1], color[2], color[3] if len(color) >= 4 else 255)
+        gl.draw_texture(tex, float(x), float(y), float(w), float(h), tint=tint, alpha_mult=alpha_mult)
+
+    def _gl_draw_ring(
+        self,
+        gl: Any,
+        cx: float,
+        cy: float,
+        radius: float,
+        color: Tuple[int, ...],
+        alpha_mult: float = 1.0,
+    ):
+        if radius <= 1.0 or alpha_mult <= 0.002:
+            return
+        tex = gl.surface_to_texture(self._get_white_ring(), cache_key=("cutin_white_ring",))
+        d = float(radius) * 2.0
+        tint = (color[0], color[1], color[2], color[3] if len(color) >= 4 else 255)
+        gl.draw_texture(tex, float(cx) - radius, float(cy) - radius, d, d, tint=tint, alpha_mult=alpha_mult)
+
+    @staticmethod
+    def _gl_draw_rotated_texture(
+        gl: Any,
+        tex: Any,
+        center: Tuple[float, float],
+        base_w: float,
+        base_h: float,
+        angle_deg: float = 0.0,
+        scale_x: float = 1.0,
+        scale_y: Optional[float] = None,
+        alpha_mult: float = 1.0,
+        tint: Tuple[int, ...] = (255, 255, 255, 255),
+    ):
+        sy = scale_x if scale_y is None else scale_y
+        w = float(base_w) * float(scale_x)
+        h = float(base_h) * float(sy)
+        if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.002:
+            return
+        cx, cy = float(center[0]), float(center[1])
+        x = cx - w * 0.5
+        y = cy - h * 0.5
+        rot_rad = -math.radians(float(angle_deg))
+        a = (tint[3] / 255.0) if len(tint) >= 4 else 1.0
+        norm_fill = (
+            tint[0] / 255.0,
+            tint[1] / 255.0,
+            tint[2] / 255.0,
+            max(0.0, min(1.0, a * float(alpha_mult))),
+        )
+        if hasattr(gl, "_push_instance"):
+            gl._push_instance(
+                tex=tex,
+                rect=(x, y, w, h),
+                uv=(0.0, 0.0, 1.0, 1.0),
+                fill=norm_fill,
+                border=(0.0, 0.0, 0.0, 0.0),
+                params=(0.0, 0.0, 1.0, 0.0),
+                extra=(0.0, rot_rad, 0.0, 0.0),
+            )
+        else:
+            gl.draw_texture(tex, x, y, w, h, tint=tint, alpha_mult=alpha_mult)
+
+    @staticmethod
+    def _draw_text(
+        surf: pygame.Surface,
+        gl: Any,
+        text: str,
+        x: int,
+        y: int,
+        size: int,
+        color: Tuple[int, ...],
+        bold: bool = False,
+        max_width: Optional[int] = None,
+        alpha_mult: float = 1.0,
+    ) -> pygame.Surface:
+        txt_s = RenderCache.text(text, size=size, color=color, bold=bold, max_width=max_width)
+        if gl is not None:
+            tex = gl.surface_to_texture(
+                txt_s,
+                cache_key=("cutin_txt", text, size, tuple(color[:3]), bold, max_width),
+            )
+            gl.draw_texture(
+                tex,
+                float(x),
+                float(y),
+                float(txt_s.get_width()),
+                float(txt_s.get_height()),
+                alpha_mult=alpha_mult,
+            )
+        else:
+            if alpha_mult < 0.99:
+                txt_s.set_alpha(max(0, min(255, int(alpha_mult * 255.0))))
+                surf.blit(txt_s, (x, y))
+                txt_s.set_alpha(255)
+            else:
+                surf.blit(txt_s, (x, y))
+        return txt_s
+
+    # ==========================================================================
+    # ACE AMBUSH EMBLEM & CAUTION BANNER
+    # ==========================================================================
     @staticmethod
     def _draw_card_suit(
         surf: pygame.Surface,
@@ -189,22 +377,59 @@ class CombatCutinHUD:
         self._ace_emblem_cache[size] = emblem
         return emblem
 
-    @staticmethod
     def _draw_hazard_chevron_strip(
+        self,
         surf: pygame.Surface,
         rect: pygame.Rect,
         scroll_px: float,
         color: Tuple[int, int, int, int],
         stripe_w: int = 16,
+        max_span_w: int = 1920,
     ):
         if rect.width <= 4 or rect.height <= 2:
             return
-        strip = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+        gl = get_gl_renderer()
         period = stripe_w * 2
-        offset = int(scroll_px) % period
+        offset = float(scroll_px) % period
+
+        if gl is not None:
+            tex_w = max(max_span_w + period * 2, rect.width + period * 2)
+            strip_surf = self._get_cached_chevron_strip(tex_w, rect.height, stripe_w)
+            tex = gl.surface_to_texture(strip_surf, cache_key=("cutin_chev_strip", tex_w, rect.height, stripe_w))
+            u0 = (period - offset) / float(tex_w)
+            u1 = (period - offset + rect.width) / float(tex_w)
+            norm_fill = (
+                color[0] / 255.0,
+                color[1] / 255.0,
+                color[2] / 255.0,
+                (color[3] / 255.0) if len(color) >= 4 else 1.0,
+            )
+            if hasattr(gl, "_push_instance"):
+                gl._push_instance(
+                    tex=tex,
+                    rect=(float(rect.x), float(rect.y), float(rect.width), float(rect.height)),
+                    uv=(u0, 0.0, u1, 1.0),
+                    fill=norm_fill,
+                    border=(0.0, 0.0, 0.0, 0.0),
+                    params=(0.0, 0.0, 1.0, 0.0),
+                    extra=(0.0, 0.0, 0.0, 0.0),
+                )
+            else:
+                gl.draw_texture(
+                    tex,
+                    float(rect.x),
+                    float(rect.y),
+                    float(rect.width),
+                    float(rect.height),
+                    tint=color,
+                )
+            return
+
+        strip = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+        int_off = int(offset)
         h = rect.height
         for x in range(-period - h, rect.width + period, period):
-            sx = x + offset
+            sx = x + int_off
             pts = [
                 (sx, h),
                 (sx + h, 0),
@@ -226,6 +451,7 @@ class CombatCutinHUD:
             return
 
         sw, sh = bounds
+        gl = get_gl_renderer()
         u = max(0.0, min(1.0, elapsed / max(0.01, duration)))
 
         if u < 0.14:
@@ -251,36 +477,58 @@ class CombatCutinHUD:
         lb_h = int(sh * 0.135 * bar_expand)
         if lb_h > 2:
             lb_alpha = int(224 * alpha_mult)
-            top_lb = RenderCache.box(sw, lb_h, (8, 9, 14, lb_alpha), radius=0)
-            bot_lb = RenderCache.box(sw, lb_h, (8, 9, 14, lb_alpha), radius=0)
-            surf.blit(top_lb, (0, 0))
-            surf.blit(bot_lb, (0, sh - lb_h))
             line_col = (232, 184, 92, int(195 * alpha_mult))
-            pygame.draw.line(surf, line_col, (0, lb_h), (sw, lb_h), 2)
-            pygame.draw.line(surf, line_col, (0, sh - lb_h), (sw, sh - lb_h), 2)
+            if gl is not None:
+                self._gl_draw_solid_rect(gl, 0, 0, sw, lb_h, (8, 9, 14, lb_alpha))
+                self._gl_draw_solid_rect(gl, 0, sh - lb_h, sw, lb_h, (8, 9, 14, lb_alpha))
+                gl.draw_line((0.0, float(lb_h)), (float(sw), float(lb_h)), line_col, thickness=2.0)
+                gl.draw_line((0.0, float(sh - lb_h)), (float(sw), float(sh - lb_h)), line_col, thickness=2.0)
+            else:
+                top_lb = RenderCache.box(sw, lb_h, (8, 9, 14, lb_alpha), radius=0)
+                bot_lb = RenderCache.box(sw, lb_h, (8, 9, 14, lb_alpha), radius=0)
+                surf.blit(top_lb, (0, 0))
+                surf.blit(bot_lb, (0, sh - lb_h))
+                pygame.draw.line(surf, line_col, (0, lb_h), (sw, lb_h), 2)
+                pygame.draw.line(surf, line_col, (0, sh - lb_h), (sw, sh - lb_h), 2)
 
         emblem_sz = max(220, int(min(sw, sh) * 0.46))
         emblem_surf = self._get_cached_ace_ambush_emblem(emblem_sz)
         rot_deg = math.sin(elapsed * 2.2) * 5.5
         pulse_s = slam_scale * (1.0 + 0.025 * math.sin(elapsed * 8.5))
-        draw_emblem = pygame.transform.rotozoom(emblem_surf, rot_deg, pulse_s)
-        draw_emblem.set_alpha(int(240 * alpha_mult))
-        surf.blit(draw_emblem, draw_emblem.get_rect(center=(sw // 2, sh // 2)).topleft)
+        if gl is not None:
+            emblem_tex = gl.surface_to_texture(emblem_surf, cache_key=("cutin_ace_emblem", emblem_sz))
+            self._gl_draw_rotated_texture(
+                gl=gl,
+                tex=emblem_tex,
+                center=(sw * 0.5, sh * 0.5),
+                base_w=emblem_sz,
+                base_h=emblem_sz,
+                angle_deg=rot_deg,
+                scale_x=pulse_s,
+                alpha_mult=(240.0 / 255.0) * alpha_mult,
+            )
+        else:
+            draw_emblem = pygame.transform.rotozoom(emblem_surf, rot_deg, pulse_s)
+            draw_emblem.set_alpha(int(240 * alpha_mult))
+            surf.blit(draw_emblem, draw_emblem.get_rect(center=(sw // 2, sh // 2)).topleft)
 
         if u < 0.34:
             ring_u = u / 0.34
             ring_r = int(48 + (1.0 - (1.0 - ring_u) ** 2.2) * min(sw, sh) * 0.38)
             ring_a = int(210 * (1.0 - ring_u))
             if ring_a > 6:
-                ring_layer = pygame.Surface((ring_r * 2 + 8, ring_r * 2 + 8), pygame.SRCALPHA)
-                pygame.draw.circle(
-                    ring_layer,
-                    (255, 206, 92, ring_a),
-                    (ring_r + 4, ring_r + 4),
-                    ring_r,
-                    width=4,
-                )
-                surf.blit(ring_layer, (sw // 2 - ring_r - 4, sh // 2 - ring_r - 4))
+                if gl is not None:
+                    self._gl_draw_ring(gl, sw * 0.5, sh * 0.5, float(ring_r), (255, 206, 92, ring_a))
+                else:
+                    ring_layer = pygame.Surface((ring_r * 2 + 8, ring_r * 2 + 8), pygame.SRCALPHA)
+                    pygame.draw.circle(
+                        ring_layer,
+                        (255, 206, 92, ring_a),
+                        (ring_r + 4, ring_r + 4),
+                        ring_r,
+                        width=4,
+                    )
+                    surf.blit(ring_layer, (sw // 2 - ring_r - 4, sh // 2 - ring_r - 4))
 
         frame_w = max(80, int(sw * 0.82 * max(0.20, bar_expand)))
         frame_h = 138
@@ -288,14 +536,20 @@ class CombatCutinHUD:
         fy = (sh - frame_h) // 2
         frame_rect = pygame.Rect(fx, fy, frame_w, frame_h)
 
-        ribbon_layer = pygame.Surface((sw, frame_h + 18), pygame.SRCALPHA)
-        ribbon_layer.fill((18, 10, 14, int(148 * alpha_mult)))
-        pygame.draw.line(ribbon_layer, (235, 66, 78, int(185 * alpha_mult)), (0, 2), (sw, 2), width=2)
-        pygame.draw.line(ribbon_layer, (235, 66, 78, int(185 * alpha_mult)), (0, frame_h + 15), (sw, frame_h + 15), width=2)
-        surf.blit(ribbon_layer, (0, fy - 9))
-
         glass_a = int(196 * alpha_mult)
-        surf.blit(RenderCache.box(frame_w, frame_h, (12, 14, 22, glass_a), radius=0), frame_rect.topleft)
+        if gl is not None:
+            self._gl_draw_solid_rect(gl, 0, fy - 9, sw, frame_h + 18, (18, 10, 14, int(148 * alpha_mult)))
+            r_line = (235, 66, 78, int(185 * alpha_mult))
+            gl.draw_line((0.0, float(fy - 7)), (float(sw), float(fy - 7)), r_line, thickness=2.0)
+            gl.draw_line((0.0, float(fy + frame_h + 6)), (float(sw), float(fy + frame_h + 6)), r_line, thickness=2.0)
+            self._gl_draw_solid_rect(gl, fx, fy, frame_w, frame_h, (12, 14, 22, glass_a))
+        else:
+            ribbon_layer = pygame.Surface((sw, frame_h + 18), pygame.SRCALPHA)
+            ribbon_layer.fill((18, 10, 14, int(148 * alpha_mult)))
+            pygame.draw.line(ribbon_layer, (235, 66, 78, int(185 * alpha_mult)), (0, 2), (sw, 2), width=2)
+            pygame.draw.line(ribbon_layer, (235, 66, 78, int(185 * alpha_mult)), (0, frame_h + 15), (sw, frame_h + 15), width=2)
+            surf.blit(ribbon_layer, (0, fy - 9))
+            surf.blit(RenderCache.box(frame_w, frame_h, (12, 14, 22, glass_a), radius=0), frame_rect.topleft)
 
         chev_col = (244, 196, 68, int(165 * alpha_mult))
         self._draw_hazard_chevron_strip(
@@ -304,6 +558,7 @@ class CombatCutinHUD:
             scroll_px=elapsed * 85.0,
             color=chev_col,
             stripe_w=14,
+            max_span_w=sw,
         )
         self._draw_hazard_chevron_strip(
             surf,
@@ -311,26 +566,54 @@ class CombatCutinHUD:
             scroll_px=-elapsed * 85.0,
             color=chev_col,
             stripe_w=14,
+            max_span_w=sw,
         )
 
         sweep_u = (elapsed * 1.15) % 1.4
         if sweep_u <= 1.0 and frame_w > 40:
-            sweep_layer = pygame.Surface((frame_w, frame_h), pygame.SRCALPHA)
             sx = int(-80 + sweep_u * (frame_w + 160))
-            pygame.draw.polygon(
-                sweep_layer,
-                (255, 244, 198, int(46 * alpha_mult)),
-                [(sx, 0), (sx + 48, 0), (sx + 12, frame_h), (sx - 36, frame_h)],
-            )
-            surf.blit(sweep_layer, frame_rect.topleft)
+            if gl is not None:
+                clamped_x = max(fx, min(fx + frame_w - 84, fx + sx - 36))
+                sheen_s = self._get_cached_sheen_quad(frame_h, 0)
+                sheen_tex = gl.surface_to_texture(sheen_s, cache_key=("cutin_banner_sheen", frame_h))
+                gl.draw_texture(
+                    sheen_tex,
+                    float(clamped_x),
+                    float(fy),
+                    84.0,
+                    float(frame_h),
+                    tint=(255, 244, 198, int(46 * alpha_mult)),
+                )
+            else:
+                sweep_layer = pygame.Surface((frame_w, frame_h), pygame.SRCALPHA)
+                pygame.draw.polygon(
+                    sweep_layer,
+                    (255, 244, 198, int(46 * alpha_mult)),
+                    [(sx, 0), (sx + 48, 0), (sx + 12, frame_h), (sx - 36, frame_h)],
+                )
+                surf.blit(sweep_layer, frame_rect.topleft)
 
         outer_col = (255, 214, 118, int(240 * alpha_mult))
         inner_col = (235, 72, 82, int(175 * alpha_mult))
-        border_layer = pygame.Surface((frame_w, frame_h), pygame.SRCALPHA)
-        pygame.draw.rect(border_layer, outer_col, (0, 0, frame_w, frame_h), width=2)
-        if frame_w > 18 and frame_h > 18:
-            pygame.draw.rect(border_layer, inner_col, (5, 5, frame_w - 10, frame_h - 10), width=1)
-        surf.blit(border_layer, frame_rect.topleft)
+        if gl is not None:
+            x0, y0, x1, y1 = float(fx), float(fy), float(fx + frame_w), float(fy + frame_h)
+            gl.draw_line((x0, y0), (x1, y0), outer_col, thickness=2.0)
+            gl.draw_line((x1, y0), (x1, y1), outer_col, thickness=2.0)
+            gl.draw_line((x1, y1), (x0, y1), outer_col, thickness=2.0)
+            gl.draw_line((x0, y1), (x0, y0), outer_col, thickness=2.0)
+            if frame_w > 18 and frame_h > 18:
+                ix0, iy0, ix1, iy1 = x0 + 5.0, y0 + 5.0, x1 - 5.0, y1 - 5.0
+                gl.draw_line((ix0, iy0), (ix1, iy0), inner_col, thickness=1.0)
+                gl.draw_line((ix1, iy0), (ix1, iy1), inner_col, thickness=1.0)
+                gl.draw_line((ix1, iy1), (ix0, iy1), inner_col, thickness=1.0)
+                gl.draw_line((ix0, iy1), (ix0, iy0), inner_col, thickness=1.0)
+        else:
+            border_layer = pygame.Surface((frame_w, frame_h), pygame.SRCALPHA)
+            pygame.draw.rect(border_layer, outer_col, (0, 0, frame_w, frame_h), width=2)
+            if frame_w > 18 and frame_h > 18:
+                pygame.draw.rect(border_layer, inner_col, (5, 5, frame_w - 10, frame_h - 10), width=1)
+            surf.blit(border_layer, frame_rect.topleft)
+
         draw_corner_brackets(surf, frame_rect.inflate(10, 10), (255, 214, 118), length=16, thickness=3)
 
         if bar_expand < 0.50:
@@ -339,29 +622,69 @@ class CombatCutinHUD:
         txt_alpha = int(255 * min(1.0, (bar_expand - 0.50) / 0.50) * alpha_mult)
         if txt_alpha <= 8:
             return
+        txt_alpha_mult = txt_alpha / 255.0
 
         arena_sel = str(world.metadata.get("arena_selection") or "COMBAT ENGAGEMENT").upper()
+        top_str = f"TACTICAL INTERCEPT  //  {arena_sel}"
         top_tag = RenderCache.text(
-            f"TACTICAL INTERCEPT  //  {arena_sel}",
+            top_str,
             size=12,
             color=(242, 234, 216),
             bold=True,
             max_width=frame_w - 24,
         )
-        top_tag.set_alpha(txt_alpha)
-        surf.blit(top_tag, (sw // 2 - top_tag.get_width() // 2, fy - top_tag.get_height() - 12))
+        self._draw_text(
+            surf,
+            gl,
+            top_str,
+            sw // 2 - top_tag.get_width() // 2,
+            fy - top_tag.get_height() - 12,
+            size=12,
+            color=(242, 234, 216),
+            bold=True,
+            max_width=frame_w - 24,
+            alpha_mult=txt_alpha_mult,
+        )
 
         blink = 0.65 + 0.35 * math.sin(elapsed * 16.0)
         caut_col = (255, int(218 * blink + 32 * (1.0 - blink)), 74)
-        caution_s = RenderCache.text("▲   CAUTION  //  ENGAGEMENT   ▲", size=22, color=caut_col, bold=True)
-        caution_glow = RenderCache.text("▲   CAUTION  //  ENGAGEMENT   ▲", size=22, color=(255, 74, 82), bold=True)
-        caution_glow.set_alpha(int(txt_alpha * 0.55))
-        caution_s.set_alpha(txt_alpha)
+        caut_str = "▲   CAUTION  //  ENGAGEMENT   ▲"
+        caution_s = RenderCache.text(caut_str, size=22, color=caut_col, bold=True)
         cx_caut = sw // 2 - caution_s.get_width() // 2
         cy_caut = fy + 16
-        surf.blit(caution_glow, (cx_caut - 2, cy_caut + 1))
-        surf.blit(caution_glow, (cx_caut + 2, cy_caut - 1))
-        surf.blit(caution_s, (cx_caut, cy_caut))
+        self._draw_text(
+            surf,
+            gl,
+            caut_str,
+            cx_caut - 2,
+            cy_caut + 1,
+            size=22,
+            color=(255, 74, 82),
+            bold=True,
+            alpha_mult=txt_alpha_mult * 0.55,
+        )
+        self._draw_text(
+            surf,
+            gl,
+            caut_str,
+            cx_caut + 2,
+            cy_caut - 1,
+            size=22,
+            color=(255, 74, 82),
+            bold=True,
+            alpha_mult=txt_alpha_mult * 0.55,
+        )
+        self._draw_text(
+            surf,
+            gl,
+            caut_str,
+            cx_caut,
+            cy_caut,
+            size=22,
+            color=caut_col,
+            bold=True,
+            alpha_mult=txt_alpha_mult,
+        )
 
         enemies = [a for a in world.actors if a.faction == "enemy"]
         enemy_count = len(enemies)
@@ -374,19 +697,32 @@ class CombatCutinHUD:
             bold=True,
             max_width=frame_w - 40,
         )
-        headline_sh = RenderCache.text(
+        hx = sw // 2 - headline_s.get_width() // 2
+        hy = fy + 51
+        self._draw_text(
+            surf,
+            gl,
             main_headline,
+            hx + 2,
+            hy + 2,
             size=25,
             color=(10, 10, 16),
             bold=True,
             max_width=frame_w - 40,
+            alpha_mult=txt_alpha_mult,
         )
-        headline_s.set_alpha(txt_alpha)
-        headline_sh.set_alpha(txt_alpha)
-        hx = sw // 2 - headline_s.get_width() // 2
-        hy = fy + 51
-        surf.blit(headline_sh, (hx + 2, hy + 2))
-        surf.blit(headline_s, (hx, hy))
+        self._draw_text(
+            surf,
+            gl,
+            main_headline,
+            hx,
+            hy,
+            size=25,
+            color=(248, 246, 240),
+            bold=True,
+            max_width=frame_w - 40,
+            alpha_mult=txt_alpha_mult,
+        )
 
         if enemies:
             counts: Dict[str, int] = {}
@@ -412,14 +748,30 @@ class CombatCutinHUD:
             bold=True,
             max_width=frame_w - 48,
         )
-        roster_s.set_alpha(txt_alpha)
-        surf.blit(roster_s, (sw // 2 - roster_s.get_width() // 2, fy + 93))
+        self._draw_text(
+            surf,
+            gl,
+            roster_line,
+            sw // 2 - roster_s.get_width() // 2,
+            fy + 93,
+            size=13,
+            color=(232, 224, 208),
+            bold=True,
+            max_width=frame_w - 48,
+            alpha_mult=txt_alpha_mult,
+        )
 
         if impact_flash > 0.04:
-            flash_s = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            flash_s.fill((255, 226, 152, int(85 * impact_flash)))
-            surf.blit(flash_s, (0, 0))
+            if gl is not None:
+                self._gl_draw_solid_rect(gl, 0, 0, sw, sh, (255, 226, 152, int(85 * impact_flash)))
+            else:
+                flash_s = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                flash_s.fill((255, 226, 152, int(85 * impact_flash)))
+                surf.blit(flash_s, (0, 0))
 
+    # ==========================================================================
+    # SHATTER GLASS COMBAT ENTER CUT-IN
+    # ==========================================================================
     @staticmethod
     def _ray_to_screen_border(
         cx: float,
@@ -604,19 +956,12 @@ class CombatCutinHUD:
             rot_dir = 1.0 if (i % 2 == 0) else -1.0
             max_rot = rot_dir * rng.uniform(22.0, 44.0)
 
-            rot_frames = [
-                pygame.transform.rotozoom(
-                    shard_surf,
-                    (step / 6.0) * max_rot,
-                    1.0 + (step / 6.0) * 0.16,
-                )
-                for step in range(7)
-            ]
-
             self._cutin_shards.append(
                 {
+                    "idx": i,
                     "surf": shard_surf,
-                    "rot_frames": rot_frames,
+                    "rot_frames": None,
+                    "max_rot": max_rot,
                     "cx": min_x + bw * 0.5,
                     "cy": min_y + bh * 0.5,
                     "dir_x": math.cos(base_ang),
@@ -628,7 +973,7 @@ class CombatCutinHUD:
                 }
             )
 
-        for _ in range(28):
+        for s_idx in range(28):
             s_ang = rng.uniform(0.0, math.tau)
             s_dist = rng.uniform(24.0, min(sw, sh) * 0.44)
             sx = cx + math.cos(s_ang) * s_dist
@@ -661,14 +1006,13 @@ class CombatCutinHUD:
             )
 
             rot_dir = 1.0 if rng.random() < 0.5 else -1.0
-            rot_frames = [
-                pygame.transform.rotozoom(base_sp, rot_dir * step * 24.0, 1.0 + step * 0.04)
-                for step in range(8)
-            ]
 
             self._cutin_splinters.append(
                 {
-                    "frames": rot_frames,
+                    "idx": s_idx,
+                    "surf": base_sp,
+                    "frames": None,
+                    "rot_dir": rot_dir,
                     "cx": sx,
                     "cy": sy,
                     "dir_x": math.cos(s_ang + rng.uniform(-0.22, 0.22)),
@@ -720,6 +1064,7 @@ class CombatCutinHUD:
 
         self._ensure_cutin_shards(bounds, world)
         sw, sh = bounds
+        gl = get_gl_renderer()
         u = max(0.0, min(1.0, elapsed / max(0.01, duration)))
         ecx, ecy = self._cutin_epicenter if self._cutin_epicenter != (0.0, 0.0) else (sw * 0.5, sh * 0.5)
 
@@ -740,9 +1085,12 @@ class CombatCutinHUD:
             burst_t = (u - 0.56) / 0.44
             bg_alpha = max(0, int(((1.0 - burst_t) ** 1.7) * 238))
 
-        if bg_alpha > 4 and self._cutin_bg_surf is not None:
-            self._cutin_bg_surf.set_alpha(bg_alpha)
-            surf.blit(self._cutin_bg_surf, (0, 0))
+        if bg_alpha > 4:
+            if gl is not None:
+                self._gl_draw_solid_rect(gl, 0, 0, sw, sh, (4, 7, 16, bg_alpha))
+            elif self._cutin_bg_surf is not None:
+                self._cutin_bg_surf.set_alpha(bg_alpha)
+                surf.blit(self._cutin_bg_surf, (0, 0))
 
         ease_burst = burst_t ** 1.50
         gravity_drop = (burst_t ** 2) * 185.0
@@ -750,7 +1098,7 @@ class CombatCutinHUD:
         shard_frame_idx = min(6, int(burst_t * 6.99))
 
         for shard in self._cutin_shards:
-            s_surf: pygame.Surface = shard["rot_frames"][shard_frame_idx]
+            base_shard: pygame.Surface = shard["surf"]
             if is_holding:
                 freq = 64.0 + hold_t * 36.0
                 amp = 1.8 + hold_t * 2.8
@@ -763,32 +1111,104 @@ class CombatCutinHUD:
             disp = snap_offset + ease_burst * shard["travel_dist"]
             cx_s = shard["cx"] + shard["dir_x"] * disp + shard["hold_shift_x"] * (hold_t ** 1.4) + vib_x
             cy_s = shard["cy"] + shard["dir_y"] * disp + shard["hold_shift_y"] * (hold_t ** 1.4) + gravity_drop + vib_y
-            ox = int(cx_s - s_surf.get_width() * 0.5)
-            oy = int(cy_s - s_surf.get_height() * 0.5)
 
-            if ox >= sw or oy >= sh or ox + s_surf.get_width() <= 0 or oy + s_surf.get_height() <= 0:
-                continue
-
-            surf.blit(s_surf, (ox, oy))
+            if gl is not None:
+                rot_deg = burst_t * shard["max_rot"]
+                sc = 1.0 + burst_t * 0.16
+                bw, bh = base_shard.get_size()
+                half_diag = math.hypot(bw * sc, bh * sc) * 0.5
+                if cx_s - half_diag >= sw or cy_s - half_diag >= sh or cx_s + half_diag <= 0 or cy_s + half_diag <= 0:
+                    continue
+                shard_tex = gl.surface_to_texture(
+                    base_shard,
+                    cache_key=("cutin_shard", self._cutin_cache_key, shard["idx"]),
+                )
+                self._gl_draw_rotated_texture(
+                    gl=gl,
+                    tex=shard_tex,
+                    center=(cx_s, cy_s),
+                    base_w=bw,
+                    base_h=bh,
+                    angle_deg=rot_deg,
+                    scale_x=sc,
+                )
+            else:
+                if shard["rot_frames"] is None:
+                    shard["rot_frames"] = [
+                        pygame.transform.rotozoom(
+                            base_shard,
+                            (step / 6.0) * shard["max_rot"],
+                            1.0 + (step / 6.0) * 0.16,
+                        )
+                        for step in range(7)
+                    ]
+                s_surf: pygame.Surface = shard["rot_frames"][shard_frame_idx]
+                ox = int(cx_s - s_surf.get_width() * 0.5)
+                oy = int(cy_s - s_surf.get_height() * 0.5)
+                if ox >= sw or oy >= sh or ox + s_surf.get_width() <= 0 or oy + s_surf.get_height() <= 0:
+                    continue
+                surf.blit(s_surf, (ox, oy))
 
         frame_idx = min(7, int(burst_t * 7.99))
         for sp in self._cutin_splinters:
-            sp_surf: pygame.Surface = sp["frames"][frame_idx]
+            base_sp: pygame.Surface = sp["surf"]
             disp = snap_offset + ease_burst * sp["travel_dist"]
-            cx_sp = int(sp["cx"] + sp["dir_x"] * disp)
-            cy_sp = int(sp["cy"] + sp["dir_y"] * disp + gravity_drop * 1.25)
-            ox = cx_sp - sp_surf.get_width() // 2
-            oy = cy_sp - sp_surf.get_height() // 2
-            if ox >= sw or oy >= sh or ox + sp_surf.get_width() <= 0 or oy + sp_surf.get_height() <= 0:
-                continue
-            surf.blit(sp_surf, (ox, oy))
+            cx_sp = sp["cx"] + sp["dir_x"] * disp
+            cy_sp = sp["cy"] + sp["dir_y"] * disp + gravity_drop * 1.25
+
+            if gl is not None:
+                rot_deg = sp["rot_dir"] * (burst_t * 168.0)
+                sc = 1.0 + burst_t * 0.28
+                bw, bh = base_sp.get_size()
+                half_diag = math.hypot(bw * sc, bh * sc) * 0.5
+                if cx_sp - half_diag >= sw or cy_sp - half_diag >= sh or cx_sp + half_diag <= 0 or cy_sp + half_diag <= 0:
+                    continue
+                sp_tex = gl.surface_to_texture(
+                    base_sp,
+                    cache_key=("cutin_splinter", self._cutin_cache_key, sp["idx"]),
+                )
+                self._gl_draw_rotated_texture(
+                    gl=gl,
+                    tex=sp_tex,
+                    center=(cx_sp, cy_sp),
+                    base_w=bw,
+                    base_h=bh,
+                    angle_deg=rot_deg,
+                    scale_x=sc,
+                )
+            else:
+                if sp["frames"] is None:
+                    sp["frames"] = [
+                        pygame.transform.rotozoom(base_sp, sp["rot_dir"] * step * 24.0, 1.0 + step * 0.04)
+                        for step in range(8)
+                    ]
+                sp_surf: pygame.Surface = sp["frames"][frame_idx]
+                ox = int(cx_sp) - sp_surf.get_width() // 2
+                oy = int(cy_sp) - sp_surf.get_height() // 2
+                if ox >= sw or oy >= sh or ox + sp_surf.get_width() <= 0 or oy + sp_surf.get_height() <= 0:
+                    continue
+                surf.blit(sp_surf, (ox, oy))
 
         if self._cutin_cracks_surf is not None and burst_t < 0.34:
             crack_a = int(252 * (1.0 - burst_t / 0.34))
             if crack_a > 6:
-                self._cutin_cracks_surf.set_alpha(crack_a)
-                surf.blit(self._cutin_cracks_surf, (0, 0))
-                self._cutin_cracks_surf.set_alpha(255)
+                if gl is not None:
+                    cracks_tex = gl.surface_to_texture(
+                        self._cutin_cracks_surf,
+                        cache_key=("cutin_cracks", self._cutin_cache_key),
+                    )
+                    gl.draw_texture(
+                        cracks_tex,
+                        0.0,
+                        0.0,
+                        float(sw),
+                        float(sh),
+                        alpha_mult=crack_a / 255.0,
+                    )
+                else:
+                    self._cutin_cracks_surf.set_alpha(crack_a)
+                    surf.blit(self._cutin_cracks_surf, (0, 0))
+                    self._cutin_cracks_surf.set_alpha(255)
 
         for trigger_u, span_u, max_r, ring_col in (
             (0.00, 0.30, max(sw, sh) * 0.55, (164, 232, 255)),
@@ -799,44 +1219,64 @@ class CombatCutinHUD:
                 rad = max(12, int(24 + (1.0 - (1.0 - su) ** 2.2) * max_r))
                 alpha = int(230 * (1.0 - su))
                 if alpha > 6:
-                    sw_layer = pygame.Surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
-                    pygame.draw.circle(
-                        sw_layer,
-                        (*ring_col, alpha),
-                        (rad + 6, rad + 6),
-                        rad,
-                        width=max(2, int(6 * (1.0 - su))),
-                    )
-                    surf.blit(sw_layer, (int(ecx) - rad - 6, int(ecy) - rad - 6))
+                    if gl is not None:
+                        self._gl_draw_ring(gl, ecx, ecy, float(rad), (*ring_col, alpha))
+                    else:
+                        sw_layer = pygame.Surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
+                        pygame.draw.circle(
+                            sw_layer,
+                            (*ring_col, alpha),
+                            (rad + 6, rad + 6),
+                            rad,
+                            width=max(2, int(6 * (1.0 - su))),
+                        )
+                        surf.blit(sw_layer, (int(ecx) - rad - 6, int(ecy) - rad - 6))
 
         if u < 0.22:
             sl_u = u / 0.22
             sl_alpha = int(245 * (1.0 - sl_u))
             sl_len = max(sw, sh) * (0.45 + 0.75 * (1.0 - (1.0 - sl_u) ** 2))
             ang = math.radians(-26.0)
-            dx = math.cos(ang) * sl_len * 0.5
-            dy = math.sin(ang) * sl_len * 0.5
-            px = -math.sin(ang) * max(3.0, 22.0 * (1.0 - sl_u))
-            py = math.cos(ang) * max(3.0, 22.0 * (1.0 - sl_u))
-            sl_layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            pygame.draw.polygon(
-                sl_layer,
-                (255, 250, 228, sl_alpha),
-                [
-                    (ecx - dx, ecy - dy),
-                    (ecx + px, ecy + py),
-                    (ecx + dx, ecy + dy),
-                    (ecx - px, ecy - py),
-                ],
-            )
-            surf.blit(sl_layer, (0, 0))
+            thick = max(3.0, 22.0 * (1.0 - sl_u))
+            if gl is not None:
+                slash_tex = gl.surface_to_texture(self._get_slash_diamond(), cache_key=("cutin_slash_diamond",))
+                self._gl_draw_rotated_texture(
+                    gl=gl,
+                    tex=slash_tex,
+                    center=(ecx, ecy),
+                    base_w=256.0,
+                    base_h=32.0,
+                    angle_deg=26.0,
+                    scale_x=sl_len / 256.0,
+                    scale_y=(thick * 2.0) / 32.0,
+                    tint=(255, 250, 228, sl_alpha),
+                )
+            else:
+                dx = math.cos(ang) * sl_len * 0.5
+                dy = math.sin(ang) * sl_len * 0.5
+                px = -math.sin(ang) * thick
+                py = math.cos(ang) * thick
+                sl_layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                pygame.draw.polygon(
+                    sl_layer,
+                    (255, 250, 228, sl_alpha),
+                    [
+                        (ecx - dx, ecy - dy),
+                        (ecx + px, ecy + py),
+                        (ecx + dx, ecy + dy),
+                        (ecx - px, ecy - py),
+                    ],
+                )
+                surf.blit(sl_layer, (0, 0))
 
-        if self._cutin_flash_surf is not None:
-            flash_a = 0
-            if u < 0.12:
-                flash_a = int((1.0 - u / 0.12) * 225)
-            elif 0.56 <= u < 0.68:
-                flash_a = int((1.0 - (u - 0.56) / 0.12) * 185)
-            if flash_a > 4:
+        flash_a = 0
+        if u < 0.12:
+            flash_a = int((1.0 - u / 0.12) * 225)
+        elif 0.56 <= u < 0.68:
+            flash_a = int((1.0 - (u - 0.56) / 0.12) * 185)
+        if flash_a > 4:
+            if gl is not None:
+                self._gl_draw_solid_rect(gl, 0, 0, sw, sh, (236, 250, 255, flash_a))
+            elif self._cutin_flash_surf is not None:
                 self._cutin_flash_surf.set_alpha(flash_a)
                 surf.blit(self._cutin_flash_surf, (0, 0))

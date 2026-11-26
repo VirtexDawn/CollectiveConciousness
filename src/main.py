@@ -1,102 +1,75 @@
-from collectiveconciousness import *
-import json
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+# Sembunyikan banner bawaan Pygame agar output terminal tetap bersih
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 
-def print_separator(title: str):
-    print(f"\n{'=' * 20} [ {title} ] {'=' * 20}")
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="collectiveconsciousness",
+        description="Collective Consciousness — 2.5D Tactical Card RPG Client",
+    )
+    parser.add_argument(
+        "--fps",
+        type=int,
+        default=None,
+        help="Target FPS maksimal (0 = tanpa batas, mis. 144 / 240).",
+    )
+    parser.add_argument(
+        "--vsync",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Aktifkan (--vsync) atau matikan (--no-vsync) sinkronisasi vertikal.",
+    )
+    parser.add_argument(
+        "--test-db",
+        action="store_true",
+        help="Jalankan verifikasi integritas database lalu keluar.",
+    )
+    return parser.parse_args()
 
 
-def test_database_module():
-    print_separator("1. INITIALIZING DATABASE & AUTO-SEEDER")
-    # setup_database() sudah otomatis menjalankan init_db(), auto-seeder, dan preload_database()
+def run_database_diagnostics() -> None:
+    from collectiveconciousness import (
+        TraitConstruct,
+        UnitConstruct,
+        WeaponConstruct,
+        read_db,
+        setup_database,
+    )
+
     setup_database()
+    traits = read_db(domain="Traits")
+    trait_count = len(traits) if isinstance(traits, list) else (1 if traits else 0)
 
-    # -------------------------------------------------------------------------
-    # 2. TEST READ (UNIFIED API)
-    # -------------------------------------------------------------------------
-    print_separator("2. TESTING UNIFIED READ API (read_db)")
+    assert TraitConstruct([1000, 10]) is not None, "TraitConstruct gagal memuat trait 1000"
+    assert WeaponConstruct(1000) is not None, "WeaponConstruct gagal memuat weapon 1000"
+    assert UnitConstruct("Warlord") is not None, "UnitConstruct gagal memuat Warlord"
+    assert UnitConstruct(0) is None, "UnitID 0 seharusnya mengembalikan None"
 
-    # A. Membaca Settings
-    sound_settings = read_db(domain='Settings', sub_domain='Sound')
-    print("🔊 Sound Settings:", json.dumps(sound_settings, indent=2))
+    print(f"[OK] Database verified ({trait_count} traits loaded).")
 
-    # B. Membaca Profile & Loadout Player
-    player_profile = read_db(domain='Player', sub_domain='Profile')
-    print("👤 Player Profile:", json.dumps(player_profile, indent=2))
 
-    player_loadout = read_db(domain='Player', sub_domain='Loadout')
-    print("🎒 Player Loadout Slots:", json.dumps(player_loadout, indent=2))
+def main() -> int:
+    args = _parse_args()
 
-    # C. Membaca Daftar Traits
-    all_traits = read_db(domain='Traits')
-    print(f"✨ Loaded Traits Count: {len(all_traits) if isinstance(all_traits, list) else 1}")
+    if args.test_db:
+        run_database_diagnostics()
+        return 0
 
-    # -------------------------------------------------------------------------
-    # 3. TEST WRITE / UPDATE (UNIFIED API - NON-DESTRUCTIVE TEST)
-    # -------------------------------------------------------------------------
-    print_separator("3. TESTING UNIFIED WRITE API (write_db)")
+    from collectiveconciousness.UICore import UICore
 
-    # A. Mengubah Setting (lalu mengembalikan nilai aslinya)
-    orig_music = sound_settings.get("Music", 40) if isinstance(sound_settings, dict) else 40
-    write_db(domain='Settings', sub_domain='Sound', key='Music', value=75)
-    updated_sound = read_db(domain='Settings', sub_domain='Sound')
-    print("🔊 Updated Sound Settings:", json.dumps(updated_sound, indent=2))
-    write_db(domain='Settings', sub_domain='Sound', key='Music', value=orig_music)
-
-    # B. Mengubah Progress Player (wajib menyertakan name='Profile')
-    orig_kills = player_profile[0].get("TotalKills", 0) if isinstance(player_profile, list) and player_profile else 0
-    print("Updating Player Profile (TotalKills: 25)...")
-    write_db(domain='Player', name='Profile', TotalKills=25)
-    updated_profile = read_db(domain='Player', sub_domain='Profile')
-    print("👤 Updated Player Profile:", json.dumps(updated_profile, indent=2))
-    write_db(domain='Player', name='Profile', TotalKills=orig_kills)
-
-    # -------------------------------------------------------------------------
-    # 4. TEST TRAIT LOADER & PLACEHOLDER REPLACER ([Value])
-    # -------------------------------------------------------------------------
-    print_separator("4. TESTING TRAIT PARSER (TraitConstruct)")
-
-    regen_10 = TraitConstruct([1000, 10])
-    print("🧬 Trait [1000, 10]:", json.dumps(regen_10, indent=2))
-
-    # -------------------------------------------------------------------------
-    # 5. TEST WEAPON CONSTRUCTOR
-    # -------------------------------------------------------------------------
-    print_separator("5. TESTING WEAPON CONSTRUCTOR (WeaponConstruct)")
-
-    # A. Get Weapon by Name / Key
-    machete_by_name = WeaponConstruct("Machete Combo")
-    print("🗡️ Weapon by Name ('Machete Combo'):", json.dumps(machete_by_name, indent=2))
-
-    # B. Get Weapon by AbilityID
-    machete_by_id = WeaponConstruct(1000)
-    print("🗡️ Weapon by AbilityID (1000):", json.dumps(machete_by_id, indent=2))
-
-    # -------------------------------------------------------------------------
-    # 6. TEST UNIT CONSTRUCTOR
-    # -------------------------------------------------------------------------
-    print_separator("6. TESTING UNIT CONSTRUCTOR (UnitConstruct)")
-
-    # A. Construct Unit by Key / Name (menggabungkan Stats + Abilities + PassivesDetails)
-    print("Assembling Unit: 'Warlord' (Regulus Smith)...")
-    warlord = UnitConstruct("Warlord")
-    print("🪖 Constructed Unit ('Warlord'):")
-    print(json.dumps(warlord, indent=2))
-
-    # B. Construct Unit by UnitID
-    print("\nAssembling Unit by UnitID (1001 - Alessia Aletheia)...")
-    chargeback = UnitConstruct(1001)
-    print("🪖 Constructed Unit (UnitID: 1001):")
-    print(json.dumps(chargeback, indent=2))
-
-    # C. Failsafe Slot Kosong (UnitID 0 -> None)
-    empty_slot = UnitConstruct(0)
-    assert empty_slot is None, "UnitID 0 seharusnya mengembalikan None!"
-
-    print_separator("ALL DATABASE TESTS PASSED SUCCESSFULLY!")
+    app = UICore(max_fps=args.fps, vsync=args.vsync)
+    app.run()
+    return 0
 
 
 if __name__ == "__main__":
-    test_database_module()
-    app = UIC()
-    app.run()
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

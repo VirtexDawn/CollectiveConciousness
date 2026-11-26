@@ -55,8 +55,20 @@ def _parse_bool(val: Any, default: bool = False) -> bool:
     return default
 
 
+def _parse_int(val: Any, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 class UICore:
-    def __init__(self, config_file: str = "src/collectiveconciousness/Configs.json"):
+    def __init__(
+        self,
+        config_file: str = "src/collectiveconciousness/Configs.json",
+        max_fps: Optional[int] = None,
+        vsync: Optional[bool] = None,
+    ):
         _enable_windows_dpi_awareness()
         pygame.init()
         pygame.font.init()
@@ -64,6 +76,8 @@ class UICore:
         db_bgm = read_db("settings", sub_domain="Sound", key="Music")
         db_sfx = read_db("settings", sub_domain="Sound", key="SFX")
         db_fullscreen = read_db("settings", sub_domain="Game", key="Fullscreen")
+        db_max_fps = read_db("settings", sub_domain="Game", key="MaxFPS")
+        db_vsync = read_db("settings", sub_domain="Game", key="VSync")
 
         bgm_vol = (float(db_bgm) / 100.0) if db_bgm is not None else 0.4
         sfx_vol = (float(db_sfx) / 100.0) if db_sfx is not None else 1.0
@@ -78,8 +92,9 @@ class UICore:
             "title": "Collective Consciousness",
             "bg_color": [10, 14, 18],
             "fullscreen": False,
+            "max_fps": 0,
+            "vsync": False,
         })
-
         req_w = int(win_cfg.get("width", 1600))
         req_h = int(win_cfg.get("height", 900))
         self.windowed_size: Tuple[int, int] = self._clamp_windowed_size(req_w, req_h)
@@ -92,11 +107,29 @@ class UICore:
             else _parse_bool(win_cfg.get("fullscreen", False), default=False)
         )
 
+        if max_fps is not None:
+            self.max_fps = max(0, int(max_fps))
+        elif db_max_fps is not None:
+            self.max_fps = max(0, _parse_int(db_max_fps, default=0))
+        else:
+            self.max_fps = max(0, _parse_int(win_cfg.get("max_fps", 0), default=0))
+
+        if vsync is not None:
+            self.vsync = bool(vsync)
+        elif db_vsync is not None:
+            self.vsync = _parse_bool(db_vsync, default=False)
+        else:
+            self.vsync = _parse_bool(win_cfg.get("vsync", False), default=False)
+
         self._raw_bg_image: Optional[pygame.Surface] = None
         self.bg_image: Optional[pygame.Surface] = None
         self._bg_cached_size: Tuple[int, int] = (0, 0)
         self._bg_gl_key: Optional[str] = None
         self._bg_gl_size: Tuple[int, int] = (0, 0)
+
+        self._ui_dirty: bool = True
+        self._ui_refresh_accum: float = 0.0
+        self._last_group_id: Optional[str] = None
 
         self._apply_display_mode(initial=True, preload_backdrop=False)
         pygame.display.set_caption(self.title)
@@ -120,7 +153,6 @@ class UICore:
         self.tweens = TweenEngine()
         self.loading_page = LoadingFactory(tweens=self.tweens, sfx_mgr=self.sfx_mgr, intro_duration=5.2)
 
-        # Shared Context untuk seluruh Renderer Group
         self.app_ctx = AppContext(
             tweens=self.tweens,
             sfx_mgr=self.sfx_mgr,
@@ -133,8 +165,8 @@ class UICore:
             set_fullscreen=self.set_fullscreen,
         )
         setattr(self.app_ctx, "gl", self.gl)
+        setattr(self.app_ctx, "mark_ui_dirty", self.mark_ui_dirty)
 
-        # Inisialisasi Paging System & 3 Renderer Group
         self.page_manager = PageManager(self.app_ctx)
         self.menu_renderer = MainMenuRenderer(
             self.app_ctx,
@@ -154,24 +186,25 @@ class UICore:
             world_renderer=self.world_renderer,
             ingame_renderer=self.ingame_renderer,
         )
-
         self.page_manager.register("main_menu", self.menu_renderer)
         self.page_manager.register("gameplay", self.gameplay_group)
         self.page_manager.switch_to("main_menu", use_fade=False)
 
         self.fps_counter: int = 0
         self._lobby_bgm_started: bool = False
-
-        # Jalankan Preload bertahap -> Intro Ace of Diamonds -> Main Menu
         self.loading_page.start_boot_sequence(
             tasks=self._build_preload_tasks(),
             on_complete=self._on_boot_intro_finished,
         )
         subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
 
+    def mark_ui_dirty(self):
+        self._ui_dirty = True
+
     def _on_realtime_save_event(self, payload: Dict[str, Any]):
         if payload.get("event") in ("active_slot_changed", "save_slot_created"):
             self.menu_renderer.on_save_data_changed()
+            self._ui_dirty = True
 
     def _get_desktop_size(self) -> Tuple[int, int]:
         try:
@@ -192,7 +225,6 @@ class UICore:
             try:
                 import ctypes
                 from ctypes import wintypes
-
                 wm_info = pygame.display.get_wm_info()
                 hwnd = wm_info.get("window")
                 if hwnd:
@@ -220,10 +252,8 @@ class UICore:
             and self._bg_gl_key is not None
         ):
             return self.bg_image
-
         if self._raw_bg_image is None:
             self._raw_bg_image = self.decal_mgr.get_background("MainMenu.jpg", size=None)
-
         if self._raw_bg_image is not None:
             sw, sh = self._raw_bg_image.get_size()
             if sw > 0 and sh > 0:
@@ -231,7 +261,6 @@ class UICore:
                     self.gl.surface_to_texture(self._raw_bg_image, cache_key="backdrop_raw_mainmenu")
                     self._bg_gl_key = "backdrop_raw_mainmenu"
                     self._bg_gl_size = (sw, sh)
-
                 scale = max(self.width / sw, self.height / sh)
                 nw = max(self.width, int(round(sw * scale)))
                 nh = max(self.height, int(round(sh * scale)))
@@ -259,13 +288,11 @@ class UICore:
                                 portrait_paths.append(p)
             except Exception:
                 pass
-
         thumb_paths: List[str] = []
         for camp_info in self.menu_renderer.main_menu.campaigns_data.values():
             for sub in camp_info.get("sub_campaigns", []):
                 if sub.get("image_path"):
                     thumb_paths.append(sub["image_path"])
-
         return portrait_paths, thumb_paths
 
     def _build_preload_tasks(self) -> List[LoadingTask]:
@@ -290,14 +317,16 @@ class UICore:
             self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
         self.menu_renderer.on_enter()
+        self._ui_dirty = True
 
     def launch_campaign_session(self, campaign_item: Dict[str, Any]):
-        """Berpindah dari MainMenuRenderer -> Loading Screen -> GameplayPageGroup (World + Ingame UI)."""
         title = str(campaign_item.get("title") or "SECTOR").upper()
+        self._ui_dirty = True
 
         def _deploy_and_play_music():
             self.page_manager.switch_to("gameplay", payload={"campaign": campaign_item}, use_fade=False)
             self.music_mgr.play_for_campaign(campaign_item)
+            self._ui_dirty = True
 
         tasks = [
             LoadingTask(
@@ -312,30 +341,36 @@ class UICore:
         )
 
     def return_to_main_menu(self):
-        """Kembali dari Gameplay (World + Ingame UI) ke MainMenuRenderer dengan transisi halus."""
         self.music_mgr.play_category("Lobby", shuffle=False, keep_if_already_in_category=True)
         self.page_manager.switch_to("main_menu", payload={"sub_page": "Lobby"}, use_fade=True)
+        self._ui_dirty = True
 
     def _set_window_surface(self, size: Tuple[int, int], flags: int) -> pygame.Surface:
         gl_flags = flags | pygame.OPENGL | pygame.DOUBLEBUF
+        swap_val = 1 if self.vsync else 0
         try:
             pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
             pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
             pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
+            pygame.display.gl_set_attribute(pygame.GL_SWAP_CONTROL, swap_val)
+            return pygame.display.set_mode(size, gl_flags, vsync=swap_val)
+        except TypeError:
             return pygame.display.set_mode(size, gl_flags)
         except pygame.error:
             pygame.display.gl_reset_attributes()
-            return pygame.display.set_mode(size, gl_flags)
+            try:
+                return pygame.display.set_mode(size, gl_flags, vsync=swap_val)
+            except TypeError:
+                return pygame.display.set_mode(size, gl_flags)
 
     def _sync_viewport_size(self, new_w: int, new_h: int, recreate_gl: bool = False):
         w, h = max(1024, int(new_w)), max(640, int(new_h))
         self.width, self.height = w, h
         if not self.fullscreen:
             self.windowed_size = (w, h)
-
         self._bg_cached_size = (0, 0)
         self._bg_gl_key = None
-
+        self._ui_dirty = True
         if hasattr(self, "gl"):
             if recreate_gl:
                 self.gl.recreate_context(w, h)
@@ -343,7 +378,6 @@ class UICore:
             else:
                 self.gl.resize(w, h)
             self._ui_layer = pygame.Surface((w, h), pygame.SRCALPHA)
-
         self._resolve_backdrop()
         if hasattr(self, "page_manager"):
             self.page_manager.on_resize((w, h))
@@ -368,9 +402,8 @@ class UICore:
             actual_w, actual_h = self._get_true_client_size()
             self.width = actual_w if actual_w > 0 else safe_w
             self.height = actual_h if actual_h > 0 else safe_h
-
         self.width, self.height = max(1024, self.width), max(640, self.height)
-
+        self._ui_dirty = True
         if not initial:
             self._sync_viewport_size(self.width, self.height, recreate_gl=True)
         elif preload_backdrop:
@@ -394,16 +427,22 @@ class UICore:
             self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
 
+    def _has_active_ui_tweens(self) -> bool:
+        if getattr(self.tweens, "tweens", None):
+            return True
+        if getattr(TweenService, "_active_tweens", None):
+            return True
+        return False
+
     def on_draw(self):
-        cur_w, cur_h = self._get_true_client_size()
-        if cur_w > 0 and cur_h > 0 and (cur_w != self.width or cur_h != self.height):
-            self._sync_viewport_size(cur_w, cur_h, recreate_gl=False)
-
         bounds = (self.width, self.height)
-        self.gl.begin_frame(self.bg_color)
+        active_group = self.page_manager.active_group_id
+        if active_group != self._last_group_id:
+            self._last_group_id = active_group
+            self._ui_dirty = True
 
-        # 1. Backdrop GPU MainMenu.jpg (hanya saat berada di Main Menu)
-        if self.page_manager.active_group_id == "main_menu":
+        self.gl.begin_frame(self.bg_color)
+        if active_group == "main_menu":
             if self._bg_gl_key is None:
                 self._resolve_backdrop()
             if self._bg_gl_key and self._bg_gl_size[0] > 0:
@@ -418,21 +457,39 @@ class UICore:
                     )
                     self.gl.draw_texture(bg_tex, 0, 0, self.width, self.height, uv=uv)
 
-        # 2. Render halaman aktif ke _ui_layer
-        self._ui_layer.fill((0, 0, 0, 0))
-        if not self.loading_page.is_active or self.loading_page.is_intro_fading_out:
-            self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
-            if not self.loading_page.is_active:
-                placement = "gameplay" if self.page_manager.active_group_id == "gameplay" else "menu"
-                self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
+        cached_layer_tex = self.gl.get_dynamic_texture("uicore_compositor_layer")
+        if cached_layer_tex is not None and cached_layer_tex.size != bounds:
+            cached_layer_tex = None
 
-        layer_tex = self.gl.surface_to_texture(self._ui_layer, cache_key="uicore_compositor_layer", dynamic=True)
-        self.gl.draw_texture(layer_tex, 0, 0, self.width, self.height)
+        is_loading = self.loading_page.is_active or self.loading_page.is_intro_fading_out
+        need_full_redraw = (
+            active_group == "gameplay"
+            or is_loading
+            or cached_layer_tex is None
+            or self._ui_dirty
+            or self._has_active_ui_tweens()
+            or self._ui_refresh_accum >= (1.0 / 30.0)
+        )
 
-        # 3. Overlay teratas di GPU (Transisi Fade & Loading / Ace of Diamonds Intro)
-        self.page_manager.draw_fade(self._ui_layer, bounds)
-        if self.loading_page.is_active:
-            self.loading_page.draw(self._ui_layer, bounds)
+        if need_full_redraw:
+            self._ui_layer.fill((0, 0, 0, 0))
+            if not self.loading_page.is_active or self.loading_page.is_intro_fading_out:
+                self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
+                if not self.loading_page.is_active:
+                    placement = "gameplay" if active_group == "gameplay" else "menu"
+                    self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
+            self.page_manager.draw_fade(self._ui_layer, bounds)
+            if self.loading_page.is_active:
+                self.loading_page.draw(self._ui_layer, bounds)
+
+            layer_tex = self.gl.surface_to_texture(self._ui_layer, cache_key="uicore_compositor_layer", dynamic=True)
+            self._ui_dirty = False
+            self._ui_refresh_accum = 0.0
+        else:
+            layer_tex = cached_layer_tex
+
+        if layer_tex is not None:
+            self.gl.draw_texture(layer_tex, 0, 0, self.width, self.height)
 
         self.gl.end_frame()
         pygame.display.flip()
@@ -442,16 +499,16 @@ class UICore:
         clock = pygame.time.Clock()
         running = True
         win_size_changed_evt = getattr(pygame, "WINDOWSIZECHANGED", -1)
-
         while running:
-            dt = min(0.05, clock.tick(60) / 1000.0)
+            dt = min(0.05, clock.tick(self.max_fps) / 1000.0)
+            self._ui_refresh_accum += dt
             self.fps_counter = int(clock.get_fps())
             bounds = (self.width, self.height)
-
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
+                    self._ui_dirty = True
                     if event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)):
                         self.set_fullscreen(not self.fullscreen)
                         continue
@@ -460,16 +517,21 @@ class UICore:
                     if target_w > 0 and target_h > 0 and (target_w != self.width or target_h != self.height):
                         self._sync_viewport_size(target_w, target_h, recreate_gl=False)
                     continue
+                elif event.type in (
+                    pygame.MOUSEBUTTONDOWN,
+                    pygame.MOUSEBUTTONUP,
+                    pygame.MOUSEMOTION,
+                    pygame.MOUSEWHEEL,
+                ):
+                    self._ui_dirty = True
 
                 if self.loading_page.is_active:
                     self.loading_page.handle_event(event, bounds)
                     continue
-
                 if self.music_mgr.handle_overlay_event(event):
                     if self.sfx_mgr:
                         self.sfx_mgr.play("UIClick")
                     continue
-
                 self.page_manager.handle_event(event, bounds)
 
             self.loading_page.update(dt)

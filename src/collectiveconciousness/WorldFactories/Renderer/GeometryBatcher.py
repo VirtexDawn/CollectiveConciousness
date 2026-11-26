@@ -1,12 +1,26 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from .Shaders import SHADOW_MAP_SIZE
 
 Vec3 = Tuple[float, float, float]
 Vec4 = Tuple[float, float, float, float]
 QuadUV = Tuple[Tuple[float, float], Tuple[float, float], Tuple[float, float], Tuple[float, float]]
+
+_DEFAULT_UVS: QuadUV = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+_UNIT_CIRCLE_CACHE: Dict[int, Tuple[Tuple[float, float, float], ...]] = {}
+
+
+def _get_unit_circle(segs: int) -> Tuple[Tuple[float, float, float], ...]:
+    safe_segs = max(3, int(segs))
+    cached = _UNIT_CIRCLE_CACHE.get(safe_segs)
+    if cached is not None:
+        return cached
+    step = math.tau / safe_segs
+    pts = tuple((math.cos(i * step), math.sin(i * step), i * step) for i in range(safe_segs + 1))
+    _UNIT_CIRCLE_CACHE[safe_segs] = pts
+    return pts
 
 
 def build_light_vp_matrix(center_x: float, sun_dir: Vec3) -> List[float]:
@@ -72,17 +86,25 @@ def push_quad(
     c3: Optional[Vec4] = None,
     normal: Vec3 = (0.0, 1.0, 0.0),
     mat_type: float = 0.0,
-    uvs: QuadUV = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)),
+    uvs: QuadUV = _DEFAULT_UVS,
 ):
-    c1 = c1 or c0
-    c2 = c2 or c0
-    c3 = c3 or c0
+    col1 = c1 if c1 is not None else c0
+    col2 = c2 if c2 is not None else c0
+    col3 = c3 if c3 is not None else c0
     nx, ny, nz = normal
-    pts = (p0, p1, p2, p0, p2, p3)
-    cols = (c0, c1, c2, c0, c2, c3)
-    uv_seq = (uvs[0], uvs[1], uvs[2], uvs[0], uvs[2], uvs[3])
-    for (px, py, pz), (r, g, b, a), (u, v) in zip(pts, cols, uv_seq):
-        buf.extend((px, py, pz, u, v, nx, ny, nz, r, g, b, a, mat_type))
+    u0, v0 = uvs[0]
+    u1, v1 = uvs[1]
+    u2, v2 = uvs[2]
+    u3, v3 = uvs[3]
+
+    buf.extend((
+        p0[0], p0[1], p0[2], u0, v0, nx, ny, nz, c0[0], c0[1], c0[2], c0[3], mat_type,
+        p1[0], p1[1], p1[2], u1, v1, nx, ny, nz, col1[0], col1[1], col1[2], col1[3], mat_type,
+        p2[0], p2[1], p2[2], u2, v2, nx, ny, nz, col2[0], col2[1], col2[2], col2[3], mat_type,
+        p0[0], p0[1], p0[2], u0, v0, nx, ny, nz, c0[0], c0[1], c0[2], c0[3], mat_type,
+        p2[0], p2[1], p2[2], u2, v2, nx, ny, nz, col2[0], col2[1], col2[2], col2[3], mat_type,
+        p3[0], p3[1], p3[2], u3, v3, nx, ny, nz, col3[0], col3[1], col3[2], col3[3], mat_type,
+    ))
 
 
 def push_ring_2d(
@@ -100,21 +122,46 @@ def push_ring_2d(
     tooth_freq: float = 12.0,
     mat_type: float = 3.0,
 ):
-    for i in range(segs):
-        a0 = (i / segs) * math.tau + rot
-        a1 = ((i + 1) / segs) * math.tau + rot
-        w0 = 1.0 + (tooth_amp * math.sin(a0 * tooth_freq) if tooth_amp > 0.0 else 0.0)
-        w1 = 1.0 + (tooth_amp * math.sin(a1 * tooth_freq) if tooth_amp > 0.0 else 0.0)
-        push_quad(
-            buf,
-            (cx + math.cos(a0) * r_in, cy + math.sin(a0) * r_in, z),
-            (cx + math.cos(a0) * r_out * w0, cy + math.sin(a0) * r_out * w0, z),
-            (cx + math.cos(a1) * r_out * w1, cy + math.sin(a1) * r_out * w1, z),
-            (cx + math.cos(a1) * r_in, cy + math.sin(a1) * r_in, z),
-            c0=c_in, c1=c_out, c2=c_out, c3=c_in,
-            normal=(0.0, 0.0, 1.0),
-            mat_type=mat_type,
-        )
+    safe_segs = max(3, int(segs))
+    unit = _get_unit_circle(safe_segs)
+    cr = math.cos(rot)
+    sr = math.sin(rot)
+    has_teeth = tooth_amp > 0.0
+    rot_tf = rot * tooth_freq
+
+    ri_r, ri_g, ri_b, ri_a = c_in
+    ro_r, ro_g, ro_b, ro_a = c_out
+    extend = buf.extend
+
+    c0, s0, a0 = unit[0]
+    rc0 = c0 * cr - s0 * sr
+    rs0 = s0 * cr + c0 * sr
+    w0 = 1.0 + (tooth_amp * math.sin(a0 * tooth_freq + rot_tf) if has_teeth else 0.0)
+    prev_in_x = cx + rc0 * r_in
+    prev_in_y = cy + rs0 * r_in
+    prev_out_x = cx + rc0 * r_out * w0
+    prev_out_y = cy + rs0 * r_out * w0
+
+    for i in range(1, safe_segs + 1):
+        ci, si, ai = unit[i]
+        rci = ci * cr - si * sr
+        rsi = si * cr + ci * sr
+        wi = 1.0 + (tooth_amp * math.sin(ai * tooth_freq + rot_tf) if has_teeth else 0.0)
+        cur_in_x = cx + rci * r_in
+        cur_in_y = cy + rsi * r_in
+        cur_out_x = cx + rci * r_out * wi
+        cur_out_y = cy + rsi * r_out * wi
+
+        extend((
+            prev_in_x,  prev_in_y,  z, 0.0, 0.0, 0.0, 0.0, 1.0, ri_r, ri_g, ri_b, ri_a, mat_type,
+            prev_out_x, prev_out_y, z, 1.0, 0.0, 0.0, 0.0, 1.0, ro_r, ro_g, ro_b, ro_a, mat_type,
+            cur_out_x,  cur_out_y,  z, 1.0, 1.0, 0.0, 0.0, 1.0, ro_r, ro_g, ro_b, ro_a, mat_type,
+            prev_in_x,  prev_in_y,  z, 0.0, 0.0, 0.0, 0.0, 1.0, ri_r, ri_g, ri_b, ri_a, mat_type,
+            cur_out_x,  cur_out_y,  z, 1.0, 1.0, 0.0, 0.0, 1.0, ro_r, ro_g, ro_b, ro_a, mat_type,
+            cur_in_x,   cur_in_y,   z, 0.0, 1.0, 0.0, 0.0, 1.0, ri_r, ri_g, ri_b, ri_a, mat_type,
+        ))
+        prev_in_x, prev_in_y = cur_in_x, cur_in_y
+        prev_out_x, prev_out_y = cur_out_x, cur_out_y
 
 
 def push_ground_ring(
@@ -130,16 +177,37 @@ def push_ground_ring(
     segs: int = 32,
     rot: float = 0.0,
 ):
-    for i in range(segs):
-        a0 = (i / segs) * math.tau + rot
-        a1 = ((i + 1) / segs) * math.tau + rot
-        push_quad(
-            buf,
-            (cx + math.cos(a0) * rx_in, y, cz + math.sin(a0) * rz_in),
-            (cx + math.cos(a0) * rx_out, y, cz + math.sin(a0) * rz_out),
-            (cx + math.cos(a1) * rx_out, y, cz + math.sin(a1) * rz_out),
-            (cx + math.cos(a1) * rx_in, y, cz + math.sin(a1) * rz_in),
-            c0=col,
-            normal=(0.0, 1.0, 0.0),
-            mat_type=3.0,
-        )
+    safe_segs = max(3, int(segs))
+    unit = _get_unit_circle(safe_segs)
+    cr = math.cos(rot)
+    sr = math.sin(rot)
+    r, g, b, a = col
+    extend = buf.extend
+
+    c0, s0, _ = unit[0]
+    rc0 = c0 * cr - s0 * sr
+    rs0 = s0 * cr + c0 * sr
+    prev_in_x = cx + rc0 * rx_in
+    prev_in_z = cz + rs0 * rz_in
+    prev_out_x = cx + rc0 * rx_out
+    prev_out_z = cz + rs0 * rz_out
+
+    for i in range(1, safe_segs + 1):
+        ci, si, _ = unit[i]
+        rci = ci * cr - si * sr
+        rsi = si * cr + ci * sr
+        cur_in_x = cx + rci * rx_in
+        cur_in_z = cz + rsi * rz_in
+        cur_out_x = cx + rci * rx_out
+        cur_out_z = cz + rsi * rz_out
+
+        extend((
+            prev_in_x,  y, prev_in_z,  0.0, 0.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+            prev_out_x, y, prev_out_z, 1.0, 0.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+            cur_out_x,  y, cur_out_z,  1.0, 1.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+            prev_in_x,  y, prev_in_z,  0.0, 0.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+            cur_out_x,  y, cur_out_z,  1.0, 1.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+            cur_in_x,   y, cur_in_z,   0.0, 1.0, 0.0, 1.0, 0.0, r, g, b, a, 3.0,
+        ))
+        prev_in_x, prev_in_z = cur_in_x, cur_in_z
+        prev_out_x, prev_out_z = cur_out_x, cur_out_z

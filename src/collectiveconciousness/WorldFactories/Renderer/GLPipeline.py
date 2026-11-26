@@ -8,17 +8,25 @@ from ...Factories.UIFactory import AssetCache
 from ...GLRenderer import get_active_gl_renderer
 from ..Camera25D import Camera25D
 from ..WorldConstruct import WorldConstruct
+from .GeometryBatcher import build_light_vp_matrix
 from .GPUSelector import GPUDeviceInfo, classify_gpu_renderer, create_dgpu_moderngl_context
-from .OpaquePassBuilder import build_opaque_world_vertices
+from .OpaquePassBuilder import (
+    build_dynamic_opaque_vertices,
+    build_parallax_vista_vertices,
+    build_static_opaque_vertices,
+)
 from .Shaders import (
     POST_FRAG_SHADER,
     POST_VERT_SHADER,
     SCENE_FRAG_SHADER,
     SCENE_VERT_SHADER,
+    SHADOW_FRAG_SHADER,
+    SHADOW_MAP_SIZE,
+    SHADOW_VERT_SHADER,
     SKYBOX_FRAG_SHADER,
     SKYBOX_VERT_SHADER,
 )
-from .TransparentPassBuilder import render_transparent_billboards
+from .TransparentPassBuilder import draw_actor_gl, render_transparent_billboards
 
 try:
     import moderngl  # type: ignore
@@ -26,10 +34,11 @@ except ImportError:
     moderngl = None
 
 _VERTEX_STRIDE_BYTES = 13 * 4  # 3f pos + 2f uv + 3f normal + 4f color + 1f mat_type
+_SHADOW_TEXEL_WORLD = 29.0 / float(SHADOW_MAP_SIZE)
 
 
 class GLDioramaPipeline:
-    """Pipeline rendering ModernGL 2.5D ringan (Shared Context + Bloom + Zero-Copy GPU Output)."""
+    """Pipeline rendering ModernGL 2.5D (Static VRAM World + Ring-Buffer VBO + Stylized Shadow + Bloom)."""
 
     def __init__(self, prefer_dgpu: bool = True, strict_dgpu: bool = False):
         self._prefer_dgpu: bool = prefer_dgpu
@@ -39,6 +48,9 @@ class GLDioramaPipeline:
         self._sky_prog: Any = None
         self._sky_vao: Any = None
         self._white_tex: Any = None
+        self._shadow_prog: Any = None
+        self._shadow_fbo: Any = None
+        self._shadow_tex: Any = None
         self._scene_prog: Any = None
         self._post_prog: Any = None
         self._post_vao: Any = None
@@ -50,13 +62,31 @@ class GLDioramaPipeline:
         self._gl_size: Tuple[int, int] = (0, 0)
         self._tex_cache: Dict[str, Any] = {}
 
+        # Static VRAM buffers for zero-upload world geometry during camera pan
+        self._static_vbo: Any = None
+        self._static_scene_vao: Any = None
+        self._static_shadow_vao: Any = None
+        self._static_vert_count: int = 0
+
+        # Ring-buffer stream VBO to eliminate mid-frame overwrite stalls
         self._stream_vbo: Any = None
         self._stream_vbo_capacity: int = 0
+        self._stream_vbo_offset: int = 0
         self._scene_stream_vao: Any = None
+        self._shadow_stream_vao: Any = None
 
         self._read_buffer: Optional[bytearray] = None
-        self._cached_opaque_key: Optional[Tuple[Any, ...]] = None
-        self._cached_opaque_bytes: bytes = b""
+        self._read_buffer_size: Tuple[int, int] = (0, 0)
+
+        # Multi-tier geometry & matrix caches
+        self._cached_static_key: Optional[Tuple[Any, ...]] = None
+        self._cached_vista_key: Optional[Tuple[Any, ...]] = None
+        self._cached_vista_bytes: bytes = b""
+        self._cached_mvp_key: Optional[Tuple[float, ...]] = None
+        self._cached_mvp_bytes: bytes = b""
+        self._cached_lvp_key: Optional[Tuple[Any, ...]] = None
+        self._cached_lvp_bytes: bytes = b""
+        self._cached_shadow_pass_key: Optional[Tuple[Any, ...]] = None
 
         self.gpu_info: Optional[GPUDeviceInfo] = None
         self.is_active: bool = False
@@ -93,6 +123,32 @@ class GLDioramaPipeline:
             score=score,
         )
 
+    def _init_shadow_resources(self):
+        for res in (self._shadow_fbo, self._shadow_tex):
+            if res is not None:
+                try:
+                    res.release()
+                except Exception:
+                    pass
+        self._shadow_tex = self._gl_ctx.depth_texture((SHADOW_MAP_SIZE, SHADOW_MAP_SIZE))
+        self._shadow_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self._shadow_tex.repeat_x = False
+        self._shadow_tex.repeat_y = False
+        self._shadow_fbo = self._gl_ctx.framebuffer(depth_attachment=self._shadow_tex)
+        self._cached_shadow_pass_key = None
+
+    def _release_static_buffers(self):
+        for obj in (self._static_scene_vao, self._static_shadow_vao, self._static_vbo):
+            if obj is not None:
+                try:
+                    obj.release()
+                except Exception:
+                    pass
+        self._static_scene_vao = None
+        self._static_shadow_vao = None
+        self._static_vbo = None
+        self._static_vert_count = 0
+
     def _init_context(self):
         if moderngl is None:
             self.is_active = False
@@ -117,6 +173,7 @@ class GLDioramaPipeline:
 
             self._gl_ctx = ctx
             self._sky_prog = self._gl_ctx.program(vertex_shader=SKYBOX_VERT_SHADER, fragment_shader=SKYBOX_FRAG_SHADER)
+            self._shadow_prog = self._gl_ctx.program(vertex_shader=SHADOW_VERT_SHADER, fragment_shader=SHADOW_FRAG_SHADER)
             self._scene_prog = self._gl_ctx.program(vertex_shader=SCENE_VERT_SHADER, fragment_shader=SCENE_FRAG_SHADER)
             self._post_prog = self._gl_ctx.program(vertex_shader=POST_VERT_SHADER, fragment_shader=POST_FRAG_SHADER)
 
@@ -134,7 +191,8 @@ class GLDioramaPipeline:
             self._post_vao = self._gl_ctx.simple_vertex_array(self._post_prog, self._post_vbo, "in_pos", "in_uv")
             self._white_tex = self._gl_ctx.texture((1, 1), 4, b"\xff\xff\xff\xff")
 
-            self._allocate_stream_vbo(256 * 1024)
+            self._init_shadow_resources()
+            self._allocate_stream_vbo(512 * 1024)
 
             self.is_active = True
             if dev_info is not None:
@@ -156,27 +214,73 @@ class GLDioramaPipeline:
                 self._scene_tex = None
                 self._post_fbo = None
                 self._post_tex = None
+                self._shadow_fbo = None
+                self._shadow_tex = None
                 self._gl_size = (0, 0)
                 self._tex_cache.clear()
+                self._release_static_buffers()
                 self._stream_vbo = None
                 self._scene_stream_vao = None
+                self._shadow_stream_vao = None
+                self._cached_static_key = None
+                self._cached_vista_key = None
+                self._cached_mvp_key = None
+                self._cached_lvp_key = None
+                self._cached_shadow_pass_key = None
                 self._init_context()
             return self.is_active
         return False
 
     def _allocate_stream_vbo(self, byte_size: int):
-        for obj in (self._scene_stream_vao, self._stream_vbo):
+        for obj in (self._scene_stream_vao, self._shadow_stream_vao, self._stream_vbo):
             if obj is not None:
                 try:
                     obj.release()
                 except Exception:
                     pass
 
-        cap = max(65536, int(byte_size * 1.5))
+        raw_cap = max(512 * 1024, int(byte_size * 2.0))
+        cap = ((raw_cap + _VERTEX_STRIDE_BYTES - 1) // _VERTEX_STRIDE_BYTES) * _VERTEX_STRIDE_BYTES
         self._stream_vbo = self._gl_ctx.buffer(reserve=cap, dynamic=True)
         self._stream_vbo_capacity = cap
+        self._stream_vbo_offset = 0
         fmt = [(self._stream_vbo, "3f 2f 3f 4f 1f", "in_pos", "in_uv", "in_normal", "in_color", "in_mat_type")]
         self._scene_stream_vao = self._gl_ctx.vertex_array(self._scene_prog, fmt, skip_errors=True)
+        if self._shadow_prog is not None:
+            self._shadow_stream_vao = self._gl_ctx.vertex_array(self._shadow_prog, fmt, skip_errors=True)
+
+    def _ensure_static_world_vbo(self, world: WorldConstruct):
+        """Mengunggah mesh panggung & pilar statis ke VRAM 1x saja (tidak tersentuh saat pan)."""
+        static_key = (id(world), world.mode, len(world.platforms), len(world.props))
+        if static_key == self._cached_static_key:
+            return
+        self._cached_static_key = static_key
+        self._cached_shadow_pass_key = None
+        self._release_static_buffers()
+
+        raw_bytes = build_static_opaque_vertices(world)
+        vert_count = len(raw_bytes) // _VERTEX_STRIDE_BYTES
+        if vert_count <= 0 or self._gl_ctx is None:
+            return
+
+        self._static_vbo = self._gl_ctx.buffer(raw_bytes)
+        self._static_vert_count = vert_count
+        fmt = [(self._static_vbo, "3f 2f 3f 4f 1f", "in_pos", "in_uv", "in_normal", "in_color", "in_mat_type")]
+        self._static_scene_vao = self._gl_ctx.vertex_array(self._scene_prog, fmt, skip_errors=True)
+        if self._shadow_prog is not None:
+            self._static_shadow_vao = self._gl_ctx.vertex_array(self._shadow_prog, fmt, skip_errors=True)
+
+    def _get_dynamic_opaque_bytes(self, world: WorldConstruct, cam_x: float, elapsed: float) -> bytes:
+        vista_key = (id(world), world.mode, round(cam_x, 3))
+        if vista_key != self._cached_vista_key:
+            self._cached_vista_key = vista_key
+            self._cached_vista_bytes = build_parallax_vista_vertices(world, cam_x)
+        anim_bytes = build_dynamic_opaque_vertices(world, cam_x, elapsed)
+        if not self._cached_vista_bytes:
+            return anim_bytes
+        if not anim_bytes:
+            return self._cached_vista_bytes
+        return self._cached_vista_bytes + anim_bytes
 
     def ensure_fbos(self, bounds: Tuple[int, int]):
         sw, sh = max(1, bounds[0]), max(1, bounds[1])
@@ -200,7 +304,6 @@ class GLDioramaPipeline:
         self._post_tex = self._gl_ctx.texture((sw, sh), 4)
         self._post_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self._post_fbo = self._gl_ctx.framebuffer(color_attachments=[self._post_tex])
-        self._read_buffer = bytearray(sw * sh * 3)
         self._gl_size = (sw, sh)
 
     def get_sprite_texture(self, portrait_path: Optional[str]) -> Optional[Any]:
@@ -232,27 +335,66 @@ class GLDioramaPipeline:
         if active_prog is None:
             return
 
+        vert_count = len(raw_bytes) // _VERTEX_STRIDE_BYTES
+        if vert_count <= 0:
+            return
+        aligned_bytes = vert_count * _VERTEX_STRIDE_BYTES
+
         active_tex = tex if tex is not None else self._white_tex
         if active_tex is not None:
             active_tex.use(location=0)
             self._set_uniform(active_prog, "u_tex", 0)
 
-        data_len = len(raw_bytes)
-        if data_len > self._stream_vbo_capacity:
-            self._allocate_stream_vbo(data_len)
+        if aligned_bytes > self._stream_vbo_capacity:
+            self._allocate_stream_vbo(aligned_bytes)
+        elif self._stream_vbo_offset + aligned_bytes > self._stream_vbo_capacity:
+            if hasattr(self._stream_vbo, "orphan"):
+                self._stream_vbo.orphan(self._stream_vbo_capacity)
+            self._stream_vbo_offset = 0
 
-        self._stream_vbo.write(raw_bytes)
-        vert_count = data_len // _VERTEX_STRIDE_BYTES
-        if self._scene_stream_vao is not None and vert_count > 0:
-            self._scene_stream_vao.render(moderngl.TRIANGLES, vertices=vert_count)
+        write_offset = self._stream_vbo_offset
+        payload = raw_bytes if aligned_bytes == len(raw_bytes) else raw_bytes[:aligned_bytes]
+        self._stream_vbo.write(payload, offset=write_offset)
+        self._stream_vbo_offset = write_offset + aligned_bytes
 
-    def _get_opaque_world_bytes(self, world: WorldConstruct, cam_x: float, elapsed: float) -> bytes:
-        anim_bucket = int(elapsed * 20.0)
-        key = (id(world), world.mode, len(world.platforms), len(world.props), round(cam_x, 3), anim_bucket)
-        if key != self._cached_opaque_key:
-            self._cached_opaque_key = key
-            self._cached_opaque_bytes = build_opaque_world_vertices(world, cam_x, elapsed)
-        return self._cached_opaque_bytes
+        first_vert = write_offset // _VERTEX_STRIDE_BYTES
+        target_vao = (
+            self._shadow_stream_vao
+            if (active_prog is self._shadow_prog and self._shadow_stream_vao is not None)
+            else self._scene_stream_vao
+        )
+        if target_vao is not None:
+            target_vao.render(moderngl.TRIANGLES, vertices=vert_count, first=first_vert)
+
+    def _draw_static_world(self, is_shadow: bool = False):
+        if self._static_vert_count <= 0:
+            return
+        if self._white_tex is not None:
+            self._white_tex.use(location=0)
+            active_prog = self._shadow_prog if is_shadow else self._scene_prog
+            self._set_uniform(active_prog, "u_tex", 0)
+        vao = self._static_shadow_vao if is_shadow else self._static_scene_vao
+        if vao is not None:
+            vao.render(moderngl.TRIANGLES, vertices=self._static_vert_count)
+
+    def _get_packed_mvp(self, camera: Camera25D, aspect: float) -> bytes:
+        if hasattr(camera, "_get_view_proj_tuple"):
+            vp_tuple = camera._get_view_proj_tuple(aspect)
+            if vp_tuple is not self._cached_mvp_key:
+                self._cached_mvp_key = vp_tuple
+                self._cached_mvp_bytes = struct.pack("16f", *vp_tuple)
+            return self._cached_mvp_bytes
+        mvp = camera.build_view_proj_matrix(aspect)
+        return struct.pack("16f", *mvp)
+
+    def _get_packed_light_vp(self, cam_x: float, sun_dir: Tuple[float, float, float]) -> bytes:
+        snapped_idx = round(cam_x / _SHADOW_TEXEL_WORLD)
+        lvp_key = (snapped_idx, sun_dir)
+        if lvp_key != self._cached_lvp_key:
+            self._cached_lvp_key = lvp_key
+            lvp = build_light_vp_matrix(cam_x, sun_dir)
+            self._cached_lvp_bytes = struct.pack("16f", *lvp)
+        return self._cached_lvp_bytes
 
     def _render_skybox(self, world: WorldConstruct, camera: Camera25D, aspect: float, elapsed: float):
         if self._sky_prog is None or self._sky_vao is None:
@@ -271,6 +413,51 @@ class GLDioramaPipeline:
         self._set_uniform(self._sky_prog, "u_time", float(elapsed))
         self._sky_vao.render(moderngl.TRIANGLES)
 
+    def _render_shadow_pass(
+        self,
+        world: WorldConstruct,
+        cam_x: float,
+        sun_dir: Tuple[float, float, float],
+        elapsed: float,
+        light_vp_bytes: bytes,
+    ):
+        if self._shadow_fbo is None or self._shadow_prog is None:
+            return
+
+        snapped_idx = round(cam_x / _SHADOW_TEXEL_WORLD)
+        actor_state = tuple(
+            (a.actor_id, round(a.x, 3), round(a.y, 3), round(a.z, 3), a.facing)
+            for a in world.actors
+        )
+        shadow_key = (self._cached_static_key, snapped_idx, sun_dir, actor_state, int(elapsed * 60.0))
+        if shadow_key == self._cached_shadow_pass_key:
+            return
+        self._cached_shadow_pass_key = shadow_key
+
+        self._shadow_fbo.use()
+        self._gl_ctx.scissor = None
+        self._gl_ctx.viewport = (0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
+        self._gl_ctx.clear(depth=1.0)
+        self._gl_ctx.enable(moderngl.DEPTH_TEST)
+        self._gl_ctx.disable(moderngl.BLEND)
+        self._gl_ctx.depth_mask = True
+
+        if "u_light_vp" in self._shadow_prog:
+            self._shadow_prog["u_light_vp"].write(light_vp_bytes)
+
+        self._draw_static_world(is_shadow=True)
+
+        for actor in world.actors:
+            draw_actor_gl(
+                world,
+                actor,
+                elapsed,
+                self.draw_batch,
+                self.get_sprite_texture,
+                self._shadow_prog,
+                shadow_pass=True,
+            )
+
     def render_to_texture(self, bounds: Tuple[int, int], world: WorldConstruct, camera: Camera25D, elapsed: float) -> Optional[Any]:
         """Merender 2.5D world ke GPU texture (_post_tex) tanpa readback CPU."""
         self._sync_shared_context()
@@ -279,6 +466,7 @@ class GLDioramaPipeline:
 
         sw, sh = max(1, bounds[0]), max(1, bounds[1])
         self.ensure_fbos((sw, sh))
+        self._ensure_static_world_vbo(world)
 
         theme = world.theme
         atmo = world.atmosphere if isinstance(world.atmosphere, dict) else {}
@@ -287,7 +475,12 @@ class GLDioramaPipeline:
         raw_sb_col = atmo.get("SunbeamColor", (1.0, 0.89, 0.66))
         sb_col = (float(raw_sb_col[0]), float(raw_sb_col[1]), float(raw_sb_col[2]))
 
-        opaque_bytes = self._get_opaque_world_bytes(world, camera.x, elapsed)
+        dynamic_opaque = self._get_dynamic_opaque_bytes(world, camera.x, elapsed)
+        mvp_bytes = self._get_packed_mvp(camera, sw / sh)
+        light_vp_bytes = self._get_packed_light_vp(camera.x, sun_dir)
+
+        # PASS 0: Stylized Directional Shadow Map Pass (512x512)
+        self._render_shadow_pass(world, camera.x, sun_dir, elapsed, light_vp_bytes)
 
         # PASS 1: Main 2.5D Scene
         self._scene_fbo.use()
@@ -300,9 +493,14 @@ class GLDioramaPipeline:
         self._gl_ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
         self._gl_ctx.depth_mask = True
 
-        mvp = camera.build_view_proj_matrix(sw / sh)
         if "u_mvp" in self._scene_prog:
-            self._scene_prog["u_mvp"].write(struct.pack("16f", *mvp))
+            self._scene_prog["u_mvp"].write(mvp_bytes)
+        if "u_light_vp" in self._scene_prog:
+            self._scene_prog["u_light_vp"].write(light_vp_bytes)
+
+        if self._shadow_tex is not None:
+            self._shadow_tex.use(location=1)
+            self._set_uniform(self._scene_prog, "u_shadow_map", 1)
 
         self._set_uniform(self._scene_prog, "u_fog_color", theme.fog_color)
         self._set_uniform(self._scene_prog, "u_fog_density", theme.fog_density)
@@ -311,7 +509,8 @@ class GLDioramaPipeline:
         self._set_uniform(self._scene_prog, "u_light_color", theme.ring_color_inner)
         self._set_uniform(self._scene_prog, "u_time", elapsed)
 
-        self.draw_batch(opaque_bytes, tex=None)
+        self._draw_static_world(is_shadow=False)
+        self.draw_batch(dynamic_opaque, tex=None)
 
         self._gl_ctx.depth_mask = False
         render_transparent_billboards(world, elapsed, self.draw_batch, self.get_sprite_texture, self._scene_prog)
@@ -347,7 +546,10 @@ class GLDioramaPipeline:
             return
 
         # Jalur fallback jika dipakai pada surface CPU / standalone
-        if self._read_buffer is not None and hasattr(self._post_fbo, "read_into"):
+        if hasattr(self._post_fbo, "read_into"):
+            if self._read_buffer is None or self._read_buffer_size != (sw, sh):
+                self._read_buffer = bytearray(sw * sh * 3)
+                self._read_buffer_size = (sw, sh)
             self._post_fbo.read_into(self._read_buffer, components=3, alignment=1)
             gl_surf = pygame.image.frombuffer(self._read_buffer, (sw, sh), "RGB")
         else:

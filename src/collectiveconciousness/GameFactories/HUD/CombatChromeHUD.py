@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import pygame
-from typing import Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from ...Factories.UIFactory import (
     PALETTE,
@@ -11,6 +11,7 @@ from ...Factories.UIFactory import (
     draw_corner_brackets,
     draw_diamond_pip,
     draw_keycap,
+    get_gl_renderer,
 )
 from ...WorldFactories.WorldConstruct import WorldConstruct
 from ..GameMechanic import TurnEconomy
@@ -26,6 +27,60 @@ class CombatChromeHUD:
         self.resume_btn_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.abort_btn_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._end_turn_cache: Dict[Tuple[int, int, bool, int, str, str], pygame.Surface] = {}
+
+    @staticmethod
+    def _draw_box_surface(
+        surf: pygame.Surface,
+        gl: Any,
+        box_surf: pygame.Surface,
+        cache_key: Tuple[Any, ...],
+        x: int,
+        y: int,
+        alpha_mult: float = 1.0,
+    ):
+        if gl is not None:
+            tex = gl.surface_to_texture(box_surf, cache_key=cache_key)
+            gl.draw_texture(
+                tex,
+                float(x),
+                float(y),
+                float(box_surf.get_width()),
+                float(box_surf.get_height()),
+                alpha_mult=alpha_mult,
+            )
+        else:
+            surf.blit(box_surf, (x, y))
+
+    @staticmethod
+    def _draw_text(
+        surf: pygame.Surface,
+        gl: Any,
+        text: str,
+        x: int,
+        y: int,
+        size: int,
+        color: Tuple[int, ...],
+        bold: bool = False,
+        max_width: Optional[int] = None,
+        alpha_mult: float = 1.0,
+    ) -> pygame.Surface:
+        txt_s = RenderCache.text(text, size=size, color=color, bold=bold, max_width=max_width)
+        if gl is not None:
+            tex = gl.surface_to_texture(
+                txt_s,
+                cache_key=("chrome_txt", text, size, tuple(color[:3]), bold, max_width),
+            )
+            gl.draw_texture(
+                tex,
+                float(x),
+                float(y),
+                float(txt_s.get_width()),
+                float(txt_s.get_height()),
+                alpha_mult=alpha_mult,
+            )
+        else:
+            surf.blit(txt_s, (x, y))
+        return txt_s
 
     def _get_cached_end_turn_surface(
         self,
@@ -145,7 +200,15 @@ class CombatChromeHUD:
             sub_lbl = "PASS PHASE"
 
         cached = self._get_cached_end_turn_surface(rect.width, rect.height, is_hov, pulse_step, main_lbl, sub_lbl)
-        surf.blit(cached, (rect.x - 9, rect.y - 9))
+        gl = get_gl_renderer()
+        self._draw_box_surface(
+            surf,
+            gl,
+            cached,
+            cache_key=("arcane_end_turn", rect.width, rect.height, is_hov, pulse_step, main_lbl, sub_lbl),
+            x=rect.x - 9,
+            y=rect.y - 9,
+        )
 
     def draw_top_bar(
         self,
@@ -159,9 +222,22 @@ class CombatChromeHUD:
     ):
         sw, _ = bounds
         mouse = pygame.mouse.get_pos()
+        gl = get_gl_renderer()
         bar_h = 46
-        surf.blit(RenderCache.box(sw, bar_h, PALETTE["glass_dark"], radius=0), (0, 0))
-        pygame.draw.line(surf, PALETTE["border_subtle"], (0, bar_h), (sw, bar_h), 1)
+
+        bar_box = RenderCache.box(sw, bar_h, PALETTE["glass_dark"], radius=0)
+        self._draw_box_surface(surf, gl, bar_box, ("chrome_topbar_bg", sw, bar_h), 0, 0)
+
+        if gl is not None:
+            bd_col = PALETTE["border_subtle"]
+            gl.draw_line(
+                (0.0, float(bar_h)),
+                (float(sw), float(bar_h)),
+                (bd_col[0], bd_col[1], bd_col[2], 255),
+                thickness=1.0,
+            )
+        else:
+            pygame.draw.line(surf, PALETTE["border_subtle"], (0, bar_h), (sw, bar_h), 1)
 
         draw_diamond_pip(
             surf,
@@ -174,29 +250,64 @@ class CombatChromeHUD:
         )
         engine_tag = "2.5D GL" if gl_active else "2.5D SW"
         mode_tag = world.mode.upper()
-        title_s = RenderCache.text(
+        self._draw_text(
+            surf,
+            gl,
             f"{world.sector_title}  •  {mode_tag} ({engine_tag})",
+            x=40,
+            y=14,
             size=12,
             color=PALETTE["text_primary"],
             bold=True,
         )
-        surf.blit(title_s, (40, 14))
 
         pill_w = 264
         pill_rect = pygame.Rect((sw - pill_w) // 2, 7, pill_w, 32)
-        surf.blit(
-            RenderCache.box(pill_w, 32, PALETTE["card_active"], border=PALETTE["border_gold"], border_w=1, radius=3),
-            pill_rect.topleft,
+        pill_box = RenderCache.box(
+            pill_w,
+            32,
+            PALETTE["card_active"],
+            border=PALETTE["border_gold"],
+            border_w=1,
+            radius=3,
         )
+        self._draw_box_surface(
+            surf,
+            gl,
+            pill_box,
+            ("chrome_phase_pill", pill_w, 32),
+            pill_rect.x,
+            pill_rect.y,
+        )
+
         center_txt = f"TURN {turn_number:02d}  •  {phase_label}" if world.mode == "combat" else "SECTOR EXPLORATION"
         phase_s = RenderCache.text(center_txt, size=11, color=PALETTE["accent_gold"], bold=True)
-        surf.blit(phase_s, (pill_rect.centerx - phase_s.get_width() // 2, pill_rect.centery - phase_s.get_height() // 2))
+        self._draw_text(
+            surf,
+            gl,
+            center_txt,
+            x=pill_rect.centerx - phase_s.get_width() // 2,
+            y=pill_rect.centery - phase_s.get_height() // 2,
+            size=11,
+            color=PALETTE["accent_gold"],
+            bold=True,
+        )
 
         self.pause_btn_rect = pygame.Rect(sw - 196, 8, 96, 30)
         draw_button(surf, self.pause_btn_rect, "ESC // MENU", mouse, variant="default", font_size=10)
 
-        fps_s = RenderCache.text(f"{fps} FPS", size=10, color=PALETTE["text_muted"], bold=True)
-        surf.blit(fps_s, (self.pause_btn_rect.x - fps_s.get_width() - 14, 15))
+        fps_txt = f"{fps} FPS"
+        fps_s = RenderCache.text(fps_txt, size=10, color=PALETTE["text_muted"], bold=True)
+        self._draw_text(
+            surf,
+            gl,
+            fps_txt,
+            x=self.pause_btn_rect.x - fps_s.get_width() - 14,
+            y=15,
+            size=10,
+            color=PALETTE["text_muted"],
+            bold=True,
+        )
 
     def draw_bottom_controls(
         self,
@@ -225,26 +336,37 @@ class CombatChromeHUD:
     def draw_pause_modal(self, surf: pygame.Surface, bounds: Tuple[int, int]):
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
-        surf.blit(RenderCache.vignette(sw, sh, darkness=220), (0, 0))
+        gl = get_gl_renderer()
+
+        vig = RenderCache.vignette(sw, sh, darkness=220)
+        self._draw_box_surface(surf, gl, vig, ("chrome_pause_vignette", sw, sh, 220), 0, 0)
 
         mw, mh = 420, 230
         modal = pygame.Rect((sw - mw) // 2, (sh - mh) // 2, mw, mh)
-        surf.blit(
-            RenderCache.box(
-                mw,
-                mh,
-                PALETTE["glass_panel"],
-                border=PALETTE["border_gold"],
-                border_w=2,
-                radius=4,
-                top_highlight=True,
-            ),
-            modal.topleft,
+        modal_box = RenderCache.box(
+            mw,
+            mh,
+            PALETTE["glass_panel"],
+            border=PALETTE["border_gold"],
+            border_w=2,
+            radius=4,
+            top_highlight=True,
         )
+        self._draw_box_surface(surf, gl, modal_box, ("chrome_pause_modal", mw, mh), modal.x, modal.y)
         draw_corner_brackets(surf, modal, PALETTE["accent_gold"], length=10, thickness=2)
 
-        t1 = RenderCache.text("TACTICAL PAUSE // OPERATION", size=15, color=PALETTE["accent_gold"], bold=True)
-        surf.blit(t1, (modal.centerx - t1.get_width() // 2, modal.y + 28))
+        title_txt = "TACTICAL PAUSE // OPERATION"
+        t1 = RenderCache.text(title_txt, size=15, color=PALETTE["accent_gold"], bold=True)
+        self._draw_text(
+            surf,
+            gl,
+            title_txt,
+            x=modal.centerx - t1.get_width() // 2,
+            y=modal.y + 28,
+            size=15,
+            color=PALETTE["accent_gold"],
+            bold=True,
+        )
 
         self.resume_btn_rect = pygame.Rect(modal.x + 48, modal.y + 84, mw - 96, 42)
         self.abort_btn_rect = pygame.Rect(modal.x + 48, modal.y + 140, mw - 96, 42)

@@ -11,7 +11,6 @@ from .TargetSelector import TargetSelector
 from .CombatResolver import CombatResolver
 from .ActionTimeline import ActionTimeline
 from .TurnEconomy import TurnEconomy
-from .TurnEconomy import TurnEconomy
 from .CombatFormation import CombatFormationManager
 
 __all__ = [
@@ -26,4 +25,5 @@ __all__ = [
     "CombatResolver",
     "ActionTimeline",
     "TurnEconomy",
+    "CombatFormationManager",
 ]

@@ -5,6 +5,7 @@ import random
 import pygame
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..Factories.PageManager import AppContext, BaseRendererGroup
+from ..Factories.UIFactory import get_gl_renderer
 from ..Campaign.Reader import get_subcampaign_by_id
 from .Camera25D import Camera25D
 from .CombatMapBuilder import CombatMapBuilder
@@ -60,6 +61,10 @@ class WorldRenderer(BaseRendererGroup):
         self._hitbox_cache_key: Optional[Tuple[Any, ...]] = None
         self._pipeline = GLDioramaPipeline()
 
+        # Cached primitive surfaces untuk GPU-direct Stomp VFX
+        self._stomp_ring_surf: Optional[pygame.Surface] = None
+        self._stomp_particle_surf: Optional[pygame.Surface] = None
+
         # State OnCombatEnter
         self.is_combat_entering: bool = False
         self.combat_enter_elapsed: float = 0.0
@@ -80,6 +85,27 @@ class WorldRenderer(BaseRendererGroup):
     @property
     def active_gpu_name(self) -> str:
         return self._pipeline.gpu_renderer
+
+    def _get_stomp_ring_surface(self) -> pygame.Surface:
+        if self._stomp_ring_surf is None:
+            sz = 256
+            c = sz // 2
+            s = pygame.Surface((sz, sz), pygame.SRCALPHA)
+            # Halo lembut di luar cincin utama untuk mempertahankan ketajaman & kedalaman visual
+            pygame.draw.circle(s, (255, 255, 255, 70), (c, c), 120, width=16)
+            pygame.draw.circle(s, (255, 255, 255, 255), (c, c), 116, width=8)
+            self._stomp_ring_surf = s
+        return self._stomp_ring_surf
+
+    def _get_stomp_particle_surface(self) -> pygame.Surface:
+        if self._stomp_particle_surf is None:
+            sz = 64
+            c = sz // 2
+            s = pygame.Surface((sz, sz), pygame.SRCALPHA)
+            pygame.draw.circle(s, (255, 255, 255, 85), (c, c), 28)
+            pygame.draw.circle(s, (255, 255, 255, 255), (c, c), 20)
+            self._stomp_particle_surf = s
+        return self._stomp_particle_surf
 
     def set_world(self, world: WorldConstruct):
         self.world = world
@@ -284,6 +310,71 @@ class WorldRenderer(BaseRendererGroup):
             self._stomp_particles = alive_p
 
     def _draw_stomp_fx(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        gl = get_gl_renderer()
+        if gl is not None:
+            if self._stomp_waves:
+                ring_tex = gl.surface_to_texture(
+                    self._get_stomp_ring_surface(),
+                    cache_key=("world_stomp_ring",),
+                )
+                for w in self._stomp_waves:
+                    sx, sy, scale = self.camera.project_to_screen(w["x"], w["y"], w["z"], bounds)
+                    if scale <= 0.1:
+                        continue
+                    life = w["life"]
+                    prog = 1.0 - life
+                    alpha = max(0, min(230, int(life * 230)))
+                    if alpha <= 2:
+                        continue
+                    rx = max(12.0, (28.0 + prog * 135.0) * scale)
+                    ry = max(5.0, (9.0 + prog * 40.0) * scale)
+                    col = w["color"]
+                    gl.draw_texture(
+                        ring_tex,
+                        float(sx - rx),
+                        float(sy - ry),
+                        float(rx * 2.0),
+                        float(ry * 2.0),
+                        tint=(col[0], col[1], col[2], alpha),
+                    )
+                    inner_rx = max(6.0, rx * 0.68)
+                    inner_ry = max(3.0, ry * 0.68)
+                    in_col = w["inner_color"]
+                    gl.draw_texture(
+                        ring_tex,
+                        float(sx - inner_rx),
+                        float(sy - inner_ry),
+                        float(inner_rx * 2.0),
+                        float(inner_ry * 2.0),
+                        tint=(in_col[0], in_col[1], in_col[2], int(alpha * 0.75)),
+                    )
+
+            if self._stomp_particles:
+                part_tex = gl.surface_to_texture(
+                    self._get_stomp_particle_surface(),
+                    cache_key=("world_stomp_particle",),
+                )
+                for p in self._stomp_particles:
+                    sx, sy, scale = self.camera.project_to_screen(p["x"], p["y"], p["z"], bounds)
+                    if scale <= 0.1:
+                        continue
+                    life = p["life"]
+                    rad = max(2.0, 6.5 * life * scale)
+                    alpha = max(0, min(255, int(min(1.0, life * 1.45) * 255)))
+                    if alpha <= 4:
+                        continue
+                    col = (255, 130, 110) if p["is_enemy"] > 0.5 else (255, 224, 132)
+                    gl.draw_texture(
+                        part_tex,
+                        float(sx - rad),
+                        float(sy - rad),
+                        float(rad * 2.0),
+                        float(rad * 2.0),
+                        tint=(col[0], col[1], col[2], alpha),
+                    )
+            return
+
+        # Software CPU fallback
         for w in self._stomp_waves:
             sx, sy, scale = self.camera.project_to_screen(w["x"], w["y"], w["z"], bounds)
             if scale <= 0.1:
@@ -594,7 +685,10 @@ class WorldRenderer(BaseRendererGroup):
         self.camera.update(safe_dt)
 
     def _update_actor_screen_hitboxes(self, bounds: Tuple[int, int]):
-        actor_sig = tuple((a.actor_id, round(a.x, 3), round(a.y, 3), round(a.z, 3)) for a in self.world.actors)
+        actor_sig = tuple(
+            (a.actor_id, round(a.x, 3), round(a.y, 3), round(a.z, 3), round(a.height, 3))
+            for a in self.world.actors
+        )
         cache_key = (
             bounds,
             round(self.camera.x, 3),
