@@ -5,9 +5,10 @@ import struct
 import pygame
 from typing import Any, Dict, Optional, Tuple
 from ...Factories.UIFactory import AssetCache
+from ...GLRenderer import get_active_gl_renderer
 from ..Camera25D import Camera25D
 from ..WorldConstruct import WorldConstruct
-from .GPUSelector import GPUDeviceInfo, create_dgpu_moderngl_context
+from .GPUSelector import GPUDeviceInfo, classify_gpu_renderer, create_dgpu_moderngl_context
 from .OpaquePassBuilder import build_opaque_world_vertices
 from .Shaders import (
     POST_FRAG_SHADER,
@@ -28,12 +29,13 @@ _VERTEX_STRIDE_BYTES = 13 * 4  # 3f pos + 2f uv + 3f normal + 4f color + 1f mat_
 
 
 class GLDioramaPipeline:
-    """Pipeline rendering ModernGL 2.5D ringan (Single-Pass Shading + Bloom + Opaque RGB Blit)."""
+    """Pipeline rendering ModernGL 2.5D ringan (Shared Context + Bloom + Zero-Copy GPU Output)."""
 
     def __init__(self, prefer_dgpu: bool = True, strict_dgpu: bool = False):
         self._prefer_dgpu: bool = prefer_dgpu
         self._strict_dgpu: bool = strict_dgpu
         self._gl_ctx: Any = None
+        self._owns_context: bool = False
         self._sky_prog: Any = None
         self._sky_vao: Any = None
         self._white_tex: Any = None
@@ -73,24 +75,47 @@ class GLDioramaPipeline:
         if prog is not None and name in prog:
             prog[name].value = value
 
+    def _build_shared_gpu_info(self, ctx: Any) -> GPUDeviceInfo:
+        info_dict = getattr(ctx, "info", {}) or {}
+        renderer = str(info_dict.get("GL_RENDERER", "Shared Window GL"))
+        vendor = str(info_dict.get("GL_VENDOR", "Unknown Vendor"))
+        version = str(info_dict.get("GL_VERSION", "3.3"))
+        is_dgpu, is_igpu, is_sw, score = classify_gpu_renderer(renderer, vendor)
+        return GPUDeviceInfo(
+            renderer=renderer,
+            vendor=vendor,
+            version=version,
+            backend="shared_window",
+            device_index=0,
+            is_dgpu=is_dgpu,
+            is_igpu=is_igpu,
+            is_software=is_sw,
+            score=score,
+        )
+
     def _init_context(self):
         if moderngl is None:
             self.is_active = False
             return
         try:
-            ctx, dev_info = create_dgpu_moderngl_context(
-                prefer_dgpu=self._prefer_dgpu,
-                strict_no_igpu_if_dgpu_present=self._strict_dgpu,
-            )
+            active_gl = get_active_gl_renderer()
+            if active_gl is not None and getattr(active_gl, "ctx", None) is not None:
+                ctx = active_gl.ctx
+                dev_info = self._build_shared_gpu_info(ctx)
+                self._owns_context = False
+            else:
+                ctx, dev_info = create_dgpu_moderngl_context(
+                    prefer_dgpu=self._prefer_dgpu,
+                    strict_no_igpu_if_dgpu_present=self._strict_dgpu,
+                )
+                self._owns_context = True
+
             self.gpu_info = dev_info
             if ctx is None:
                 self.is_active = False
                 return
 
             self._gl_ctx = ctx
-            self._gl_ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND)
-            self._gl_ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
-
             self._sky_prog = self._gl_ctx.program(vertex_shader=SKYBOX_VERT_SHADER, fragment_shader=SKYBOX_FRAG_SHADER)
             self._scene_prog = self._gl_ctx.program(vertex_shader=SCENE_VERT_SHADER, fragment_shader=SCENE_FRAG_SHADER)
             self._post_prog = self._gl_ctx.program(vertex_shader=POST_VERT_SHADER, fragment_shader=POST_FRAG_SHADER)
@@ -121,6 +146,23 @@ class GLDioramaPipeline:
             print(f"[GLPipeline] ModernGL fallback ke 2.5D Software ({exc})")
             self._gl_ctx = None
             self.is_active = False
+
+    def _sync_shared_context(self) -> bool:
+        """Memastikan FBO/shader dibangun ulang jika user toggle Fullscreen (recreate_context)."""
+        active_gl = get_active_gl_renderer()
+        if active_gl is not None and getattr(active_gl, "ctx", None) is not None and not self._owns_context:
+            if active_gl.ctx is not self._gl_ctx:
+                self._scene_fbo = None
+                self._scene_tex = None
+                self._post_fbo = None
+                self._post_tex = None
+                self._gl_size = (0, 0)
+                self._tex_cache.clear()
+                self._stream_vbo = None
+                self._scene_stream_vao = None
+                self._init_context()
+            return self.is_active
+        return False
 
     def _allocate_stream_vbo(self, byte_size: int):
         for obj in (self._scene_stream_vao, self._stream_vbo):
@@ -155,8 +197,8 @@ class GLDioramaPipeline:
         scene_depth = self._gl_ctx.depth_renderbuffer((sw, sh))
         self._scene_fbo = self._gl_ctx.framebuffer(color_attachments=[self._scene_tex], depth_attachment=scene_depth)
 
-        # 3 komponen (RGB) agar Pygame melakukan fast opaque blit tanpa per-pixel alpha blending
-        self._post_tex = self._gl_ctx.texture((sw, sh), 3)
+        self._post_tex = self._gl_ctx.texture((sw, sh), 4)
+        self._post_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self._post_fbo = self._gl_ctx.framebuffer(color_attachments=[self._post_tex])
         self._read_buffer = bytearray(sw * sh * 3)
         self._gl_size = (sw, sh)
@@ -174,7 +216,7 @@ class GLDioramaPipeline:
 
         rgba_surf = surf.convert_alpha()
         w, h = rgba_surf.get_size()
-        raw = pygame.image.tostring(rgba_surf, "RGBA", True)
+        raw = pygame.image.tobytes(rgba_surf, "RGBA", True)
         tex = self._gl_ctx.texture((w, h), 4, raw)
         tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         tex.repeat_x = False
@@ -229,9 +271,14 @@ class GLDioramaPipeline:
         self._set_uniform(self._sky_prog, "u_time", float(elapsed))
         self._sky_vao.render(moderngl.TRIANGLES)
 
-    def render_frame(self, surf: pygame.Surface, bounds: Tuple[int, int], world: WorldConstruct, camera: Camera25D, elapsed: float):
+    def render_to_texture(self, bounds: Tuple[int, int], world: WorldConstruct, camera: Camera25D, elapsed: float) -> Optional[Any]:
+        """Merender 2.5D world ke GPU texture (_post_tex) tanpa readback CPU."""
+        self._sync_shared_context()
+        if not self.is_active or self._gl_ctx is None:
+            return None
+
         sw, sh = max(1, bounds[0]), max(1, bounds[1])
-        self.ensure_fbos(bounds)
+        self.ensure_fbos((sw, sh))
 
         theme = world.theme
         atmo = world.atmosphere if isinstance(world.atmosphere, dict) else {}
@@ -244,11 +291,13 @@ class GLDioramaPipeline:
 
         # PASS 1: Main 2.5D Scene
         self._scene_fbo.use()
+        self._gl_ctx.scissor = None
         self._gl_ctx.viewport = (0, 0, sw, sh)
         self._gl_ctx.clear(*theme.fog_color, 1.0, depth=1.0)
         self._render_skybox(world, camera, sw / sh, elapsed)
 
         self._gl_ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND)
+        self._gl_ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
         self._gl_ctx.depth_mask = True
 
         mvp = camera.build_view_proj_matrix(sw / sh)
@@ -281,6 +330,23 @@ class GLDioramaPipeline:
         self._set_uniform(self._post_prog, "u_sunbeam_color", sb_col)
         self._post_vao.render(moderngl.TRIANGLES)
 
+        # Kembalikan framebuffer default agar GLRenderer tetap sinkron
+        self._gl_ctx.screen.use()
+        return self._post_tex
+
+    def render_frame(self, surf: pygame.Surface, bounds: Tuple[int, int], world: WorldConstruct, camera: Camera25D, elapsed: float):
+        sw, sh = max(1, bounds[0]), max(1, bounds[1])
+        post_tex = self.render_to_texture((sw, sh), world, camera, elapsed)
+        if post_tex is None:
+            return
+
+        # Jalur Zero-Copy GPU: langsung gambar ke batch GLRenderer tanpa glReadPixels
+        active_gl = get_active_gl_renderer()
+        if active_gl is not None and not self._owns_context and (surf.get_flags() & pygame.SRCALPHA):
+            active_gl.draw_texture(post_tex, 0, 0, sw, sh)
+            return
+
+        # Jalur fallback jika dipakai pada surface CPU / standalone
         if self._read_buffer is not None and hasattr(self._post_fbo, "read_into"):
             self._post_fbo.read_into(self._read_buffer, components=3, alignment=1)
             gl_surf = pygame.image.frombuffer(self._read_buffer, (sw, sh), "RGB")

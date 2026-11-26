@@ -6,6 +6,7 @@ import random
 import pygame
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..Factories.PageManager import AppContext, BaseRendererGroup
+from ..Factories.UIFactory import get_gl_renderer
 from ..WorldFactories.WorldRenderer import WorldRenderer
 from ..WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from .IngameHUD import IngameHUD
@@ -253,6 +254,7 @@ class IngameRenderer(BaseRendererGroup):
         self._phase_announce_active = False
         self._phase_announce_elapsed = 0.0
         self._pending_switch_timer = 0.0
+        self.hud.tarot_widget.set_interaction_enabled(True)
         self.hud.set_tarot_cards_retracted(False)
         self.mechanic.init_combat(self.world_renderer.world)
 
@@ -260,6 +262,15 @@ class IngameRenderer(BaseRendererGroup):
             self._zoom_out_stage(instant=True)
             if self._was_combat_entering:
                 self.world_renderer.camera.add_shake(0.85)
+
+    def on_exit(self):
+        self._clear_actor_hit_shakes(self.world_renderer.world)
+        self.is_paused = False
+        self.hud.tarot_widget.set_interaction_enabled(True)
+        super().on_exit()
+
+    def on_resize(self, bounds: Tuple[int, int]):
+        self.hud.tarot_widget.on_resize(bounds)
 
     def _get_selected_actor(self) -> Optional[StageActor]:
         world = self.world_renderer.world
@@ -635,6 +646,9 @@ class IngameRenderer(BaseRendererGroup):
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
         world = self.world_renderer.world
         selected_actor = self._get_selected_actor()
+        gl_active = bool(self.world_renderer.is_moderngl_active or get_gl_renderer() is not None)
+
+        self.hud.tarot_widget.set_interaction_enabled(not self.is_paused)
 
         if self.world_renderer.is_combat_entering:
             self.hud.draw_stage_unit_plates(surf, bounds, world=world, camera=self.world_renderer.camera)
@@ -668,7 +682,7 @@ class IngameRenderer(BaseRendererGroup):
             world=world,
             turn_number=self.turn_number,
             phase_label=self.phase_label,
-            gl_active=self.world_renderer.is_moderngl_active,
+            gl_active=gl_active,
             fps=fps,
         )
         self.hud.draw_bottom_deck(surf, bounds, world=world, selected_actor=selected_actor)

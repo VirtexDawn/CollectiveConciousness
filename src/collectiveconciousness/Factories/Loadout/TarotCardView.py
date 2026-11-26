@@ -24,6 +24,8 @@ class TarotCardView:
         self.tarot_card_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.tarot_front_cache: Dict[Tuple[str, str, int, int], pygame.Surface] = {}
         self.tarot_back_cache: Dict[Tuple[int, int], pygame.Surface] = {}
+        self._sheen_buf: Optional[pygame.Surface] = None
+        self._sheen_buf_size: Tuple[int, int] = (0, 0)
 
     def clear_front_cache(self):
         self.tarot_front_cache.clear()
@@ -251,10 +253,16 @@ class TarotCardView:
         draw_x = base_cx - cur_w // 2
         draw_y = base_cy - persp_h // 2 + lift_y
 
+        # Gunakan satu base shadow dari RenderCache (hindari cache miss dinamis tiap frame saat flip)
         shadow_offset_y = 6 - lift_y // 2
         shadow_w = cur_w + 10
         shadow_h = persp_h + 6
-        shadow_surf = RenderCache.box(shadow_w, shadow_h, (4, 6, 10, 155), radius=10)
+        base_shadow = RenderCache.box(card_w + 10, card_h + 6, (4, 6, 10, 155), radius=10)
+        shadow_surf = (
+            base_shadow
+            if (shadow_w == card_w + 10 and shadow_h == card_h + 6)
+            else pygame.transform.scale(base_shadow, (shadow_w, shadow_h))
+        )
         surf.blit(shadow_surf, (base_cx - shadow_w // 2 + 3, draw_y + shadow_offset_y))
 
         if is_flipping and scale_x < 0.92:
@@ -265,7 +273,7 @@ class TarotCardView:
         if cur_w == card_w and persp_h == card_h:
             card_to_blit = active_face
         else:
-            card_to_blit = pygame.transform.smoothscale(active_face, (cur_w, persp_h))
+            card_to_blit = pygame.transform.scale(active_face, (cur_w, persp_h))
 
         surf.blit(card_to_blit, (draw_x, draw_y))
 
@@ -273,10 +281,13 @@ class TarotCardView:
             sheen_alpha = int(85 * math.sin(sheen_progress * math.pi))
             if sheen_alpha > 4:
                 sheen_w = max(8, cur_w // 4)
+                sheen_h = max(4, persp_h - 8)
                 sheen_x = draw_x + int((cur_w - sheen_w) * sheen_progress)
-                sheen_s = pygame.Surface((sheen_w, persp_h - 8), pygame.SRCALPHA)
-                sheen_s.fill((248, 224, 140, sheen_alpha))
-                surf.blit(sheen_s, (sheen_x, draw_y + 4))
+                if self._sheen_buf is None or self._sheen_buf_size != (sheen_w, sheen_h):
+                    self._sheen_buf = pygame.Surface((sheen_w, sheen_h), pygame.SRCALPHA)
+                    self._sheen_buf_size = (sheen_w, sheen_h)
+                self._sheen_buf.fill((248, 224, 140, sheen_alpha))
+                surf.blit(self._sheen_buf, (sheen_x, draw_y + 4))
 
         if not is_flipping and self.tarot_card_rect.collidepoint(mouse):
             pygame.draw.rect(surf, (238, 200, 88, 95), self.tarot_card_rect.inflate(4, 4), width=1, border_radius=10)

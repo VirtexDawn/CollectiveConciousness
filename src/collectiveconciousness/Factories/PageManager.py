@@ -3,7 +3,7 @@ from __future__ import annotations
 import pygame
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Tuple
-from .UIFactory import PALETTE, RenderCache, TweenEngine
+from .UIFactory import PALETTE, RenderCache, TweenEngine, get_gl_renderer
 from .MainMenuFactory import MainMenuFactory
 from .SettingsFactory import SettingsFactory
 from .ResearchFactory import AlmanacFactory
@@ -38,34 +38,28 @@ class BaseRendererGroup:
         self.is_active: bool = False
 
     def on_enter(self, payload: Optional[Dict[str, Any]] = None):
-        """Dipanggil saat Paging System berpindah masuk ke group ini."""
         self.is_active = True
 
     def on_exit(self):
-        """Dipanggil saat Paging System meninggalkan group ini."""
         self.is_active = False
 
     def on_resize(self, bounds: Tuple[int, int]):
-        """Dipanggil saat resolusi window / fullscreen berubah."""
         pass
 
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
-        """Mengembalikan True jika event sudah ditangani."""
         return False
 
     def update(self, dt: float, bounds: Tuple[int, int]):
-        """Update simulasi, kamera, efek, atau animasi per frame."""
         pass
 
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
-        """Render visual group ini ke surface target."""
         pass
 
 
 class PageManager:
     """
     Paging System terpusat untuk mengelola perpindahan antar Renderer Group
-    (mis. 'main_menu' <-> 'gameplay') dengan dukungan transisi fade maupun loading screen.
+    (mis. 'main_menu' <-> 'gameplay') dengan dukungan transisi fade GPU maupun loading screen.
     """
 
     def __init__(self, ctx: AppContext):
@@ -102,7 +96,6 @@ class PageManager:
         use_fade: bool = True,
         fade_duration: float = 0.24,
     ):
-        """Berpindah secara instan atau dengan cross-fade ke Renderer Group tujuan."""
         target = self._groups.get(group_id)
         if target is None:
             raise KeyError(f"PageManager: Renderer Group '{group_id}' belum terdaftar.")
@@ -158,19 +151,30 @@ class PageManager:
         if grp is not None:
             grp.update(dt, bounds)
 
-    def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
+    def draw_fade(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        """Merender overlay fade transisi halaman (GPU jika tersedia, fallback CPU)."""
+        if self._fade_alpha <= 1.0:
+            return
+        sw, sh = bounds
+        a = int(min(255, round(self._fade_alpha)))
+        gl = get_gl_renderer()
+        if gl is not None:
+            gl.draw_box(0, 0, sw, sh, (8, 10, 15, a), radius=0)
+            return
+
+        if self._fade_surface is None or self._fade_surface_size != (sw, sh):
+            self._fade_surface = pygame.Surface((sw, sh))
+            self._fade_surface.fill((8, 10, 15))
+            self._fade_surface_size = (sw, sh)
+        self._fade_surface.set_alpha(a)
+        surf.blit(self._fade_surface, (0, 0))
+
+    def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60, include_fade: bool = True):
         grp = self.active_group
         if grp is not None:
             grp.draw(surf, bounds, fps=fps)
-
-        if self._fade_alpha > 1.0:
-            sw, sh = bounds
-            if self._fade_surface is None or self._fade_surface_size != (sw, sh):
-                self._fade_surface = pygame.Surface((sw, sh))
-                self._fade_surface.fill((8, 10, 15))
-                self._fade_surface_size = (sw, sh)
-            self._fade_surface.set_alpha(int(min(255, round(self._fade_alpha))))
-            surf.blit(self._fade_surface, (0, 0))
+        if include_fade:
+            self.draw_fade(surf, bounds)
 
 
 # ==============================================================================
@@ -320,11 +324,14 @@ class MainMenuRenderer(BaseRendererGroup):
         self.backdrop_fx.update(dt, bounds)
 
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
-        bg = self.ctx.get_backdrop()
-        if bg is not None:
-            surf.blit(bg, (0, 0))
-        else:
-            surf.fill(self.ctx.get_bg_color())
+        # Saat ModernGL aktif, backdrop sudah dirender di GPU oleh UICore.on_draw()
+        # Jangan blit ulang ke _ui_layer agar tidak menutupi backdrop & FX GPU.
+        if get_gl_renderer() is None:
+            bg = self.ctx.get_backdrop()
+            if bg is not None:
+                surf.blit(bg, (0, 0))
+            else:
+                surf.fill(self.ctx.get_bg_color())
 
         fx_intensity = 1.0 if self.current_main_page == "Lobby" else 0.35
         self.backdrop_fx.draw(surf, bounds, intensity=fx_intensity)

@@ -1,15 +1,38 @@
+from __future__ import annotations
+
 import os
 import json
+from collections import OrderedDict
 import pygame
 import pytweening
-from typing import Callable, Optional, Tuple, List, Dict, Iterable, Any
+from typing import Callable, Optional, Tuple, List, Dict, Iterable, Any, TYPE_CHECKING
 from ..Database.PortraitMapper import get_portrait_mapper
 from ..Database import Database as db_module
+
+if TYPE_CHECKING:
+    from ..GLRenderer import GLRenderer
 
 try:
     from pytmx.util_pygame import load_pygame as load_tmx_pygame
 except Exception:
     load_tmx_pygame = None
+
+
+# ==============================================================================
+# ACTIVE MODERNGL BRIDGE (OPTIONAL GPU DIRECT PATH)
+# ==============================================================================
+_ACTIVE_GL: Optional["GLRenderer"] = None
+
+
+def bind_gl_renderer(gl_renderer: Optional["GLRenderer"]):
+    """Mengikat instance GLRenderer aktif dari UICore agar helper UIFactory bisa merender langsung ke GPU."""
+    global _ACTIVE_GL
+    _ACTIVE_GL = gl_renderer
+
+
+def get_gl_renderer() -> Optional["GLRenderer"]:
+    return _ACTIVE_GL
+
 
 # ==============================================================================
 # OBSIDIAN & ANTIQUE GOLD TACTICAL PALETTE
@@ -49,14 +72,17 @@ PALETTE: Dict[str, Tuple[int, ...]] = {
 
 
 # ==============================================================================
-# O(1) CACHED SURFACE & TEXT RENDERER
+# O(1) CACHED SURFACE, TEXT & GPU RENDERER
 # ==============================================================================
 class RenderCache:
-    _box_cache: Dict[Tuple, pygame.Surface] = {}
-    _vignette_cache: Dict[Tuple[int, int, int], pygame.Surface] = {}
-    _text_cache: Dict[Tuple, pygame.Surface] = {}
-    _wrap_cache: Dict[Tuple, List[str]] = {}
+    _box_cache: OrderedDict[Tuple, pygame.Surface] = OrderedDict()
+    _vignette_cache: OrderedDict[Tuple[int, int, int], pygame.Surface] = OrderedDict()
+    _text_cache: OrderedDict[Tuple, pygame.Surface] = OrderedDict()
+    _wrap_cache: OrderedDict[Tuple, List[str]] = OrderedDict()
     _fonts: Dict[Tuple[str, int, bool], pygame.font.Font] = {}
+
+    MAX_BOX_CACHE = 768
+    MAX_TEXT_CACHE = 2048
 
     @classmethod
     def font(cls, size: int, bold: bool = True, family: str = "Segoe UI") -> pygame.font.Font:
@@ -82,6 +108,7 @@ class RenderCache:
         key = (w, h, fill, border, border_w, radius, top_highlight)
         surf = cls._box_cache.get(key)
         if surf is not None:
+            cls._box_cache.move_to_end(key)
             return surf
 
         surf = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -98,7 +125,36 @@ class RenderCache:
             pygame.draw.rect(surf, border, rect, width=border_w, border_radius=r)
 
         cls._box_cache[key] = surf
+        if len(cls._box_cache) > cls.MAX_BOX_CACHE:
+            cls._box_cache.popitem(last=False)
         return surf
+
+    @classmethod
+    def gl_box(
+        cls,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        fill: Tuple[int, ...],
+        border: Optional[Tuple[int, ...]] = None,
+        border_w: float = 1.0,
+        radius: float = 3.0,
+        top_highlight: bool = False,
+        alpha_mult: float = 1.0,
+    ):
+        """Render kotak rounded langsung via ModernGL tanpa alokasi Surface."""
+        gl = get_gl_renderer()
+        if gl is not None:
+            gl.draw_box(
+                x, y, w, h,
+                fill=fill,
+                border=border,
+                border_w=border_w,
+                radius=radius,
+                top_highlight=top_highlight,
+                alpha_mult=alpha_mult,
+            )
 
     @classmethod
     def vignette(cls, w: int, h: int, darkness: int = 195) -> pygame.Surface:
@@ -106,6 +162,7 @@ class RenderCache:
         key = (w, h, int(darkness))
         cached = cls._vignette_cache.get(key)
         if cached is not None:
+            cls._vignette_cache.move_to_end(key)
             return cached
 
         surf = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -124,6 +181,8 @@ class RenderCache:
                 pygame.Rect(cx - rad_x, cy - rad_y, rad_x * 2, rad_y * 2),
             )
         cls._vignette_cache[key] = surf
+        if len(cls._vignette_cache) > 16:
+            cls._vignette_cache.popitem(last=False)
         return surf
 
     @classmethod
@@ -141,6 +200,7 @@ class RenderCache:
         key = (family, size, bold, color, txt, mw)
         surf = cls._text_cache.get(key)
         if surf is not None:
+            cls._text_cache.move_to_end(key)
             return surf
 
         fnt = cls.font(size, bold=bold, family=family)
@@ -152,7 +212,32 @@ class RenderCache:
 
         surf = fnt.render(txt, True, color)
         cls._text_cache[key] = surf
+        if len(cls._text_cache) > cls.MAX_TEXT_CACHE:
+            cls._text_cache.popitem(last=False)
         return surf
+
+    @classmethod
+    def gl_text(
+        cls,
+        content: str,
+        x: float,
+        y: float,
+        size: int = 14,
+        color: Tuple[int, int, int] = (244, 240, 232),
+        bold: bool = True,
+        max_width: Optional[int] = None,
+        family: str = "Segoe UI",
+        alpha_mult: float = 1.0,
+    ) -> Tuple[int, int]:
+        """Render teks menggunakan cached GPU texture quad."""
+        surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
+        w, h = surf.get_size()
+        gl = get_gl_renderer()
+        if gl is not None and w > 0 and h > 0:
+            tex_key = ("text_tex", family, size, bold, color, str(content), int(max_width or 0))
+            tex = gl.surface_to_texture(surf, cache_key=tex_key)
+            gl.draw_texture(tex, x, y, w, h, alpha_mult=alpha_mult)
+        return (w, h)
 
     @classmethod
     def wrap_lines(cls, content: str, size: int, max_width: int, bold: bool = False, family: str = "Segoe UI") -> List[str]:
@@ -160,6 +245,7 @@ class RenderCache:
         key = (family, size, bold, mw, str(content))
         cached = cls._wrap_cache.get(key)
         if cached is not None:
+            cls._wrap_cache.move_to_end(key)
             return cached
 
         fnt = cls.font(size, bold=bold, family=family)
@@ -178,14 +264,16 @@ class RenderCache:
             if cur:
                 lines.append(cur)
         cls._wrap_cache[key] = lines
+        if len(cls._wrap_cache) > 1024:
+            cls._wrap_cache.popitem(last=False)
         return lines
 
     @classmethod
     def trim_if_needed(cls):
-        if len(cls._box_cache) > 600:
-            cls._box_cache.clear()
-        if len(cls._text_cache) > 1500:
-            cls._text_cache.clear()
+        while len(cls._box_cache) > 512:
+            cls._box_cache.popitem(last=False)
+        while len(cls._text_cache) > 1200:
+            cls._text_cache.popitem(last=False)
 
 
 # ==============================================================================
@@ -254,16 +342,16 @@ class TweenEngine:
 # PYTMX TACTICAL MAP BACKDROP & THUMBNAIL RENDERER (ASPECT FILL)
 # ==============================================================================
 class TMXTacticalBackdrop:
+    _raw_cache: Dict[str, pygame.Surface] = {}
     _surface_cache: Dict[Tuple[str, int, int], pygame.Surface] = {}
 
     @classmethod
-    def render_tmx_surface(cls, tmx_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
+    def render_tmx_raw(cls, tmx_path: Optional[str]) -> Optional[pygame.Surface]:
         if not tmx_path or not load_tmx_pygame or not os.path.isfile(tmx_path):
             return None
-        tw, th = max(1, int(width)), max(1, int(height))
-        key = (os.path.abspath(tmx_path), tw, th)
-        if key in cls._surface_cache:
-            return cls._surface_cache[key]
+        abs_p = os.path.abspath(tmx_path)
+        if abs_p in cls._raw_cache:
+            return cls._raw_cache[abs_p]
 
         try:
             tmx_data = load_tmx_pygame(tmx_path)
@@ -285,26 +373,89 @@ class TMXTacticalBackdrop:
                     pygame.draw.circle(raw_surf, PALETTE["accent_gold"], (ox, oy), 6)
                     pygame.draw.circle(raw_surf, PALETTE["ink_black"], (ox, oy), 6, 2)
 
-            # Aspect Fill (tanpa stretch maupun fit letterbox)
-            scale = max(tw / map_w, th / map_h)
-            nw, nh = max(tw, int(round(map_w * scale))), max(th, int(round(map_h * scale)))
-            scaled = pygame.transform.smoothscale(raw_surf, (nw, nh))
-            out = pygame.Surface((tw, th), pygame.SRCALPHA)
-            out.blit(scaled, (0, 0), area=pygame.Rect((nw - tw) // 2, (nh - th) // 2, tw, th))
-
-            cls._surface_cache[key] = out
-            return out
+            cls._raw_cache[abs_p] = raw_surf
+            return raw_surf
         except Exception:
             return None
 
+    @classmethod
+    def render_tmx_surface(cls, tmx_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
+        if not tmx_path or not load_tmx_pygame or not os.path.isfile(tmx_path):
+            return None
+        tw, th = max(1, int(width)), max(1, int(height))
+        key = (os.path.abspath(tmx_path), tw, th)
+        if key in cls._surface_cache:
+            return cls._surface_cache[key]
+
+        raw_surf = cls.render_tmx_raw(tmx_path)
+        if raw_surf is None:
+            return None
+
+        map_w, map_h = raw_surf.get_size()
+        scale = max(tw / map_w, th / map_h)
+        nw, nh = max(tw, int(round(map_w * scale))), max(th, int(round(map_h * scale)))
+        scaled = pygame.transform.smoothscale(raw_surf, (nw, nh))
+        out = pygame.Surface((tw, th), pygame.SRCALPHA)
+        out.blit(scaled, (0, 0), area=pygame.Rect((nw - tw) // 2, (nh - th) // 2, tw, th))
+
+        cls._surface_cache[key] = out
+        return out
+
+    @classmethod
+    def gl_draw_tmx(
+        cls,
+        tmx_path: Optional[str],
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        radius: float = 0.0,
+        alpha_mult: float = 1.0,
+    ) -> bool:
+        """Render TMX map dengan Aspect-Fill langsung via UV shader di ModernGL."""
+        gl = get_gl_renderer()
+        if gl is None or not tmx_path:
+            return False
+        raw = cls.render_tmx_raw(tmx_path)
+        if raw is None:
+            return False
+        abs_p = os.path.abspath(tmx_path)
+        tex = gl.surface_to_texture(raw, cache_key=("tmx_raw", abs_p))
+        uv = AssetCache.compute_aspect_fill_uv(raw.get_width(), raw.get_height(), width, height, anchor_y=0.5)
+        gl.draw_texture(tex, x, y, width, height, uv=uv, radius=radius, alpha_mult=alpha_mult)
+        return True
+
 
 # ==============================================================================
-# CENTRALIZED IMAGE & ICON ASSET CACHE (100% ASPECT FILL)
+# CENTRALIZED IMAGE & ICON ASSET CACHE (100% ASPECT FILL - CPU & GPU)
 # ==============================================================================
 class AssetCache:
     _raw_images: Dict[str, pygame.Surface] = {}
-    _filled_images: Dict[Tuple[str, int, int, int, float], pygame.Surface] = {}
+    _filled_images: OrderedDict[Tuple[str, int, int, int, float], pygame.Surface] = OrderedDict()
     _icons: Dict[Tuple[str, int, int], pygame.Surface] = {}
+
+    MAX_FILLED_CACHE = 512
+
+    @staticmethod
+    def compute_aspect_fill_uv(
+        src_w: float,
+        src_h: float,
+        dst_w: float,
+        dst_h: float,
+        anchor_y: float = 0.5,
+    ) -> Tuple[float, float, float, float]:
+        """Menghitung UV crop Aspect-Fill untuk shader GPU tanpa perlu smoothscale di CPU."""
+        if src_w <= 0 or src_h <= 0 or dst_w <= 0 or dst_h <= 0:
+            return (0.0, 0.0, 1.0, 1.0)
+        ay = max(0.0, min(1.0, float(anchor_y)))
+        scale = max(dst_w / src_w, dst_h / src_h)
+        nw = src_w * scale
+        nh = src_h * scale
+        u_span = min(1.0, dst_w / nw)
+        v_span = min(1.0, dst_h / nh)
+        u0 = (1.0 - u_span) * 0.5
+        v0 = (1.0 - v_span) * ay
+        return (u0, v0, u0 + u_span, v0 + v_span)
 
     @classmethod
     def _load_raw(cls, img_path: str) -> Optional[pygame.Surface]:
@@ -342,6 +493,25 @@ class AssetCache:
         return cls._icons.get(key)
 
     @classmethod
+    def gl_draw_icon(
+        cls,
+        icon_name: str,
+        x: float,
+        y: float,
+        size: int = 18,
+        alpha_mult: float = 1.0,
+    ) -> bool:
+        gl = get_gl_renderer()
+        if gl is None:
+            return False
+        surf = cls.get_icon(icon_name, size=size)
+        if surf is None:
+            return False
+        tex = gl.surface_to_texture(surf, cache_key=("icon", str(icon_name).strip(), int(size)))
+        gl.draw_texture(tex, x, y, size, size, alpha_mult=alpha_mult)
+        return True
+
+    @classmethod
     def get_aspect_fill(
         cls,
         img_path: Optional[str],
@@ -356,6 +526,7 @@ class AssetCache:
         ay = max(0.0, min(1.0, float(anchor_y)))
         key = (str(img_path), tw, th, int(border_radius), round(ay, 3))
         if key in cls._filled_images:
+            cls._filled_images.move_to_end(key)
             return cls._filled_images[key]
         raw = cls._load_raw(img_path)
         if raw is None:
@@ -375,7 +546,34 @@ class AssetCache:
             pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, tw, th), border_radius=border_radius)
             out.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         cls._filled_images[key] = out
+        if len(cls._filled_images) > cls.MAX_FILLED_CACHE:
+            cls._filled_images.popitem(last=False)
         return out
+
+    @classmethod
+    def gl_draw_aspect_fill(
+        cls,
+        img_path: Optional[str],
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        border_radius: float = 3.0,
+        anchor_y: float = 0.5,
+        alpha_mult: float = 1.0,
+        tint: Tuple[int, ...] = (255, 255, 255, 255),
+    ) -> bool:
+        """Render gambar dengan Aspect-Fill + rounded corners langsung di GPU (O(1) saat ukuran berubah oleh Tween)."""
+        gl = get_gl_renderer()
+        if gl is None or not img_path:
+            return False
+        raw = cls._load_raw(str(img_path))
+        if raw is None:
+            return False
+        tex = gl.surface_to_texture(raw, cache_key=("raw_asset", str(img_path)))
+        uv = cls.compute_aspect_fill_uv(raw.get_width(), raw.get_height(), width, height, anchor_y=anchor_y)
+        gl.draw_texture(tex, x, y, width, height, uv=uv, tint=tint, radius=border_radius, alpha_mult=alpha_mult)
+        return True
 
     @classmethod
     def get_fitted(cls, img_path: Optional[str], width: int, height: int) -> Optional[pygame.Surface]:
@@ -384,17 +582,35 @@ class AssetCache:
 
     @classmethod
     def warmup(cls, portrait_paths: Iterable[str] = (), thumbnail_paths: Iterable[str] = (), tmx_paths: Iterable[str] = ()):
+        gl = get_gl_renderer()
         for icon_name in ("Blueprint", "Diamond", "Cash"):
             for sz in (15, 16, 18, 20):
-                cls.get_icon(icon_name, sz)
+                ic = cls.get_icon(icon_name, sz)
+                if gl is not None and ic is not None:
+                    gl.surface_to_texture(ic, cache_key=("icon", icon_name, sz))
+
         for p in set(filter(None, portrait_paths)):
             cls.get_aspect_fill(p, 74, 74, border_radius=2, anchor_y=0.22)
             cls.get_aspect_fill(p, 240, 320, border_radius=4, anchor_y=0.22)
             cls.get_aspect_fill(p, 150, 200, border_radius=3, anchor_y=0.22)
+            if gl is not None:
+                raw = cls._load_raw(str(p))
+                if raw is not None:
+                    gl.surface_to_texture(raw, cache_key=("raw_asset", str(p)))
+
         for t in set(filter(None, thumbnail_paths)):
             cls.get_aspect_fill(t, 236, 108, border_radius=3, anchor_y=0.5)
+            if gl is not None:
+                raw = cls._load_raw(str(t))
+                if raw is not None:
+                    gl.surface_to_texture(raw, cache_key=("raw_asset", str(t)))
+
         for m in set(filter(None, tmx_paths)):
             TMXTacticalBackdrop.render_tmx_surface(m, 236, 108)
+            if gl is not None:
+                raw_tmx = TMXTacticalBackdrop.render_tmx_raw(m)
+                if raw_tmx is not None:
+                    gl.surface_to_texture(raw_tmx, cache_key=("tmx_raw", os.path.abspath(m)))
 
 
 def resolve_portrait_path(unit_data: Dict) -> Optional[str]:
@@ -716,7 +932,7 @@ def extract_unit_arsenal(unit_data: Dict[str, Any], equipped_ids: Optional[List[
 
 
 # ==============================================================================
-# SIGNATURE ODYSSEY-STYLE PRIMITIVES (DIAMONDS, BRACKETS, STAT PILLARS)
+# SIGNATURE ODYSSEY-STYLE PRIMITIVES (CPU SURFACE + GPU DIRECT EQUIVALENTS)
 # ==============================================================================
 def draw_diamond_pip(
     surf: pygame.Surface,
@@ -734,6 +950,24 @@ def draw_diamond_pip(
         ir = max(2, radius - 4)
         inner_pts = [(cx, cy - ir), (cx + ir, cy), (cx, cy + ir), (cx - ir, cy)]
         pygame.draw.polygon(surf, border, inner_pts)
+
+
+def gl_draw_diamond_pip(
+    cx: float,
+    cy: float,
+    radius: float = 7.0,
+    fill: Tuple[int, ...] = (24, 30, 38, 245),
+    border: Tuple[int, ...] = (212, 175, 55, 255),
+    active: bool = False,
+    alpha_mult: float = 1.0,
+):
+    gl = get_gl_renderer()
+    if gl is None:
+        return
+    gl.draw_diamond(cx, cy, radius, fill=fill, border=border, border_w=1.0, alpha_mult=alpha_mult)
+    if active and radius >= 5.0:
+        ir = max(2.0, radius - 4.0)
+        gl.draw_diamond(cx, cy, ir, fill=border, border=None, border_w=0.0, alpha_mult=alpha_mult)
 
 
 def draw_corner_brackets(
@@ -754,6 +988,27 @@ def draw_corner_brackets(
     pygame.draw.line(surf, color, (x2, y2), (x2, y2 - length), thickness)
 
 
+def gl_draw_corner_brackets(
+    rect: pygame.Rect,
+    color: Tuple[int, ...] = (212, 175, 55, 255),
+    length: float = 9.0,
+    thickness: float = 2.0,
+    alpha_mult: float = 1.0,
+):
+    gl = get_gl_renderer()
+    if gl is None:
+        return
+    x1, y1, x2, y2 = float(rect.left), float(rect.top), float(rect.right - 1), float(rect.bottom - 1)
+    gl.draw_line((x1, y1), (x1 + length, y1), color, thickness, alpha_mult)
+    gl.draw_line((x1, y1), (x1, y1 + length), color, thickness, alpha_mult)
+    gl.draw_line((x2, y1), (x2 - length, y1), color, thickness, alpha_mult)
+    gl.draw_line((x2, y1), (x2, y1 + length), color, thickness, alpha_mult)
+    gl.draw_line((x1, y2), (x1 + length, y2), color, thickness, alpha_mult)
+    gl.draw_line((x1, y2), (x1, y2 - length), color, thickness, alpha_mult)
+    gl.draw_line((x2, y2), (x2 - length, y2), color, thickness, alpha_mult)
+    gl.draw_line((x2, y2), (x2, y2 - length), color, thickness, alpha_mult)
+
+
 def draw_keycap(surf: pygame.Surface, x: int, y: int, key_label: str, desc_label: str = "") -> int:
     k_surf = RenderCache.text(key_label, size=10, color=PALETTE["ink_black"], bold=True)
     kw = max(22, k_surf.get_width() + 12)
@@ -764,6 +1019,20 @@ def draw_keycap(surf: pygame.Surface, x: int, y: int, key_label: str, desc_label
     if desc_label:
         d_surf = RenderCache.text(desc_label, size=11, color=PALETTE["text_secondary"], bold=True)
         surf.blit(d_surf, (x + kw + 8, y + (kh - d_surf.get_height()) // 2))
+        total_w += 8 + d_surf.get_width()
+    return total_w
+
+
+def gl_draw_keycap(x: float, y: float, key_label: str, desc_label: str = "", alpha_mult: float = 1.0) -> int:
+    k_surf = RenderCache.text(key_label, size=10, color=PALETTE["ink_black"], bold=True)
+    kw = max(22, k_surf.get_width() + 12)
+    kh = 20
+    RenderCache.gl_box(x, y, kw, kh, PALETTE["text_primary"], border=PALETTE["border_gold"], border_w=1, radius=4, alpha_mult=alpha_mult)
+    RenderCache.gl_text(key_label, x + (kw - k_surf.get_width()) * 0.5, y + (kh - k_surf.get_height()) * 0.5, size=10, color=PALETTE["ink_black"], bold=True, alpha_mult=alpha_mult)
+    total_w = kw
+    if desc_label:
+        d_surf = RenderCache.text(desc_label, size=11, color=PALETTE["text_secondary"], bold=True)
+        RenderCache.gl_text(desc_label, x + kw + 8, y + (kh - d_surf.get_height()) * 0.5, size=11, color=PALETTE["text_secondary"], bold=True, alpha_mult=alpha_mult)
         total_w += 8 + d_surf.get_width()
     return total_w
 
@@ -801,6 +1070,44 @@ def draw_stat_pillar(
         surf.blit(s_surf, (vx + v_surf.get_width() + 18, vy))
     else:
         surf.blit(v_surf, (cx - v_surf.get_width() // 2, vy))
+
+
+def gl_draw_stat_pillar(
+    rect: pygame.Rect,
+    title: str,
+    value_str: str,
+    secondary_str: str = "",
+    accent: Tuple[int, int, int] = (212, 175, 55),
+    alpha_mult: float = 1.0,
+):
+    gl = get_gl_renderer()
+    if gl is None:
+        return
+    cx = float(rect.centerx)
+    gl_draw_diamond_pip(cx, rect.y + 9, radius=5.0, fill=PALETTE["glass_header"], border=accent, active=True, alpha_mult=alpha_mult)
+
+    t_surf = RenderCache.text(title.upper(), size=10, color=PALETTE["text_secondary"], bold=True, max_width=rect.width - 28)
+    tx = cx - t_surf.get_width() * 0.5
+    ty = float(rect.y + 20)
+    RenderCache.gl_text(title.upper(), tx, ty, size=10, color=PALETTE["text_secondary"], bold=True, max_width=rect.width - 28, alpha_mult=alpha_mult)
+
+    line_y = ty + t_surf.get_height() * 0.5
+    line_w = min(22, max(8, (rect.width - t_surf.get_width() - 20) // 2))
+    if line_w > 5:
+        gl.draw_line((tx - 5 - line_w, line_y), (tx - 5, line_y), PALETTE["border_subtle"], 1.0, alpha_mult)
+        gl.draw_line((tx + t_surf.get_width() + 5, line_y), (tx + t_surf.get_width() + 5 + line_w, line_y), PALETTE["border_subtle"], 1.0, alpha_mult)
+
+    v_surf = RenderCache.text(value_str, size=20, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 10)
+    vy = float(rect.y + 37)
+    if secondary_str:
+        s_surf = RenderCache.text(secondary_str, size=20, color=accent, bold=True, max_width=rect.width // 2)
+        total_vw = v_surf.get_width() + 18 + s_surf.get_width()
+        vx = cx - total_vw * 0.5
+        RenderCache.gl_text(value_str, vx, vy, size=20, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 10, alpha_mult=alpha_mult)
+        gl_draw_diamond_pip(vx + v_surf.get_width() + 9, vy + v_surf.get_height() * 0.5, radius=4.0, fill=accent, border=accent, alpha_mult=alpha_mult)
+        RenderCache.gl_text(secondary_str, vx + v_surf.get_width() + 18, vy, size=20, color=accent, bold=True, max_width=rect.width // 2, alpha_mult=alpha_mult)
+    else:
+        RenderCache.gl_text(value_str, cx - v_surf.get_width() * 0.5, vy, size=20, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 10, alpha_mult=alpha_mult)
 
 
 # ==============================================================================
@@ -843,6 +1150,44 @@ class SmoothScrollView:
         thumb_y = track_y + int((track_h - thumb_h) * (self.scroll_y / max_scroll))
         surf.blit(RenderCache.box(4, thumb_h, PALETTE["accent_gold"], radius=2), (track_x, thumb_y))
 
+    def gl_draw_scrollbar(self, alpha_mult: float = 1.0):
+        if self.content_height <= self.viewport.height:
+            return
+        track_x = self.viewport.right - 6
+        track_h = self.viewport.height - 8
+        track_y = self.viewport.y + 4
+        RenderCache.gl_box(track_x, track_y, 4, track_h, (16, 20, 26, 200), radius=2, alpha_mult=alpha_mult)
+
+        ratio = self.viewport.height / float(self.content_height)
+        thumb_h = max(28, int(track_h * ratio))
+        max_scroll = max(1.0, float(self.content_height - self.viewport.height))
+        thumb_y = track_y + int((track_h - thumb_h) * (self.scroll_y / max_scroll))
+        RenderCache.gl_box(track_x, thumb_y, 4, thumb_h, PALETTE["accent_gold"], radius=2, alpha_mult=alpha_mult)
+
+
+def _resolve_button_style(
+    hovered: bool,
+    variant: str,
+    disabled: bool,
+) -> Tuple[Tuple[int, ...], Tuple[int, ...], Tuple[int, int, int]]:
+    if disabled:
+        return (18, 22, 28, 200), PALETTE["border_subtle"], PALETTE["text_muted"]
+    if variant == "blue":
+        fill = PALETTE["accent_blue_hover"] if hovered else PALETTE["accent_blue"]
+        border = PALETTE["border_gold"] if hovered else PALETTE["border_bright"]
+        return fill, border, PALETTE["ink_black"]
+    if variant == "green":
+        fill = PALETTE["accent_green_hover"] if hovered else PALETTE["accent_green"]
+        border = PALETTE["text_primary"] if hovered else PALETTE["border_green"]
+        return fill, border, PALETTE["text_primary"]
+    if variant == "red":
+        fill = PALETTE["accent_red_hover"] if hovered else PALETTE["accent_red"]
+        border = PALETTE["text_primary"] if hovered else PALETTE["border_red"]
+        return fill, border, PALETTE["text_primary"]
+    fill = PALETTE["card_hover"] if hovered else PALETTE["card_bg"]
+    border = PALETTE["border_gold"] if hovered else PALETTE["border_subtle"]
+    return fill, border, PALETTE["text_primary"]
+
 
 def draw_button(
     surf: pygame.Surface,
@@ -855,31 +1200,41 @@ def draw_button(
     radius: int = 3,
 ) -> bool:
     hovered = (not disabled) and rect.collidepoint(mouse_pos)
-    if disabled:
-        fill = (18, 22, 28, 200)
-        border = PALETTE["border_subtle"]
-        txt_col = PALETTE["text_muted"]
-    elif variant == "blue":
-        fill = PALETTE["accent_blue_hover"] if hovered else PALETTE["accent_blue"]
-        border = PALETTE["border_gold"] if hovered else PALETTE["border_bright"]
-        txt_col = PALETTE["ink_black"]
-    elif variant == "green":
-        fill = PALETTE["accent_green_hover"] if hovered else PALETTE["accent_green"]
-        border = PALETTE["text_primary"] if hovered else PALETTE["border_green"]
-        txt_col = PALETTE["text_primary"]
-    elif variant == "red":
-        fill = PALETTE["accent_red_hover"] if hovered else PALETTE["accent_red"]
-        border = PALETTE["text_primary"] if hovered else PALETTE["border_red"]
-        txt_col = PALETTE["text_primary"]
-    else:
-        fill = PALETTE["card_hover"] if hovered else PALETTE["card_bg"]
-        border = PALETTE["border_gold"] if hovered else PALETTE["border_subtle"]
-        txt_col = PALETTE["text_primary"]
+    fill, border, txt_col = _resolve_button_style(hovered, variant, disabled)
 
     surf.blit(RenderCache.box(rect.width, rect.height, fill, border=border, border_w=1, radius=radius, top_highlight=not disabled), rect.topleft)
     if label:
         t_surf = RenderCache.text(label, size=font_size, color=txt_col, bold=True, max_width=rect.width - 12)
         surf.blit(t_surf, (rect.centerx - t_surf.get_width() // 2, rect.centery - t_surf.get_height() // 2))
+    return hovered
+
+
+def gl_draw_button(
+    rect: pygame.Rect,
+    label: str,
+    mouse_pos: Tuple[int, int],
+    variant: str = "default",
+    disabled: bool = False,
+    font_size: int = 12,
+    radius: int = 3,
+    alpha_mult: float = 1.0,
+) -> bool:
+    hovered = (not disabled) and rect.collidepoint(mouse_pos)
+    fill, border, txt_col = _resolve_button_style(hovered, variant, disabled)
+
+    RenderCache.gl_box(rect.x, rect.y, rect.width, rect.height, fill, border=border, border_w=1, radius=radius, top_highlight=not disabled, alpha_mult=alpha_mult)
+    if label:
+        t_surf = RenderCache.text(label, size=font_size, color=txt_col, bold=True, max_width=rect.width - 12)
+        RenderCache.gl_text(
+            label,
+            rect.centerx - t_surf.get_width() * 0.5,
+            rect.centery - t_surf.get_height() * 0.5,
+            size=font_size,
+            color=txt_col,
+            bold=True,
+            max_width=rect.width - 12,
+            alpha_mult=alpha_mult,
+        )
     return hovered
 
 
@@ -910,3 +1265,43 @@ def draw_modal_frame(
         by = hdr_rect.y + 14
         surf.blit(RenderCache.box(bw, 26, PALETTE["card_bg"], border=badge_color, border_w=1, radius=3), (bx, by))
         surf.blit(b_surf, (bx + (bw - b_surf.get_width()) // 2, by + (26 - b_surf.get_height()) // 2))
+
+
+def gl_draw_modal_frame(
+    rect: pygame.Rect,
+    title: str,
+    subtitle: str = "",
+    badge_text: str = "",
+    badge_color: Tuple[int, int, int] = (176, 138, 52),
+    alpha_mult: float = 1.0,
+):
+    gl = get_gl_renderer()
+    if gl is None:
+        return
+    RenderCache.gl_box(rect.x, rect.y, rect.width, rect.height, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=4, top_highlight=True, alpha_mult=alpha_mult)
+    hdr_rect = pygame.Rect(rect.x + 1, rect.y + 1, rect.width - 2, 54)
+    RenderCache.gl_box(hdr_rect.x, hdr_rect.y, hdr_rect.width, hdr_rect.height, PALETTE["glass_header"], radius=3, alpha_mult=alpha_mult)
+    gl.draw_line((hdr_rect.left, hdr_rect.bottom), (hdr_rect.right, hdr_rect.bottom), PALETTE["border_subtle"], 1.0, alpha_mult)
+
+    gl_draw_diamond_pip(hdr_rect.x + 20, hdr_rect.centery, radius=7.0, fill=PALETTE["card_bg"], border=PALETTE["accent_gold"], active=True, alpha_mult=alpha_mult)
+
+    t_y = hdr_rect.y + (9 if subtitle else 16)
+    RenderCache.gl_text(title.upper(), hdr_rect.x + 38, t_y, size=17, color=PALETTE["text_primary"], bold=True, max_width=rect.width - 260, alpha_mult=alpha_mult)
+    if subtitle:
+        RenderCache.gl_text(subtitle, hdr_rect.x + 38, hdr_rect.y + 32, size=11, color=PALETTE["accent_gold"], bold=True, max_width=rect.width - 260, alpha_mult=alpha_mult)
+
+    if badge_text:
+        b_surf = RenderCache.text(badge_text, size=11, color=PALETTE["text_primary"], bold=True)
+        bw = max(112, b_surf.get_width() + 26)
+        bx = hdr_rect.right - bw - 14
+        by = hdr_rect.y + 14
+        RenderCache.gl_box(bx, by, bw, 26, PALETTE["card_bg"], border=badge_color, border_w=1, radius=3, alpha_mult=alpha_mult)
+        RenderCache.gl_text(
+            badge_text,
+            bx + (bw - b_surf.get_width()) * 0.5,
+            by + (26 - b_surf.get_height()) * 0.5,
+            size=11,
+            color=PALETTE["text_primary"],
+            bold=True,
+            alpha_mult=alpha_mult,
+        )

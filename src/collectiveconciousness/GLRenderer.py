@@ -1,0 +1,548 @@
+from __future__ import annotations
+
+import math
+import struct
+import sys
+from collections import OrderedDict
+from typing import Dict, List, Optional, Tuple
+
+import moderngl
+import numpy as np
+import pygame
+
+_ACTIVE_GL_RENDERER: Optional["GLRenderer"] = None
+
+
+def get_active_gl_renderer() -> Optional["GLRenderer"]:
+    return _ACTIVE_GL_RENDERER
+
+
+_UI_VERT_SHADER = """
+#version 330 core
+
+in vec2 in_pos;
+
+// Per-instance attributes (24 floats = 96 bytes per instance)
+in vec4 in_rect;        // x, y, w, h (pixel layar, origin top-left)
+in vec4 in_uv;          // u0, v0, u1, v1
+in vec4 in_fill;        // r, g, b, a (0..1)
+in vec4 in_border;      // r, g, b, a (0..1)
+in vec4 in_params;      // radius, border_w, use_texture (0/1), top_highlight (0/1)
+in vec4 in_extra;       // shape_type (0=box, 1=diamond), rotation_rad, 0, 0
+
+uniform vec2 u_resolution;
+
+out vec2 v_uv;
+out vec2 v_local_px;
+out vec2 v_size_px;
+out vec4 v_fill;
+out vec4 v_border;
+out vec4 v_params;
+out float v_shape;
+
+void main() {
+    vec2 size = in_rect.zw;
+    vec2 local = (in_pos - 0.5) * size;
+
+    float rot = in_extra.y;
+    vec2 rotated = local;
+    if (abs(rot) > 1e-5) {
+        float c = cos(rot);
+        float s = sin(rot);
+        rotated = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
+    }
+
+    vec2 center = in_rect.xy + size * 0.5;
+    vec2 px = center + rotated;
+
+    vec2 ndc = vec2(
+        (px.x / u_resolution.x) * 2.0 - 1.0,
+        1.0 - (px.y / u_resolution.y) * 2.0
+    );
+    gl_Position = vec4(ndc, 0.0, 1.0);
+
+    v_uv = mix(in_uv.xy, in_uv.zw, in_pos);
+    v_local_px = local;
+    v_size_px = size;
+    v_fill = in_fill;
+    v_border = in_border;
+    v_params = in_params;
+    v_shape = in_extra.x;
+}
+"""
+
+_UI_FRAG_SHADER = """
+#version 330 core
+
+in vec2 v_uv;
+in vec2 v_local_px;
+in vec2 v_size_px;
+in vec4 v_fill;
+in vec4 v_border;
+in vec4 v_params;
+in float v_shape;
+
+uniform sampler2D u_tex;
+
+out vec4 f_color;
+
+float sdRoundBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+void main() {
+    float radius = min(v_params.x, min(v_size_px.x, v_size_px.y) * 0.5);
+    float border_w = v_params.y;
+    bool use_tex = v_params.z > 0.5;
+    bool top_hl = v_params.w > 0.5;
+
+    vec4 base_col = v_fill;
+    if (use_tex) {
+        base_col *= texture(u_tex, v_uv);
+    }
+
+    if (top_hl && v_size_px.y > 6.0 && v_shape < 0.5) {
+        float top_edge = v_local_px.y + v_size_px.y * 0.5;
+        if (top_edge >= 1.0 && top_edge <= 2.0) {
+            base_col.rgb = mix(base_col.rgb, vec3(0.933, 0.784, 0.345), 0.22);
+        }
+    }
+
+    float d;
+    if (v_shape > 0.5) {
+        vec2 half_sz = max(v_size_px * 0.5, vec2(0.001));
+        vec2 q = abs(v_local_px) / half_sz;
+        d = (q.x + q.y - 1.0) * min(half_sz.x, half_sz.y);
+    } else {
+        d = sdRoundBox(v_local_px, v_size_px * 0.5, radius);
+    }
+
+    float outer_alpha = 1.0 - smoothstep(-0.75, 0.75, d);
+
+    vec4 final_col = base_col;
+    if (border_w > 0.0 && v_border.a > 0.0) {
+        float border_mask = smoothstep(-border_w - 0.75, -border_w + 0.75, d);
+        final_col = mix(base_col, v_border, border_mask);
+    }
+
+    final_col.a *= outer_alpha;
+    if (final_col.a <= 0.001) discard;
+    f_color = final_col;
+}
+"""
+
+
+def _norm_rgba(col: Optional[Tuple[int, ...]], alpha_mult: float = 1.0) -> Tuple[float, float, float, float]:
+    if not col:
+        return (0.0, 0.0, 0.0, 0.0)
+    a = (col[3] / 255.0) if len(col) >= 4 else 1.0
+    return (
+        col[0] / 255.0,
+        col[1] / 255.0,
+        col[2] / 255.0,
+        max(0.0, min(1.0, a * alpha_mult)),
+    )
+
+
+class GLRenderer:
+    """
+    ModernGL 3.3 Core Instanced Batcher & Texture Cache.
+    Menghilangkan bottleneck CPU blitting dan cache-miss saat animasi TweenService berjalan.
+    """
+
+    MAX_BATCH = 4096
+    INSTANCE_FLOATS = 24
+    INSTANCE_BYTES = INSTANCE_FLOATS * 4  # 96 bytes
+    MAX_CACHED_TEXTURES = 1024
+
+    def __init__(self, width: int, height: int):
+        global _ACTIVE_GL_RENDERER
+        self.width = max(1, int(width))
+        self.height = max(1, int(height))
+        self._tex_cache: OrderedDict[object, moderngl.Texture] = OrderedDict()
+        self._dynamic_textures: Dict[object, moderngl.Texture] = {}
+        self._batches: List[Tuple[moderngl.Texture, Optional[Tuple[int, int, int, int]], bytearray]] = []
+        self._current_tex: Optional[moderngl.Texture] = None
+        self._current_buf = bytearray()
+        self._clip_stack: List[Tuple[int, int, int, int]] = []
+        self._init_gl()
+        _ACTIVE_GL_RENDERER = self
+
+    def _get_drawable_size(self) -> Tuple[int, int]:
+        """Membaca ukuran framebuffer fisik jendela aktif secara real-time (bukan cache ctx.screen.size)."""
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                wm_info = pygame.display.get_wm_info()
+                hwnd = wm_info.get("window")
+                if hwnd:
+                    rect = wintypes.RECT()
+                    if ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect)):
+                        cw = int(rect.right - rect.left)
+                        ch = int(rect.bottom - rect.top)
+                        if cw > 0 and ch > 0:
+                            return (cw, ch)
+            except Exception:
+                pass
+
+        try:
+            if hasattr(pygame.display, "get_window_size"):
+                ww, wh = pygame.display.get_window_size()
+                if ww > 0 and wh > 0:
+                    return (int(ww), int(wh))
+        except Exception:
+            pass
+
+        try:
+            surf = pygame.display.get_surface()
+            if surf is not None:
+                sw, sh = surf.get_size()
+                if sw > 0 and sh > 0:
+                    return (int(sw), int(sh))
+        except Exception:
+            pass
+
+        return (self.width, self.height)
+
+    def _init_gl(self):
+        self.ctx = moderngl.create_context()
+        self.ctx.screen.use()
+        fb_w, fb_h = self._get_drawable_size()
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self.ctx.disable(moderngl.CULL_FACE)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
+        self.ctx.viewport = (0, 0, fb_w, fb_h)
+
+        self.prog = self.ctx.program(
+            vertex_shader=_UI_VERT_SHADER,
+            fragment_shader=_UI_FRAG_SHADER,
+        )
+        self.prog["u_resolution"].value = (float(self.width), float(self.height))
+        self.prog["u_tex"].value = 0
+
+        quad_verts = np.array(
+            [
+                0.0, 0.0,
+                1.0, 0.0,
+                0.0, 1.0,
+                0.0, 1.0,
+                1.0, 0.0,
+                1.0, 1.0,
+            ],
+            dtype="f4",
+        )
+        self.vbo_quad = self.ctx.buffer(quad_verts.tobytes())
+        self.vbo_inst = self.ctx.buffer(reserve=self.MAX_BATCH * self.INSTANCE_BYTES, dynamic=True)
+
+        self.vao = self.ctx.vertex_array(
+            self.prog,
+            [
+                (self.vbo_quad, "2f", "in_pos"),
+                (
+                    self.vbo_inst,
+                    "4f 4f 4f 4f 4f 4f /i",
+                    "in_rect",
+                    "in_uv",
+                    "in_fill",
+                    "in_border",
+                    "in_params",
+                    "in_extra",
+                ),
+            ],
+        )
+        self.white_tex = self.ctx.texture((1, 1), 4, b"\xff\xff\xff\xff")
+
+    def recreate_context(self, width: int, height: int):
+        """Dipanggil saat toggle Fullscreen agar resource VRAM dibangun ulang dengan aman."""
+        self.release(clear_active=False)
+        self.width = max(1, int(width))
+        self.height = max(1, int(height))
+        self._init_gl()
+
+    def resize(self, width: int, height: int):
+        self.width = max(1, int(width))
+        self.height = max(1, int(height))
+        self.ctx.screen.use()
+        fb_w, fb_h = self._get_drawable_size()
+        self.ctx.viewport = (0, 0, fb_w, fb_h)
+        self.prog["u_resolution"].value = (float(self.width), float(self.height))
+
+    def begin_frame(self, bg_color: Tuple[int, int, int] = (10, 14, 18)):
+        self.ctx.screen.use()
+        self.ctx.scissor = None
+        fb_w, fb_h = self._get_drawable_size()
+        self.ctx.viewport = (0, 0, fb_w, fb_h)
+        r, g, b = bg_color[0] / 255.0, bg_color[1] / 255.0, bg_color[2] / 255.0
+        self.ctx.clear(r, g, b, 1.0)
+        self._batches.clear()
+        self._current_tex = None
+        self._current_buf = bytearray()
+        self._clip_stack.clear()
+
+    def _current_scissor(self) -> Optional[Tuple[int, int, int, int]]:
+        if not self._clip_stack:
+            return None
+        fb_w, fb_h = self._get_drawable_size()
+        sx = fb_w / max(1.0, float(self.width))
+        sy = fb_h / max(1.0, float(self.height))
+
+        rx, ry, rw, rh = self._clip_stack[-1]
+        x0 = max(0, min(fb_w, int(round(rx * sx))))
+        y0 = max(0, min(fb_h, int(round(ry * sy))))
+        x1 = max(x0, min(fb_w, int(round((rx + rw) * sx))))
+        y1 = max(y0, min(fb_h, int(round((ry + rh) * sy))))
+        w = max(0, x1 - x0)
+        h = max(0, y1 - y0)
+        gl_y = max(0, fb_h - y1)
+        return (x0, gl_y, w, h)
+
+    def _flush_current_batch(self):
+        if self._current_buf and self._current_tex is not None:
+            self._batches.append((self._current_tex, self._current_scissor(), self._current_buf))
+            self._current_buf = bytearray()
+
+    def push_clip(self, rect: pygame.Rect):
+        self._flush_current_batch()
+        if self._clip_stack:
+            prev = pygame.Rect(self._clip_stack[-1])
+            clipped = prev.clip(rect)
+            self._clip_stack.append((clipped.x, clipped.y, clipped.w, clipped.h))
+        else:
+            self._clip_stack.append((rect.x, rect.y, rect.w, rect.h))
+
+    def pop_clip(self):
+        self._flush_current_batch()
+        if self._clip_stack:
+            self._clip_stack.pop()
+
+    def get_cached_texture(self, key: object) -> Optional[moderngl.Texture]:
+        tex = self._tex_cache.get(key)
+        if tex is not None:
+            self._tex_cache.move_to_end(key)
+        return tex
+
+    def surface_to_texture(
+        self,
+        surf: pygame.Surface,
+        cache_key: Optional[object] = None,
+        dynamic: bool = False,
+    ) -> moderngl.Texture:
+        """Mengonversi pygame.Surface menjadi moderngl.Texture dengan LRU caching."""
+        w, h = max(1, surf.get_width()), max(1, surf.get_height())
+
+        if cache_key is not None and not dynamic:
+            cached = self._tex_cache.get(cache_key)
+            if cached is not None:
+                self._tex_cache.move_to_end(cache_key)
+                return cached
+
+        raw_bytes = pygame.image.tobytes(surf, "RGBA", False)
+
+        if dynamic and cache_key is not None:
+            dyn_tex = self._dynamic_textures.get(cache_key)
+            if dyn_tex is not None:
+                if dyn_tex.size == (w, h):
+                    dyn_tex.write(raw_bytes)
+                    return dyn_tex
+                dyn_tex.release()
+            tex = self.ctx.texture((w, h), 4, raw_bytes)
+            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self._dynamic_textures[cache_key] = tex
+            return tex
+
+        tex = self.ctx.texture((w, h), 4, raw_bytes)
+        tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+
+        if cache_key is not None:
+            self._tex_cache[cache_key] = tex
+            self._tex_cache.move_to_end(cache_key)
+            while len(self._tex_cache) > self.MAX_CACHED_TEXTURES:
+                _, old_tex = self._tex_cache.popitem(last=False)
+                old_tex.release()
+
+        return tex
+
+    def _push_instance(
+        self,
+        tex: moderngl.Texture,
+        rect: Tuple[float, float, float, float],
+        uv: Tuple[float, float, float, float],
+        fill: Tuple[float, float, float, float],
+        border: Tuple[float, float, float, float],
+        params: Tuple[float, float, float, float],
+        extra: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0),
+    ):
+        if self._current_tex is not tex or (len(self._current_buf) // self.INSTANCE_BYTES) >= self.MAX_BATCH:
+            self._flush_current_batch()
+            self._current_tex = tex
+
+        self._current_buf.extend(
+            struct.pack(
+                "24f",
+                *rect,
+                *uv,
+                *fill,
+                *border,
+                *params,
+                *extra,
+            )
+        )
+
+    def draw_box(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        fill: Tuple[int, ...],
+        border: Optional[Tuple[int, ...]] = None,
+        border_w: float = 1.0,
+        radius: float = 3.0,
+        top_highlight: bool = False,
+        alpha_mult: float = 1.0,
+    ):
+        if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.001:
+            return
+        self._push_instance(
+            tex=self.white_tex,
+            rect=(float(x), float(y), float(w), float(h)),
+            uv=(0.0, 0.0, 1.0, 1.0),
+            fill=_norm_rgba(fill, alpha_mult),
+            border=_norm_rgba(border, alpha_mult),
+            params=(float(radius), float(border_w if border else 0.0), 0.0, 1.0 if top_highlight else 0.0),
+            extra=(0.0, 0.0, 0.0, 0.0),
+        )
+
+    def draw_diamond(
+        self,
+        cx: float,
+        cy: float,
+        radius: float,
+        fill: Tuple[int, ...],
+        border: Optional[Tuple[int, ...]] = None,
+        border_w: float = 1.0,
+        alpha_mult: float = 1.0,
+    ):
+        if radius <= 0.0 or alpha_mult <= 0.001:
+            return
+        d = float(radius) * 2.0
+        self._push_instance(
+            tex=self.white_tex,
+            rect=(float(cx) - radius, float(cy) - radius, d, d),
+            uv=(0.0, 0.0, 1.0, 1.0),
+            fill=_norm_rgba(fill, alpha_mult),
+            border=_norm_rgba(border, alpha_mult),
+            params=(0.0, float(border_w if border else 0.0), 0.0, 0.0),
+            extra=(1.0, 0.0, 0.0, 0.0),
+        )
+
+    def draw_line(
+        self,
+        p1: Tuple[float, float],
+        p2: Tuple[float, float],
+        color: Tuple[int, ...],
+        thickness: float = 1.0,
+        alpha_mult: float = 1.0,
+    ):
+        dx = float(p2[0] - p1[0])
+        dy = float(p2[1] - p1[1])
+        length = math.hypot(dx, dy)
+        if length <= 1e-4 or alpha_mult <= 0.001:
+            return
+        cx = (p1[0] + p2[0]) * 0.5
+        cy = (p1[1] + p2[1]) * 0.5
+        angle = math.atan2(dy, dx)
+        t = max(1.0, float(thickness))
+        self._push_instance(
+            tex=self.white_tex,
+            rect=(cx - length * 0.5, cy - t * 0.5, length, t),
+            uv=(0.0, 0.0, 1.0, 1.0),
+            fill=_norm_rgba(color, alpha_mult),
+            border=(0.0, 0.0, 0.0, 0.0),
+            params=(0.0, 0.0, 0.0, 0.0),
+            extra=(0.0, angle, 0.0, 0.0),
+        )
+
+    def draw_texture(
+        self,
+        tex: moderngl.Texture,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        uv: Tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+        tint: Tuple[int, ...] = (255, 255, 255, 255),
+        radius: float = 0.0,
+        alpha_mult: float = 1.0,
+    ):
+        if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.001:
+            return
+        self._push_instance(
+            tex=tex,
+            rect=(float(x), float(y), float(w), float(h)),
+            uv=uv,
+            fill=_norm_rgba(tint, alpha_mult),
+            border=(0.0, 0.0, 0.0, 0.0),
+            params=(float(radius), 0.0, 1.0, 0.0),
+            extra=(0.0, 0.0, 0.0, 0.0),
+        )
+
+    def end_frame(self):
+        self._flush_current_batch()
+
+        self.ctx.screen.use()
+        fb_w, fb_h = self._get_drawable_size()
+        self.ctx.viewport = (0, 0, fb_w, fb_h)
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self.ctx.disable(moderngl.CULL_FACE)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
+        self.prog["u_resolution"].value = (float(self.width), float(self.height))
+        self.prog["u_tex"].value = 0
+
+        for tex, scissor, buf in self._batches:
+            count = len(buf) // self.INSTANCE_BYTES
+            if count <= 0:
+                continue
+            self.ctx.scissor = scissor
+            tex.use(location=0)
+            self.vbo_inst.write(buf)
+            self.vao.render(moderngl.TRIANGLES, instances=count)
+
+        self.ctx.scissor = None
+
+    def release(self, clear_active: bool = True):
+        global _ACTIVE_GL_RENDERER
+        if clear_active and _ACTIVE_GL_RENDERER is self:
+            _ACTIVE_GL_RENDERER = None
+
+        for tex in self._tex_cache.values():
+            try:
+                tex.release()
+            except Exception:
+                pass
+        self._tex_cache.clear()
+
+        for tex in self._dynamic_textures.values():
+            try:
+                tex.release()
+            except Exception:
+                pass
+        self._dynamic_textures.clear()
+
+        for obj in (
+            getattr(self, "white_tex", None),
+            getattr(self, "vao", None),
+            getattr(self, "vbo_quad", None),
+            getattr(self, "vbo_inst", None),
+            getattr(self, "prog", None),
+        ):
+            if obj is not None:
+                try:
+                    obj.release()
+                except Exception:
+                    pass

@@ -10,6 +10,7 @@ from ..Factories.UIFactory import (
     AssetCache,
     RenderCache,
     draw_diamond_pip,
+    get_gl_renderer,
 )
 from ..WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from .GameMechanic import (
@@ -28,7 +29,7 @@ try:
     )
 except ImportError:
     try:
-        from ..Core.TweenService import (
+        from ..Factories.TweenService import (
             TweenServiceClass,
             TweenInfo,
             EasingStyle,
@@ -161,7 +162,10 @@ def _wrap_card_lines(text: str, size: int, max_width: int, max_lines: int = 2) -
 
 
 class TarotCardWidget:
-    """Widget Visual Kartu Tarot Karakter 2x + Kipas Kartu Loadout 2x dengan LRU Surface Cache."""
+    """
+    Widget Visual Kartu Tarot Karakter 2x + Kipas Kartu Loadout 2x.
+    Mendukung ModernGL GPU-Direct Instanced Rendering dengan fallback otomatis ke CPU Surface.
+    """
 
     MAIN_CARD_W: int = 364
     MAIN_CARD_H: int = 520
@@ -188,6 +192,8 @@ class TarotCardWidget:
         self._tween_service = TweenServiceClass()
         self._is_retracted: bool = False
         self._was_target_selecting: bool = False
+        self._interaction_enabled: bool = True
+        self._cache_epoch: int = 0
 
         self._displayed_actor: Optional[StageActor] = None
         self._pending_actor: Optional[StageActor] = None
@@ -212,6 +218,8 @@ class TarotCardWidget:
         self._ap_badge_cache: "OrderedDict[Tuple[int, float], pygame.Surface]" = OrderedDict()
         self._halo_base_cache: Optional[pygame.Surface] = None
         self._mini_glow_base_cache: Optional[pygame.Surface] = None
+        self._medallion_cache: Dict[int, pygame.Surface] = {}
+        self._star_white_cache: Optional[pygame.Surface] = None
 
         self.tarot_card_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.ability_rects: List[Tuple[int, pygame.Rect]] = []
@@ -253,7 +261,15 @@ class TarotCardWidget:
         while len(cache) > max_items:
             cache.popitem(last=False)
 
+    def set_interaction_enabled(self, enabled: bool):
+        self._interaction_enabled = bool(enabled)
+
+    def on_resize(self, _bounds: Tuple[int, int]):
+        self._last_hovered_idx = None
+        self._was_main_hovered = False
+
     def _on_loadout_invalidated(self):
+        self._cache_epoch += 1
         self._mini_surface_cache.clear()
         self._rotozoom_cache.clear()
         self._fan_signature = ""
@@ -1019,8 +1035,146 @@ class TarotCardWidget:
             self.update(min(0.05, delta))
 
     # ==========================================================================
-    # SURFACE CACHES & RENDERING
+    # MODERNGL GPU-DIRECT HELPERS & SURFACE CACHES
     # ==========================================================================
+    @staticmethod
+    def _compute_rotated_bbox(
+        center: Tuple[float, float],
+        base_w: float,
+        base_h: float,
+        angle_deg: float,
+        scale: float,
+    ) -> pygame.Rect:
+        w = float(base_w) * float(scale)
+        h = float(base_h) * float(scale)
+        rad = abs(math.radians(float(angle_deg)))
+        c = abs(math.cos(rad))
+        s = abs(math.sin(rad))
+        bbox_w = max(1, int(round(w * c + h * s)))
+        bbox_h = max(1, int(round(w * s + h * c)))
+        return pygame.Rect(
+            int(round(float(center[0]) - bbox_w * 0.5)),
+            int(round(float(center[1]) - bbox_h * 0.5)),
+            bbox_w,
+            bbox_h,
+        )
+
+    @classmethod
+    def _gl_draw_rotated_texture(
+        cls,
+        gl: Any,
+        tex: Any,
+        center: Tuple[float, float],
+        base_w: float,
+        base_h: float,
+        angle_deg: float = 0.0,
+        scale: float = 1.0,
+        alpha_mult: float = 1.0,
+        tint: Tuple[int, ...] = (255, 255, 255, 255),
+        radius: float = 0.0,
+    ) -> pygame.Rect:
+        w = float(base_w) * float(scale)
+        h = float(base_h) * float(scale)
+        cx, cy = float(center[0]), float(center[1])
+        x = cx - w * 0.5
+        y = cy - h * 0.5
+
+        if w > 0.0 and h > 0.0 and alpha_mult > 0.001:
+            rot_rad = -math.radians(float(angle_deg))
+            a = (tint[3] / 255.0) if len(tint) >= 4 else 1.0
+            norm_fill = (
+                tint[0] / 255.0,
+                tint[1] / 255.0,
+                tint[2] / 255.0,
+                max(0.0, min(1.0, a * float(alpha_mult))),
+            )
+            if hasattr(gl, "_push_instance"):
+                gl._push_instance(
+                    tex=tex,
+                    rect=(x, y, w, h),
+                    uv=(0.0, 0.0, 1.0, 1.0),
+                    fill=norm_fill,
+                    border=(0.0, 0.0, 0.0, 0.0),
+                    params=(float(radius), 0.0, 1.0, 0.0),
+                    extra=(0.0, rot_rad, 0.0, 0.0),
+                )
+            else:
+                gl.draw_texture(tex, x, y, w, h, tint=tint, radius=radius, alpha_mult=alpha_mult)
+
+        return cls._compute_rotated_bbox(center, base_w, base_h, angle_deg, scale)
+
+    def _get_cached_white_star(self) -> pygame.Surface:
+        if self._star_white_cache is not None:
+            return self._star_white_cache
+        sz = 64
+        cx, cy = sz * 0.5, sz * 0.5
+        surf = pygame.Surface((sz, sz), pygame.SRCALPHA)
+        _draw_four_point_star(surf, cx, cy, outer_r=30.0, inner_r=9.6, fill=(255, 255, 255, 255))
+        self._star_white_cache = surf
+        return surf
+
+    def _gl_draw_four_point_star(
+        self,
+        gl: Any,
+        cx: float,
+        cy: float,
+        outer_r: float,
+        fill: Tuple[int, ...],
+        border: Optional[Tuple[int, ...]] = None,
+        alpha_mult: float = 1.0,
+    ):
+        if outer_r <= 0.2 or alpha_mult <= 0.001:
+            return
+        star_surf = self._get_cached_white_star()
+        star_tex = gl.surface_to_texture(star_surf, cache_key=("tarot_star_white",))
+        if border is not None:
+            bd_d = (outer_r + 1.4) * 2.0
+            gl.draw_texture(
+                star_tex,
+                cx - bd_d * 0.5,
+                cy - bd_d * 0.5,
+                bd_d,
+                bd_d,
+                tint=border,
+                alpha_mult=alpha_mult,
+            )
+            inner_d = max(1.0, (outer_r - 0.8) * 2.0)
+            gl.draw_texture(
+                star_tex,
+                cx - inner_d * 0.5,
+                cy - inner_d * 0.5,
+                inner_d,
+                inner_d,
+                tint=fill,
+                alpha_mult=alpha_mult,
+            )
+        else:
+            d = outer_r * 2.0
+            gl.draw_texture(
+                star_tex,
+                cx - d * 0.5,
+                cy - d * 0.5,
+                d,
+                d,
+                tint=fill,
+                alpha_mult=alpha_mult,
+            )
+
+    def _get_cached_medallion(self, side: int) -> pygame.Surface:
+        key = -1 if side < 0 else 1
+        cached = self._medallion_cache.get(key)
+        if cached is not None:
+            return cached
+        sz = 64
+        cx, cy = sz // 2, sz // 2
+        surf = pygame.Surface((sz, sz), pygame.SRCALPHA)
+        pygame.draw.circle(surf, (22, 26, 38), (cx, cy), 30)
+        pygame.draw.circle(surf, (186, 62, 66) if key < 0 else (58, 118, 206), (cx, cy), 23)
+        pygame.draw.circle(surf, PALETTE["border_gold"], (cx, cy), 30, width=2)
+        draw_diamond_pip(surf, cx, cy, radius=9, fill=(255, 236, 174), border=PALETTE["border_gold"], active=True)
+        self._medallion_cache[key] = surf
+        return surf
+
     def _get_cached_halo(self) -> pygame.Surface:
         if self._halo_base_cache is not None:
             return self._halo_base_cache
@@ -1079,14 +1233,14 @@ class TarotCardWidget:
         is_hovered: bool,
         is_confirmed: bool = False,
         action_prompt: str = "",
-    ) -> pygame.Surface:
+    ) -> Tuple[pygame.Surface, Tuple[Any, ...]]:
         actor_key = actor.actor_id if actor else "none"
         unit_key = actor.unit_key if actor else "none"
         faction = actor.faction if actor else "player"
         cache_key = (actor_key, unit_key, faction, is_hovered, is_confirmed, action_prompt, card_w, card_h)
         cached = self._lru_get(self._card_surface_cache, cache_key)
         if cached is not None:
-            return cached
+            return cached, cache_key
 
         card = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
         roman, arcana_name = _resolve_arcana(actor)
@@ -1187,7 +1341,7 @@ class TarotCardWidget:
         card.blit(name_s, ((card_w - name_s.get_width()) // 2, banner_y + 32))
 
         self._lru_put(self._card_surface_cache, cache_key, card, self._MAX_CARD_CACHE)
-        return card
+        return card, cache_key
 
     def _build_mini_loadout_tarot_surface(
         self,
@@ -1200,12 +1354,12 @@ class TarotCardWidget:
         is_affordable: bool = True,
         lock_reason: str = "",
         is_confirmed_card: bool = False,
-    ) -> pygame.Surface:
+    ) -> Tuple[pygame.Surface, Tuple[Any, ...]]:
         state_tag = "CONFIRMED" if is_confirmed_card else ("" if is_affordable else lock_reason)
         c_key = (item.ability_id, slot_idx, is_selected, is_hovered, state_tag)
         cached = self._lru_get(self._mini_surface_cache, c_key)
         if cached is not None:
-            return cached
+            return cached, c_key
 
         style = CATEGORY_STYLES.get(item.category.lower(), CATEGORY_STYLES["default"])
         s_col = style["color"]
@@ -1295,7 +1449,7 @@ class TarotCardWidget:
             surf.blit(lock_s, (badge_rect.x + 9, badge_rect.y + 4))
 
         self._lru_put(self._mini_surface_cache, c_key, surf, self._MAX_MINI_CACHE)
-        return surf
+        return surf, c_key
 
     def _get_cached_rotozoom(self, base_surf: pygame.Surface, angle: float, scale: float) -> pygame.Surface:
         q_angle = round(angle * 2.0) * 0.5
@@ -1312,15 +1466,54 @@ class TarotCardWidget:
         self,
         target_surf: pygame.Surface,
         base_surf: pygame.Surface,
-        center: Tuple[int, int],
+        tex_key: Tuple[Any, ...],
+        center: Tuple[float, float],
         angle: float,
         scale: float,
         alpha_val: float,
         sheen_pos: float,
         corner_radius: int,
     ) -> pygame.Rect:
+        cw, ch = base_surf.get_size()
+        alpha_mult = max(0.0, min(1.0, float(alpha_val) / 255.0))
+        gl = get_gl_renderer()
+
+        if gl is not None:
+            card_tex = gl.surface_to_texture(base_surf, cache_key=("tarot_card", *tex_key, self._cache_epoch))
+            dest_rect = self._gl_draw_rotated_texture(
+                gl=gl,
+                tex=card_tex,
+                center=center,
+                base_w=cw,
+                base_h=ch,
+                angle_deg=angle,
+                scale=scale,
+                alpha_mult=alpha_mult,
+            )
+
+            if -0.45 < sheen_pos < 1.45 and alpha_mult > 0.04:
+                step_idx = max(0, min(27, int(round(((sheen_pos + 0.45) / 1.90) * 27.0))))
+                sheen_base = self._get_cached_sheen_surface(cw, ch, corner_radius, step_idx)
+                sheen_tex = gl.surface_to_texture(
+                    sheen_base,
+                    cache_key=("tarot_sheen", cw, ch, corner_radius, step_idx),
+                )
+                self._gl_draw_rotated_texture(
+                    gl=gl,
+                    tex=sheen_tex,
+                    center=center,
+                    base_w=cw,
+                    base_h=ch,
+                    angle_deg=angle,
+                    scale=scale,
+                    alpha_mult=alpha_mult,
+                )
+            return dest_rect
+
+        # Fallback CPU Surface
+        int_center = (int(center[0]), int(center[1]))
         rot_surf = self._get_cached_rotozoom(base_surf, angle, scale)
-        dest_rect = rot_surf.get_rect(center=center)
+        dest_rect = rot_surf.get_rect(center=int_center)
 
         needs_alpha = alpha_val < 252.0
         alpha_int = max(0, min(255, int(alpha_val)))
@@ -1333,7 +1526,6 @@ class TarotCardWidget:
             target_surf.blit(rot_surf, dest_rect.topleft)
 
         if -0.45 < sheen_pos < 1.45 and alpha_int > 12:
-            cw, ch = base_surf.get_size()
             step_idx = max(0, min(27, int(round(((sheen_pos + 0.45) / 1.90) * 27.0))))
             sheen_base = self._get_cached_sheen_surface(cw, ch, corner_radius, step_idx)
             rot_sheen = self._get_cached_rotozoom(sheen_base, angle, scale)
@@ -1398,7 +1590,7 @@ class TarotCardWidget:
         self._last_base_angles = base_angles
 
         hovered_idx: Optional[int] = None
-        if not self._is_retracted:
+        if not self._is_retracted and self._interaction_enabled:
             check_order: List[int] = []
             if confirmed_idx is not None and 0 <= confirmed_idx < n:
                 check_order.append(confirmed_idx)
@@ -1447,6 +1639,7 @@ class TarotCardWidget:
         computed_rects: Dict[int, pygame.Rect] = {}
         centers_map: Dict[int, Tuple[float, float]] = {}
         glow_base = self._get_cached_mini_glow()
+        gl = get_gl_renderer()
 
         for i in draw_order:
             bx, by, _ = base_positions[i]
@@ -1459,15 +1652,29 @@ class TarotCardWidget:
             is_hov = i == hovered_idx
             cx = bx + st.offset_x
             cy = by + st.offset_y
-            center_pt = (int(cx), int(cy))
 
             if st.glow_alpha > 4.0 and st.alpha > 120.0:
-                rot_glow = self._get_cached_rotozoom(glow_base, st.angle, st.scale)
-                glow_rect = rot_glow.get_rect(center=center_pt)
-                glow_mod = max(0, min(255, int((min(90.0, st.glow_alpha * 0.36) / 90.0) * 255.0)))
-                rot_glow.set_alpha(glow_mod)
-                surf.blit(rot_glow, glow_rect.topleft)
-                rot_glow.set_alpha(255)
+                glow_alpha_mult = min(90.0, st.glow_alpha * 0.36) / 90.0
+                if gl is not None:
+                    glow_tex = gl.surface_to_texture(glow_base, cache_key=("tarot_mini_glow",))
+                    gw, gh = glow_base.get_size()
+                    self._gl_draw_rotated_texture(
+                        gl=gl,
+                        tex=glow_tex,
+                        center=(cx, cy),
+                        base_w=gw,
+                        base_h=gh,
+                        angle_deg=st.angle,
+                        scale=st.scale,
+                        alpha_mult=glow_alpha_mult,
+                    )
+                else:
+                    rot_glow = self._get_cached_rotozoom(glow_base, st.angle, st.scale)
+                    glow_rect = rot_glow.get_rect(center=(int(cx), int(cy)))
+                    glow_mod = max(0, min(255, int(glow_alpha_mult * 255.0)))
+                    rot_glow.set_alpha(glow_mod)
+                    surf.blit(rot_glow, glow_rect.topleft)
+                    rot_glow.set_alpha(255)
 
             card_item = loadout[i]
             if actor is not None and getattr(actor, "hp", 1) <= 0:
@@ -1482,7 +1689,7 @@ class TarotCardWidget:
                 if not affordable:
                     reason = "TURN LIMIT" if self.squad_energy >= card_item.cost else "LOW ENERGY"
 
-            card_surf = self._build_mini_loadout_tarot_surface(
+            card_surf, card_tex_key = self._build_mini_loadout_tarot_surface(
                 card_item,
                 slot_idx=i,
                 cw=cw,
@@ -1497,7 +1704,8 @@ class TarotCardWidget:
             dest_rect = self._blit_card_with_effects(
                 target_surf=surf,
                 base_surf=card_surf,
-                center=center_pt,
+                tex_key=("mini", *card_tex_key),
+                center=(cx, cy),
                 angle=st.angle,
                 scale=st.scale,
                 alpha_val=st.alpha,
@@ -1565,12 +1773,37 @@ class TarotCardWidget:
         tip_target: Tuple[float, float],
         ap_value: int,
         pulse_scale: float,
+        alpha_mult: float = 1.0,
     ):
         safe_ap = max(0, int(ap_value))
         q_pulse = round(pulse_scale, 2)
         bw, bh = int(118 * q_pulse), int(66 * q_pulse)
         bx = max(16, int(tip_target[0] - bw - 20))
         by = max(52, int(tip_target[1] - bh - 10))
+        rot_badge = self._get_cached_ap_badge(safe_ap, q_pulse)
+
+        gl = get_gl_renderer()
+        if gl is not None:
+            gl.draw_line(
+                (float(tip_target[0]), float(tip_target[1])),
+                (float(bx + bw + 12), float(by + bh + 6)),
+                (255, 232, 152, 255),
+                thickness=3.0,
+                alpha_mult=alpha_mult,
+            )
+            badge_tex = gl.surface_to_texture(
+                rot_badge,
+                cache_key=("tarot_ap_badge", safe_ap, q_pulse, self._cache_epoch),
+            )
+            gl.draw_texture(
+                badge_tex,
+                float(bx),
+                float(by),
+                float(rot_badge.get_width()),
+                float(rot_badge.get_height()),
+                alpha_mult=alpha_mult,
+            )
+            return
 
         pygame.draw.line(
             surf,
@@ -1579,8 +1812,6 @@ class TarotCardWidget:
             (bx + bw + 12, by + bh + 6),
             width=3,
         )
-
-        rot_badge = self._get_cached_ap_badge(safe_ap, q_pulse)
         surf.blit(rot_badge, (bx, by))
 
     def _draw_sp_star_counter(
@@ -1602,14 +1833,49 @@ class TarotCardWidget:
 
         draw_x = anchor_x + shake_x
         pool_col = (255, 132, 138) if self._star_shake_timer > 0.0 else PALETTE["text_primary"]
+        lbl_txt = f"{energy_pool} /"
+        sub_txt = f"+{energy_gen} EN/TURN  •  {active_pips}/{pips_total} CAP"
 
-        lbl_s = RenderCache.text(f"{energy_pool} /", size=22, color=pool_col, bold=True)
-        lbl_sh = RenderCache.text(f"{energy_pool} /", size=22, color=(12, 14, 20), bold=True)
+        lbl_s = RenderCache.text(lbl_txt, size=22, color=pool_col, bold=True)
+        star_start_x = draw_x + lbl_s.get_width() + 18
+        star_y = anchor_y + lbl_s.get_height() // 2
+
+        gl = get_gl_renderer()
+        if gl is not None:
+            RenderCache.gl_text(lbl_txt, draw_x + 2, anchor_y + 2, size=22, color=(12, 14, 20), bold=True)
+            RenderCache.gl_text(lbl_txt, draw_x, anchor_y, size=22, color=pool_col, bold=True)
+
+            for i in range(pips_total):
+                sx = float(star_start_x + i * 24)
+                is_lit = i < active_pips
+                twinkle = 1.0 + (0.14 * math.sin(self._time * 4.5 + i * 0.9) if is_lit else 0.0)
+                outer = 10.5 * twinkle
+                if is_lit:
+                    self._gl_draw_four_point_star(
+                        gl,
+                        sx,
+                        float(star_y),
+                        outer,
+                        fill=(255, 246, 208),
+                        border=PALETTE["accent_gold"],
+                    )
+                else:
+                    self._gl_draw_four_point_star(
+                        gl,
+                        sx,
+                        float(star_y),
+                        8.5,
+                        fill=(28, 32, 46),
+                        border=(96, 108, 134),
+                    )
+
+            RenderCache.gl_text(sub_txt, draw_x, anchor_y + lbl_s.get_height() + 2, size=10, color=PALETTE["accent_gold"], bold=True)
+            return
+
+        lbl_sh = RenderCache.text(lbl_txt, size=22, color=(12, 14, 20), bold=True)
         surf.blit(lbl_sh, (draw_x + 2, anchor_y + 2))
         surf.blit(lbl_s, (draw_x, anchor_y))
 
-        star_start_x = draw_x + lbl_s.get_width() + 18
-        star_y = anchor_y + lbl_s.get_height() // 2
         for i in range(pips_total):
             sx = star_start_x + i * 24
             is_lit = i < active_pips
@@ -1637,7 +1903,6 @@ class TarotCardWidget:
                     border=(96, 108, 134),
                 )
 
-        sub_txt = f"+{energy_gen} EN/TURN  •  {active_pips}/{pips_total} CAP"
         sub_s = RenderCache.text(sub_txt, size=10, color=PALETTE["accent_gold"], bold=True)
         surf.blit(sub_s, (draw_x, anchor_y + lbl_s.get_height() + 2))
 
@@ -1686,6 +1951,7 @@ class TarotCardWidget:
         mouse: Tuple[int, int],
     ):
         self._sync_tick_fallback()
+        gl = get_gl_renderer()
 
         cur_id = selected_actor.actor_id if selected_actor is not None else None
         if cur_id != self._last_actor_id:
@@ -1732,32 +1998,63 @@ class TarotCardWidget:
         mst = self._main_state
         retract_ratio = max(0.0, min(1.0, mst.offset_y / max(1.0, self.RETRACT_MAIN_OFFSET_Y)))
         hub_vis_alpha = max(0, min(255, int(255.0 * (1.0 - retract_ratio))))
+        hub_alpha_mult = hub_vis_alpha / 255.0
 
-        # 2. Halo Celestial 8-fold simetris
+        # 2. Halo Celestial 8-fold simetris & Medali Celestial
         if hub_vis_alpha > 6:
             halo_base = self._get_cached_halo()
-            halo_deg = (round(math.degrees(self._time * 0.35) / 1.5) * 1.5) % 45.0
-            rot_halo = self._get_cached_rotozoom(halo_base, halo_deg, 1.0)
-            if hub_vis_alpha < 252:
-                rot_halo.set_alpha(hub_vis_alpha)
-            surf.blit(rot_halo, rot_halo.get_rect(center=(hub_cx, int(hub_cy + mst.offset_y))).topleft)
-            if hub_vis_alpha < 252:
-                rot_halo.set_alpha(255)
+            if gl is not None:
+                halo_tex = gl.surface_to_texture(halo_base, cache_key=("tarot_halo_base",))
+                halo_deg = (math.degrees(self._time * 0.35)) % 45.0
+                hw, hh = halo_base.get_size()
+                self._gl_draw_rotated_texture(
+                    gl=gl,
+                    tex=halo_tex,
+                    center=(float(hub_cx), float(hub_cy + mst.offset_y)),
+                    base_w=hw,
+                    base_h=hh,
+                    angle_deg=halo_deg,
+                    scale=1.0,
+                    alpha_mult=hub_alpha_mult,
+                )
 
-            # 3. Dua Medali Celestial Mengapit Kartu Tarot Utama 2x
-            for side in (-1, 1):
-                orb_x = int(hub_cx + side * (card_w * 0.54))
-                orb_y = int(hub_cy + mst.offset_y + (card_h * 0.36) + math.sin(self._time * 2.6 + side) * 4.0)
-                if orb_y - 34 < sh:
-                    pygame.draw.circle(surf, (22, 26, 38), (orb_x, orb_y), 30)
-                    pygame.draw.circle(surf, (186, 62, 66) if side < 0 else (58, 118, 206), (orb_x, orb_y), 23)
-                    pygame.draw.circle(surf, PALETTE["border_gold"], (orb_x, orb_y), 30, width=2)
-                    draw_diamond_pip(surf, orb_x, orb_y, radius=9, fill=(255, 236, 174), border=PALETTE["border_gold"], active=True)
+                for side in (-1, 1):
+                    orb_x = float(hub_cx + side * (card_w * 0.54))
+                    orb_y = float(hub_cy + mst.offset_y + (card_h * 0.36) + math.sin(self._time * 2.6 + side) * 4.0)
+                    if orb_y - 34.0 < sh:
+                        med_surf = self._get_cached_medallion(side)
+                        med_tex = gl.surface_to_texture(med_surf, cache_key=("tarot_medallion", side))
+                        mw, mh = med_surf.get_size()
+                        gl.draw_texture(
+                            med_tex,
+                            orb_x - mw * 0.5,
+                            orb_y - mh * 0.5,
+                            float(mw),
+                            float(mh),
+                            alpha_mult=hub_alpha_mult,
+                        )
+            else:
+                halo_deg = (round(math.degrees(self._time * 0.35) / 1.5) * 1.5) % 45.0
+                rot_halo = self._get_cached_rotozoom(halo_base, halo_deg, 1.0)
+                if hub_vis_alpha < 252:
+                    rot_halo.set_alpha(hub_vis_alpha)
+                surf.blit(rot_halo, rot_halo.get_rect(center=(hub_cx, int(hub_cy + mst.offset_y))).topleft)
+                if hub_vis_alpha < 252:
+                    rot_halo.set_alpha(255)
 
-        # 4. Kartu Tarot Karakter Utama 2x
+                for side in (-1, 1):
+                    orb_x = int(hub_cx + side * (card_w * 0.54))
+                    orb_y = int(hub_cy + mst.offset_y + (card_h * 0.36) + math.sin(self._time * 2.6 + side) * 4.0)
+                    if orb_y - 34 < sh:
+                        pygame.draw.circle(surf, (22, 26, 38), (orb_x, orb_y), 30)
+                        pygame.draw.circle(surf, (186, 62, 66) if side < 0 else (58, 118, 206), (orb_x, orb_y), 23)
+                        pygame.draw.circle(surf, PALETTE["border_gold"], (orb_x, orb_y), 30, width=2)
+                        draw_diamond_pip(surf, orb_x, orb_y, radius=9, fill=(255, 236, 174), border=PALETTE["border_gold"], active=True)
+
+        # 3. Kartu Tarot Karakter Utama 2x
         bob_y = math.sin(self._time * 2.2) * 4.5
         probe_rect = pygame.Rect(hub_cx - card_w // 2, int(hub_cy - card_h // 2 + bob_y), card_w, card_h)
-        is_card_hov = (not self._is_retracted) and probe_rect.collidepoint(mouse)
+        is_card_hov = (not self._is_retracted) and self._interaction_enabled and probe_rect.collidepoint(mouse)
 
         if not self._is_retracted and is_card_hov != self._was_main_hovered:
             self._was_main_hovered = is_card_hov
@@ -1787,9 +2084,9 @@ class TarotCardWidget:
             is_card_hov,
         )
 
-        card_center = (int(hub_cx + mst.offset_x), int(hub_cy + bob_y + mst.offset_y))
+        card_center = (float(hub_cx + mst.offset_x), float(hub_cy + bob_y + mst.offset_y))
         if mst.alpha > 2.0:
-            base_card = self._build_tarot_card_surface(
+            base_card, main_tex_key = self._build_tarot_card_surface(
                 disp_actor,
                 card_w,
                 card_h,
@@ -1800,6 +2097,7 @@ class TarotCardWidget:
             card_draw_rect = self._blit_card_with_effects(
                 target_surf=surf,
                 base_surf=base_card,
+                tex_key=("main", *main_tex_key),
                 center=card_center,
                 angle=mst.angle,
                 scale=mst.scale,
@@ -1816,18 +2114,30 @@ class TarotCardWidget:
         top_offset_y = -(card_h * mst.scale * 0.5)
         crest_x = card_center[0] - top_offset_y * math.sin(rad)
         crest_y = card_center[1] + top_offset_y * math.cos(rad)
+        main_alpha_mult = max(0.0, min(1.0, mst.alpha / 255.0))
         if mst.alpha > 16.0:
-            _draw_four_point_star(
-                surf,
-                crest_x,
-                crest_y,
-                19.0,
-                6.0,
-                fill=(255, 246, 206),
-                border=PALETTE["border_gold"],
-            )
+            if gl is not None:
+                self._gl_draw_four_point_star(
+                    gl,
+                    crest_x,
+                    crest_y,
+                    19.0,
+                    fill=(255, 246, 206),
+                    border=PALETTE["border_gold"],
+                    alpha_mult=main_alpha_mult,
+                )
+            else:
+                _draw_four_point_star(
+                    surf,
+                    crest_x,
+                    crest_y,
+                    19.0,
+                    6.0,
+                    fill=(255, 246, 206),
+                    border=PALETTE["border_gold"],
+                )
 
-        # 5. Partikel Berlian Burst
+        # 4. Partikel Berlian Burst
         if self._burst_particles:
             burst_colors = (
                 PALETTE["accent_gold"],
@@ -1842,9 +2152,19 @@ class TarotCardWidget:
                 py = origin_y + p["y"]
                 sz = p["size"] * p["life"]
                 col = burst_colors[int(p["color_idx"]) % len(burst_colors)]
-                _draw_four_point_star(surf, px, py, sz, sz * 0.32, fill=col)
+                if gl is not None:
+                    self._gl_draw_four_point_star(
+                        gl,
+                        px,
+                        py,
+                        sz,
+                        fill=col,
+                        alpha_mult=max(0.0, min(1.0, p["life"])),
+                    )
+                else:
+                    _draw_four_point_star(surf, px, py, sz, sz * 0.32, fill=col)
 
-        # 6. Badge AP Speech-Tag di Puncak Kartu Tarot Utama
+        # 5. Badge AP Speech-Tag di Puncak Kartu Tarot Utama
         if mst.alpha > 20.0:
             ap_val = selected_actor.ap if selected_actor is not None else 0
             if world.mode == "combat" and 0 <= effective_ability_idx < len(self.active_loadout):
@@ -1853,9 +2173,15 @@ class TarotCardWidget:
             else:
                 badge_num = ap_val
 
-            self._draw_ap_callout_badge(surf, (crest_x, crest_y), badge_num, mst.badge_scale)
+            self._draw_ap_callout_badge(
+                surf,
+                (crest_x, crest_y),
+                badge_num,
+                mst.badge_scale,
+                alpha_mult=main_alpha_mult,
+            )
 
-        # 7. Indikator Squad Energy & Limit 5 Bintang di Bawah Kartu Tarot Utama 2x
+        # 6. Indikator Squad Energy & Limit 5 Bintang di Bawah Kartu Tarot Utama 2x
         counter_y = int(sh - 52 + mst.offset_y * 0.25)
         if counter_y < sh:
             self._draw_sp_star_counter(
