@@ -1,5 +1,6 @@
 import pygame
 from typing import Callable, Optional, Dict, List, Tuple, Any
+
 from .UIFactory import (
     PALETTE,
     RenderCache,
@@ -23,25 +24,46 @@ from ..Database.Database import (
 
 
 class ProfileFactory:
-    """Halaman Commander Profile & Dynamic Save Slots (1..10) bergaya Obsidian & Antique Gold."""
-
-    def __init__(self, tweens: TweenEngine, sfx_mgr=None, on_slot_changed: Optional[Callable[[Dict[str, Any]], None]] = None):
+    def __init__(
+        self,
+        tweens: TweenEngine,
+        sfx_mgr=None,
+        on_slot_changed: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ):
         self.tweens = tweens
         self.sfx_mgr = sfx_mgr
         self.on_slot_changed = on_slot_changed
-
         self._slots_cache: Optional[List[Dict[str, Any]]] = None
         self._active_cache: Optional[Dict[str, Any]] = None
         self._editing_slot: Optional[int] = None
         self._edit_buffer: str = ""
-
+        self._editing_card_rect: Optional[pygame.Rect] = None
         self._scroll = SmoothScrollView()
         self._action_rects: List[Tuple[str, int, pygame.Rect]] = []
         self._create_rect: Optional[pygame.Rect] = None
 
+    @property
+    def is_editing(self) -> bool:
+        return self._editing_slot is not None
+
     def invalidate_cache(self):
         self._slots_cache = None
         self._active_cache = None
+
+    def _cancel_editing(self):
+        self._editing_slot = None
+        self._edit_buffer = ""
+        self._editing_card_rect = None
+
+    def _commit_editing(self, slot_idx: int):
+        clean = self._edit_buffer.strip()
+        self._cancel_editing()
+        if clean:
+            rename_save_slot(slot_idx, clean)
+            self.invalidate_cache()
+            active = self._get_active()
+            if self.on_slot_changed and int(active.get("slot_index", -1)) == slot_idx:
+                self.on_slot_changed(active)
 
     def _get_slots(self) -> List[Dict[str, Any]]:
         if self._slots_cache is None:
@@ -59,7 +81,10 @@ class ProfileFactory:
         stats = data.get("Statistics") if isinstance(data.get("Statistics"), dict) else {}
         camp = prog.get("Campaign") if isinstance(prog.get("Campaign"), list) else [0]
         alm = prog.get("Almanac") if isinstance(prog.get("Almanac"), list) else []
-        return f"CREATED {created}  •  STAGES {len(camp)}  •  UNITS {len(alm)}  •  WINS {int(stats.get('TotalWin', 0))}  •  KILLS {int(stats.get('TotalKill', 0))}"
+        return (
+            f"CREATED {created}  •  STAGES {len(camp)}  •  UNITS {len(alm)}  •  "
+            f"WINS {int(stats.get('TotalWin', 0))}  •  KILLS {int(stats.get('TotalKill', 0))}"
+        )
 
     def _compute_modal_rect(self, bounds: Tuple[int, int], y_offset: int = 0) -> pygame.Rect:
         sw, sh = bounds
@@ -73,11 +98,9 @@ class ProfileFactory:
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
         surf.blit(RenderCache.vignette(sw, sh, darkness=190), (0, 0))
-
         modal = self._compute_modal_rect(bounds, y_offset=y_offset)
         slots = self._get_slots()
         active = self._get_active()
-
         draw_modal_frame(
             surf,
             modal,
@@ -86,23 +109,27 @@ class ProfileFactory:
             badge_text=f"{len(slots)} / {MAX_SAVE_SLOTS} SLOTS",
             badge_color=PALETTE["accent_gold"],
         )
-
-        # Active Save Banner Strip
         banner = pygame.Rect(modal.x + 18, modal.y + 66, modal.width - 36, 66)
-        surf.blit(RenderCache.box(banner.width, banner.height, PALETTE["glass_tray"], border=PALETTE["border_gold"], border_w=1, radius=3), banner.topleft)
-
+        surf.blit(
+            RenderCache.box(banner.width, banner.height, PALETTE["glass_tray"], border=PALETTE["border_gold"], border_w=1, radius=3),
+            banner.topleft,
+        )
         a_idx = int(active.get("slot_index", 1))
         surf.blit(RenderCache.box(134, 24, PALETTE["accent_green"], radius=2), (banner.x + 14, banner.y + 10))
         b_lbl = RenderCache.text(f"ACTIVE // SLOT {a_idx:02d}", size=11, color=PALETTE["text_primary"], bold=True)
         surf.blit(b_lbl, (banner.x + 14 + (134 - b_lbl.get_width()) // 2, banner.y + 14))
-
         a_name = str(active.get("Name", f"Save Slot {a_idx}")).upper()
-        surf.blit(RenderCache.text(a_name, size=16, color=PALETTE["text_primary"], bold=True, max_width=320), (banner.x + 160, banner.y + 8))
-        surf.blit(RenderCache.text(f"CREATED: {active.get('DateOfCreation', '00/00/0000')}", size=11, color=PALETTE["text_muted"], bold=True), (banner.x + 160, banner.y + 36))
-
+        surf.blit(
+            RenderCache.text(a_name, size=16, color=PALETTE["text_primary"], bold=True, max_width=320),
+            (banner.x + 160, banner.y + 8),
+        )
+        surf.blit(
+            RenderCache.text(f"CREATED: {active.get('DateOfCreation', '00/00/0000')}", size=11, color=PALETTE["text_muted"], bold=True),
+            (banner.x + 160, banner.y + 36),
+        )
         cur = active.get("Currencies") if isinstance(active.get("Currencies"), dict) else {}
         cx = banner.right - 16
-        for c_key, tag in reversed([("Blueprint", "BP"), ("Diamond", "DM"), ("Cash", "GOLD")]):
+        for c_key, _tag in reversed([("Blueprint", "BP"), ("Diamond", "DM"), ("Cash", "GOLD")]):
             val_s = RenderCache.text(f"{int(cur.get(c_key, 0)):,}", size=14, color=PALETTE["text_primary"], bold=True)
             cx -= max(92, val_s.get_width() + 34)
             ic = AssetCache.get_icon(c_key, 18)
@@ -113,29 +140,28 @@ class ProfileFactory:
             surf.blit(val_s, (cx + 24, banner.y + 23))
             cx -= 14
 
-        # Scrollable Save Slot Cards
         viewport = pygame.Rect(modal.x + 18, banner.bottom + 12, modal.width - 36, modal.bottom - banner.bottom - 24)
         card_w = viewport.width - 12
         card_h = 108
         gap = 10
         can_delete = len(slots) > 1
         has_add = len(slots) < MAX_SAVE_SLOTS
-
         total_h = len(slots) * (card_h + gap) + (84 if has_add else 6)
         self._scroll.set_metrics(viewport, total_h)
-
         self._action_rects.clear()
         self._create_rect = None
+        self._editing_card_rect = None
+
         prev_clip = surf.get_clip()
         surf.set_clip(viewport)
-
         cursor_y = viewport.y + 2 - int(round(self._scroll.scroll_y))
         for slot in slots:
             s_idx = int(slot["slot_index"])
             is_act = bool(slot.get("is_active", False))
             is_edit = self._editing_slot == s_idx
             c_rect = pygame.Rect(viewport.x + 2, cursor_y, card_w, card_h)
-
+            if is_edit:
+                self._editing_card_rect = c_rect
             if c_rect.bottom >= viewport.top and c_rect.top <= viewport.bottom:
                 surf.blit(
                     RenderCache.box(
@@ -150,8 +176,6 @@ class ProfileFactory:
                 )
                 if is_act:
                     draw_corner_brackets(surf, c_rect, PALETTE["accent_gold"], length=8, thickness=2)
-
-                # Left Slot Index Badge
                 bx, by, bw, bh = c_rect.x + 12, c_rect.y + 12, 58, card_h - 24
                 surf.blit(
                     RenderCache.box(
@@ -164,15 +188,23 @@ class ProfileFactory:
                     ),
                     (bx, by),
                 )
-                num_s = RenderCache.text(f"{s_idx:02d}", size=18, color=PALETTE["ink_black"] if is_act else PALETTE["text_primary"], bold=True)
-                st_s = RenderCache.text("ACTIVE" if is_act else "STANDBY", size=9, color=PALETTE["ink_black"] if is_act else PALETTE["text_muted"], bold=True)
+                num_s = RenderCache.text(
+                    f"{s_idx:02d}",
+                    size=18,
+                    color=PALETTE["ink_black"] if is_act else PALETTE["text_primary"],
+                    bold=True,
+                )
+                st_s = RenderCache.text(
+                    "ACTIVE" if is_act else "STANDBY",
+                    size=9,
+                    color=PALETTE["ink_black"] if is_act else PALETTE["text_muted"],
+                    bold=True,
+                )
                 surf.blit(num_s, (bx + (bw - num_s.get_width()) // 2, by + 16))
                 surf.blit(st_s, (bx + (bw - st_s.get_width()) // 2, by + bh - 20))
 
-                # Right-aligned Action Buttons
                 rx = c_rect.right - 14
                 hover_mouse = mouse if viewport.collidepoint(mouse) else (-1, -1)
-
                 if can_delete:
                     del_r = pygame.Rect(rx - 56, c_rect.y + 12, 56, 30)
                     draw_button(surf, del_r, "DEL", hover_mouse, variant="red", font_size=11)
@@ -193,35 +225,49 @@ class ProfileFactory:
                 self._action_rects.append(("select", s_idx, sel_r))
                 rx -= 104
 
-                # Name Display or Inline Text Field
                 name_x = c_rect.x + 84
                 name_w = max(140, rx - name_x)
                 name_rect = pygame.Rect(name_x, c_rect.y + 12, name_w, 30)
                 if is_edit:
-                    surf.blit(RenderCache.box(name_w, 30, PALETTE["bg_deep"], border=PALETTE["border_gold"], border_w=2, radius=2), name_rect.topleft)
+                    surf.blit(
+                        RenderCache.box(name_w, 30, PALETTE["bg_deep"], border=PALETTE["border_gold"], border_w=2, radius=2),
+                        name_rect.topleft,
+                    )
                     caret = "|" if (pygame.time.get_ticks() // 450) % 2 == 0 else ""
-                    surf.blit(RenderCache.text(self._edit_buffer + caret, size=14, color=PALETTE["text_primary"], bold=True, max_width=name_w - 18), (name_x + 10, c_rect.y + 17))
+                    surf.blit(
+                        RenderCache.text(self._edit_buffer + caret, size=14, color=PALETTE["text_primary"], bold=True, max_width=name_w - 18),
+                        (name_x + 10, c_rect.y + 17),
+                    )
                 else:
-                    surf.blit(RenderCache.box(name_w, 30, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=2), name_rect.topleft)
+                    surf.blit(
+                        RenderCache.box(name_w, 30, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=2),
+                        name_rect.topleft,
+                    )
                     slot_name = str(slot.get("Name", f"Save Slot {s_idx}"))
-                    surf.blit(RenderCache.text(slot_name, size=14, color=PALETTE["text_primary"], bold=True, max_width=name_w - 20), (name_x + 12, c_rect.y + 17))
+                    surf.blit(
+                        RenderCache.text(slot_name, size=14, color=PALETTE["text_primary"], bold=True, max_width=name_w - 20),
+                        (name_x + 12, c_rect.y + 17),
+                    )
 
-                # Meta & Currency Row
-                surf.blit(RenderCache.text(self._build_meta_text(slot), size=11, color=PALETTE["text_muted"], bold=True, max_width=card_w - 104), (name_x, c_rect.y + 50))
+                surf.blit(
+                    RenderCache.text(self._build_meta_text(slot), size=11, color=PALETTE["text_muted"], bold=True, max_width=card_w - 104),
+                    (name_x, c_rect.y + 50),
+                )
                 s_cur = slot.get("Currencies") if isinstance(slot.get("Currencies"), dict) else {}
                 scx = name_x
-                for ck, tg in [("Blueprint", "BP"), ("Diamond", "DM"), ("Cash", "GOLD")]:
+                for ck, _tg in [("Blueprint", "BP"), ("Diamond", "DM"), ("Cash", "GOLD")]:
                     ic = AssetCache.get_icon(ck, 15)
                     if ic:
                         surf.blit(ic, (scx, c_rect.y + 76))
                     else:
                         draw_diamond_pip(surf, scx + 7, c_rect.y + 83, radius=5, fill=PALETTE["accent_gold"], border=PALETTE["border_bright"])
-                    surf.blit(RenderCache.text(f"{int(s_cur.get(ck, 0)):,}", size=12, color=PALETTE["text_secondary"], bold=True), (scx + 20, c_rect.y + 74))
+                    surf.blit(
+                        RenderCache.text(f"{int(s_cur.get(ck, 0)):,}", size=12, color=PALETTE["text_secondary"], bold=True),
+                        (scx + 20, c_rect.y + 74),
+                    )
                     scx += 116
-
             cursor_y += card_h + gap
 
-        # [+] Create New Save Slot Card
         if has_add:
             add_rect = pygame.Rect(viewport.x + 2, cursor_y, card_w, 74)
             if add_rect.bottom >= viewport.top and add_rect.top <= viewport.bottom:
@@ -241,7 +287,6 @@ class ProfileFactory:
                 surf.blit(RenderCache.box(58, 50, PALETTE["accent_blue"], radius=2), (add_rect.x + 12, add_rect.y + 12))
                 plus_s = RenderCache.text("+", size=22, color=PALETTE["ink_black"], bold=True)
                 surf.blit(plus_s, (add_rect.x + 12 + (58 - plus_s.get_width()) // 2, add_rect.y + 12 + (50 - plus_s.get_height()) // 2))
-
                 rem = MAX_SAVE_SLOTS - len(slots)
                 surf.blit(RenderCache.text("CREATE NEW SAVE SLOT", size=14, color=PALETTE["text_primary"], bold=True), (add_rect.x + 84, add_rect.y + 14))
                 surf.blit(
@@ -253,21 +298,16 @@ class ProfileFactory:
                     ),
                     (add_rect.x + 84, add_rect.y + 40),
                 )
-
         surf.set_clip(prev_clip)
         self._scroll.draw_scrollbar(surf)
 
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
         if self._editing_slot is not None and event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                clean = self._edit_buffer.strip()
-                if clean:
-                    rename_save_slot(self._editing_slot, clean)
-                self._editing_slot = None
-                self.invalidate_cache()
+                self._commit_editing(self._editing_slot)
                 return True
             if event.key == pygame.K_ESCAPE:
-                self._editing_slot = None
+                self._cancel_editing()
                 return True
             if event.key == pygame.K_BACKSPACE:
                 self._edit_buffer = self._edit_buffer[:-1]
@@ -281,13 +321,17 @@ class ProfileFactory:
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = event.pos
+            if self._editing_slot is not None:
+                if self._editing_card_rect is None or not self._editing_card_rect.collidepoint(pos):
+                    self._commit_editing(self._editing_slot)
+
             if self._scroll.viewport.collidepoint(pos):
                 for action, s_idx, rect in self._action_rects:
                     if rect.collidepoint(pos):
                         if self.sfx_mgr:
                             self.sfx_mgr.play("UIClick")
                         if action == "select":
-                            self._editing_slot = None
+                            self._cancel_editing()
                             if select_save_slot(s_idx):
                                 self.invalidate_cache()
                                 if self.on_slot_changed:
@@ -299,13 +343,9 @@ class ProfileFactory:
                                     self._edit_buffer = str(sl.get("Name", f"Save Slot {s_idx}"))
                                     break
                         elif action == "commit_rename":
-                            clean = self._edit_buffer.strip()
-                            if clean:
-                                rename_save_slot(s_idx, clean)
-                            self._editing_slot = None
-                            self.invalidate_cache()
+                            self._commit_editing(s_idx)
                         elif action == "delete":
-                            self._editing_slot = None
+                            self._cancel_editing()
                             if delete_save_slot(s_idx):
                                 self.invalidate_cache()
                                 if self.on_slot_changed:
@@ -323,5 +363,4 @@ class ProfileFactory:
                         if self.on_slot_changed:
                             self.on_slot_changed(created)
                     return True
-
         return False

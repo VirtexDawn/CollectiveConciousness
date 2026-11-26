@@ -405,17 +405,19 @@ def UnitConstruct(
     ):
         return None
 
-    init_db()
-    _ensure_seeded_once()
-    _refresh_portraits_if_dirty()
-
-    target_slot_idx = slot_index if slot_index is not None else get_active_slot_index()
+    target_slot_idx = (
+        slot_index
+        if slot_index is not None
+        else (CacheEngine._ACTIVE_SAVE_SLOT_INDEX if CacheEngine._ACTIVE_SAVE_SLOT_INDEX is not None else get_active_slot_index())
+    )
     norm_id = unit_name_or_id.strip().lower() if isinstance(unit_name_or_id, str) else unit_name_or_id
     cache_key = (target_slot_idx, norm_id)
-
     if use_cache and cache_key in CacheEngine._UNIT_CACHE:
         cached = CacheEngine._UNIT_CACHE[cache_key]
         return None if cached is _MISSING else cached
+
+    init_db()
+    _ensure_seeded_once()
 
     unit_data = _lookup_unit_row(unit_name_or_id, use_cache=use_cache)
     if not isinstance(unit_data, dict):
@@ -426,7 +428,6 @@ def UnitConstruct(
     constructor = dict(unit_data)
     info = constructor.get('Information') if isinstance(constructor.get('Information'), dict) else {}
     raw_stats = constructor.get('Stats') if isinstance(constructor.get('Stats'), dict) else {}
-
     constructor['UnitID'] = info.get('UnitID') if info.get('UnitID') is not None else constructor.get('UnitID')
     constructor['Name'] = info.get('Name') or constructor.get('Name') or constructor.get('name', 'Unit')
     constructor['Nickname'] = info.get('Nickname', constructor['Name'])
@@ -439,7 +440,6 @@ def UnitConstruct(
         or constructor.get('Lore')
         or ''
     )
-
     canonical_unit_key = str(constructor.get('key_name') or constructor.get('Key') or '').strip()
     portrait_lookup_key = canonical_unit_key or constructor.get('UnitID') or constructor['Name']
     portrait_asset = get_portrait_asset(portrait_lookup_key, use_cache=use_cache, check_fs=False)
@@ -452,19 +452,13 @@ def UnitConstruct(
         constructor.setdefault('Portrait', '')
     constructor['PortraitAssets'] = portrait_asset
 
-    # Ambil senjata yang ter-equip pada Save Slot target untuk unit ini
     equipped_ids = get_equipped_weapons(canonical_unit_key, slot_index=target_slot_idx) if canonical_unit_key else []
-
     if 'Default' in raw_stats or 'Assigned' in raw_stats:
         default_stats = raw_stats.get('Default') if isinstance(raw_stats.get('Default'), dict) else {}
         assigned_stats = copy.deepcopy(raw_stats.get('Assigned')) if isinstance(raw_stats.get('Assigned'), dict) else {}
-
-        # Gabungkan Assigned bawaan unit + senjata yang di-equip di Save Slot aktif
         base_assigned = list(assigned_stats.get('Abilities', []))
         merged_assigned = list(dict.fromkeys(base_assigned + equipped_ids))
         assigned_stats['Abilities'] = merged_assigned
-
-        # Hitung seluruh stat numerik (tidak hanya Health/Armor/Point)
         total_stats: Dict[str, Any] = {
             'Health': default_stats.get('Health', 0) + assigned_stats.get('Health', 0),
             'Armor': default_stats.get('Armor', 0) + assigned_stats.get('Armor', 0),
@@ -484,12 +478,10 @@ def UnitConstruct(
                 continue
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 total_stats[k] = v
-
         stats_copy = dict(raw_stats)
         stats_copy['Assigned'] = assigned_stats
         stats_copy['Total'] = total_stats
         constructor['Stats'] = stats_copy
-
         ability_ids = list(default_stats.get('Abilities', [])) + merged_assigned
         raw_passives = (
             list(default_stats.get('Passive', []))
@@ -513,7 +505,6 @@ def UnitConstruct(
         w = WeaponConstruct(ab_id, use_cache=use_cache)
         if w:
             abilities_data.append(w)
-
     equipped_weapons_data = []
     for eq_id in equipped_ids:
         w = WeaponConstruct(eq_id, use_cache=use_cache)
@@ -537,7 +528,6 @@ def UnitConstruct(
             CacheEngine._UNIT_CACHE[(target_slot_idx, str(constructor['Name']).strip().lower())] = constructor
         if canonical_unit_key:
             CacheEngine._UNIT_CACHE[(target_slot_idx, canonical_unit_key.lower())] = constructor
-
     return constructor
 
 

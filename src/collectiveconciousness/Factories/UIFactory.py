@@ -116,10 +116,8 @@ class RenderCache:
         r = min(radius, w // 2, h // 2)
         pygame.draw.rect(surf, fill, rect, border_radius=r)
 
-        if top_highlight and h > 6:
-            hl = pygame.Surface((max(1, w - 4), 1), pygame.SRCALPHA)
-            hl.fill((238, 200, 88, 52))
-            surf.blit(hl, (2, 1))
+        if top_highlight and h > 6 and w > 4:
+            pygame.draw.line(surf, (238, 200, 88, 52), (2, 1), (w - 3, 1))
 
         if border is not None and border_w > 0:
             pygame.draw.rect(surf, border, rect, width=border_w, border_radius=r)
@@ -205,10 +203,16 @@ class RenderCache:
 
         fnt = cls.font(size, bold=bold, family=family)
         if mw > 12 and fnt.size(txt)[0] > mw:
-            trimmed = txt
-            while len(trimmed) > 1 and fnt.size(trimmed + "...")[0] > mw:
-                trimmed = trimmed[:-1]
-            txt = trimmed + "..."
+            lo, hi = 1, len(txt)
+            best = 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if fnt.size(txt[:mid] + "...")[0] <= mw:
+                    best = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            txt = txt[:best] + "..."
 
         surf = fnt.render(txt, True, color)
         cls._text_cache[key] = surf
@@ -230,14 +234,24 @@ class RenderCache:
         alpha_mult: float = 1.0,
     ) -> Tuple[int, int]:
         """Render teks menggunakan cached GPU texture quad."""
-        surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
-        w, h = surf.get_size()
         gl = get_gl_renderer()
-        if gl is not None and w > 0 and h > 0:
-            tex_key = ("text_tex", family, size, bold, color, str(content), int(max_width or 0))
-            tex = gl.surface_to_texture(surf, cache_key=tex_key)
-            gl.draw_texture(tex, x, y, w, h, alpha_mult=alpha_mult)
-        return (w, h)
+        mw = int(max_width or 0)
+        if gl is not None:
+            tex_key = ("text_tex", family, size, bold, color, str(content), mw)
+            cached_tex = gl.get_cached_texture(tex_key)
+            if cached_tex is not None:
+                w, h = cached_tex.size
+                if w > 0 and h > 0:
+                    gl.draw_texture(cached_tex, x, y, w, h, alpha_mult=alpha_mult)
+                return (w, h)
+            surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
+            w, h = surf.get_size()
+            if w > 0 and h > 0:
+                tex = gl.surface_to_texture(surf, cache_key=tex_key)
+                gl.draw_texture(tex, x, y, w, h, alpha_mult=alpha_mult)
+            return (w, h)
+        surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
+        return surf.get_size()
 
     @classmethod
     def wrap_lines(cls, content: str, size: int, max_width: int, bold: bool = False, family: str = "Segoe UI") -> List[str]:
@@ -249,13 +263,14 @@ class RenderCache:
             return cached
 
         fnt = cls.font(size, bold=bold, family=family)
+        size_fn = fnt.size
         lines: List[str] = []
         for raw_para in str(content).splitlines() or [""]:
             words = raw_para.split(" ")
             cur = ""
             for w in words:
-                cand = f"{cur} {w}".strip() if cur else w
-                if fnt.size(cand)[0] <= mw:
+                cand = f"{cur} {w}" if cur else w
+                if size_fn(cand)[0] <= mw:
                     cur = cand
                 else:
                     if cur:
@@ -274,6 +289,14 @@ class RenderCache:
             cls._box_cache.popitem(last=False)
         while len(cls._text_cache) > 1200:
             cls._text_cache.popitem(last=False)
+
+    @classmethod
+    def clear_all(cls):
+        cls._box_cache.clear()
+        cls._vignette_cache.clear()
+        cls._text_cache.clear()
+        cls._wrap_cache.clear()
+        cls._fonts.clear()
 
 
 # ==============================================================================
@@ -311,8 +334,10 @@ class TweenEngine:
         delay: float = 0.0,
         on_complete: Optional[Callable[[], None]] = None,
     ):
+        delta = end_val - start_val
+
         def _step(t: float):
-            setter(start_val + (end_val - start_val) * t)
+            setter(start_val + delta * t)
 
         self._tasks[key] = _TweenTask(key, duration, delay, self.resolve_ease(ease), _step, on_complete)
 
@@ -355,17 +380,20 @@ class TMXTacticalBackdrop:
 
         try:
             tmx_data = load_tmx_pygame(tmx_path)
-            map_w = max(1, tmx_data.width * tmx_data.tilewidth)
-            map_h = max(1, tmx_data.height * tmx_data.tileheight)
+            tw = tmx_data.tilewidth
+            th = tmx_data.tileheight
+            map_w = max(1, tmx_data.width * tw)
+            map_h = max(1, tmx_data.height * th)
             raw_surf = pygame.Surface((map_w, map_h), pygame.SRCALPHA)
+            blit = raw_surf.blit
 
             for layer in tmx_data.visible_layers:
                 if hasattr(layer, "tiles"):
                     for x, y, tile_img in layer.tiles():
                         if tile_img:
-                            raw_surf.blit(tile_img, (x * tmx_data.tilewidth, y * tmx_data.tileheight))
+                            blit(tile_img, (x * tw, y * th))
                 elif hasattr(layer, "image") and layer.image:
-                    raw_surf.blit(layer.image, (getattr(layer, "offsetx", 0), getattr(layer, "offsety", 0)))
+                    blit(layer.image, (getattr(layer, "offsetx", 0), getattr(layer, "offsety", 0)))
 
             for obj_group in getattr(tmx_data, "objectgroups", []):
                 for obj in obj_group:

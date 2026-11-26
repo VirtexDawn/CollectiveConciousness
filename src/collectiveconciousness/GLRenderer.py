@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import math
 import struct
 import sys
@@ -11,6 +10,9 @@ import pygame
 
 _ACTIVE_GL_RENDERER: Optional["GLRenderer"] = None
 _RGBA_MASKS = (0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000)
+_INSTANCE_STRUCT = struct.Struct("24f")
+_INV_255 = 1.0 / 255.0
+_UNSET_STATE: object = object()
 
 
 def get_active_gl_renderer() -> Optional["GLRenderer"]:
@@ -20,16 +22,13 @@ def get_active_gl_renderer() -> Optional["GLRenderer"]:
 _UI_VERT_SHADER = """
 #version 330 core
 in vec2 in_pos;
-// Per-instance attributes (24 floats = 96 bytes per instance)
-in vec4 in_rect;        // x, y, w, h (pixel layar, origin top-left)
-in vec4 in_uv;          // u0, v0, u1, v1
-in vec4 in_fill;        // r, g, b, a (0..1)
-in vec4 in_border;      // r, g, b, a (0..1)
-in vec4 in_params;      // radius, border_w, use_texture (0/1), top_highlight (0/1)
-in vec4 in_extra;       // shape_type (0=box, 1=diamond), rotation_rad, 0, 0
-
+in vec4 in_rect;
+in vec4 in_uv;
+in vec4 in_fill;
+in vec4 in_border;
+in vec4 in_params;
+in vec4 in_extra;
 uniform vec2 u_resolution;
-
 out vec2 v_uv;
 out vec2 v_local_px;
 out vec2 v_size_px;
@@ -37,7 +36,6 @@ out vec4 v_fill;
 out vec4 v_border;
 out vec4 v_params;
 out float v_shape;
-
 void main() {
     vec2 size = in_rect.zw;
     vec2 local = (in_pos - 0.5) * size;
@@ -74,33 +72,27 @@ in vec4 v_fill;
 in vec4 v_border;
 in vec4 v_params;
 in float v_shape;
-
 uniform sampler2D u_tex;
 out vec4 f_color;
-
 float sdRoundBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
-
 void main() {
     float radius = min(v_params.x, min(v_size_px.x, v_size_px.y) * 0.5);
     float border_w = v_params.y;
     bool use_tex = v_params.z > 0.5;
     bool top_hl = v_params.w > 0.5;
-
     vec4 base_col = v_fill;
     if (use_tex) {
         base_col *= texture(u_tex, v_uv);
     }
-
     if (top_hl && v_size_px.y > 6.0 && v_shape < 0.5) {
         float top_edge = v_local_px.y + v_size_px.y * 0.5;
         if (top_edge >= 1.0 && top_edge <= 2.0) {
             base_col.rgb = mix(base_col.rgb, vec3(0.933, 0.784, 0.345), 0.22);
         }
     }
-
     float d;
     if (v_shape > 0.5) {
         vec2 half_sz = max(v_size_px * 0.5, vec2(0.001));
@@ -109,7 +101,6 @@ void main() {
     } else {
         d = sdRoundBox(v_local_px, v_size_px * 0.5, radius);
     }
-
     float outer_alpha = 1.0 - smoothstep(-0.75, 0.75, d);
     vec4 final_col = base_col;
     if (border_w > 0.0 && v_border.a > 0.0) {
@@ -126,13 +117,13 @@ void main() {
 def _norm_rgba(col: Optional[Tuple[int, ...]], alpha_mult: float = 1.0) -> Tuple[float, float, float, float]:
     if not col:
         return (0.0, 0.0, 0.0, 0.0)
-    a = (col[3] / 255.0) if len(col) >= 4 else 1.0
-    return (
-        col[0] / 255.0,
-        col[1] / 255.0,
-        col[2] / 255.0,
-        max(0.0, min(1.0, a * alpha_mult)),
-    )
+    a = (col[3] * _INV_255) if len(col) >= 4 else 1.0
+    am = a * alpha_mult
+    if am < 0.0:
+        am = 0.0
+    elif am > 1.0:
+        am = 1.0
+    return (col[0] * _INV_255, col[1] * _INV_255, col[2] * _INV_255, am)
 
 
 class GLRenderer:
@@ -148,20 +139,30 @@ class GLRenderer:
         self._drawable_size: Tuple[int, int] = (self.width, self.height)
         self._tex_cache: OrderedDict[object, moderngl.Texture] = OrderedDict()
         self._dynamic_textures: Dict[object, moderngl.Texture] = {}
-        self._batches: List[Tuple[moderngl.Texture, Optional[Tuple[int, int, int, int]], bytearray]] = []
+        self._batches: List[Tuple[moderngl.Texture, Optional[Tuple[int, int, int, int]], memoryview, int]] = []
+        self._buf_pool: List[bytearray] = [bytearray(self.MAX_BATCH * self.INSTANCE_BYTES)]
+        self._pool_idx: int = 0
         self._current_tex: Optional[moderngl.Texture] = None
-        self._current_buf = bytearray()
+        self._current_buf: bytearray = self._buf_pool[0]
+        self._current_count: int = 0
         self._clip_stack: List[Tuple[int, int, int, int]] = []
+        self._has_vbo_orphan: bool = False
         self._init_gl()
         _ACTIVE_GL_RENDERER = self
+
+    def _acquire_batch_buf(self) -> bytearray:
+        idx = self._pool_idx
+        self._pool_idx += 1
+        if idx >= len(self._buf_pool):
+            self._buf_pool.append(bytearray(self.MAX_BATCH * self.INSTANCE_BYTES))
+        return self._buf_pool[idx]
 
     def _query_drawable_size(self) -> Tuple[int, int]:
         if sys.platform == "win32":
             try:
                 import ctypes
                 from ctypes import wintypes
-                wm_info = pygame.display.get_wm_info()
-                hwnd = wm_info.get("window")
+                hwnd = pygame.display.get_wm_info().get("window")
                 if hwnd:
                     rect = wintypes.RECT()
                     if ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect)):
@@ -211,18 +212,12 @@ class GLRenderer:
         self.prog["u_resolution"].value = (float(self.width), float(self.height))
         self.prog["u_tex"].value = 0
         quad_verts = np.array(
-            [
-                0.0, 0.0,
-                1.0, 0.0,
-                0.0, 1.0,
-                0.0, 1.0,
-                1.0, 0.0,
-                1.0, 1.0,
-            ],
+            [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
             dtype="f4",
         )
         self.vbo_quad = self.ctx.buffer(quad_verts.tobytes())
         self.vbo_inst = self.ctx.buffer(reserve=self.MAX_BATCH * self.INSTANCE_BYTES, dynamic=True)
+        self._has_vbo_orphan = hasattr(self.vbo_inst, "orphan")
         self.vao = self.ctx.vertex_array(
             self.prog,
             [
@@ -260,11 +255,14 @@ class GLRenderer:
         self.ctx.scissor = None
         fb_w, fb_h = self._drawable_size
         self.ctx.viewport = (0, 0, fb_w, fb_h)
-        r, g, b = bg_color[0] / 255.0, bg_color[1] / 255.0, bg_color[2] / 255.0
-        self.ctx.clear(r, g, b, 1.0)
+        self.ctx.clear(bg_color[0] * _INV_255, bg_color[1] * _INV_255, bg_color[2] * _INV_255, 1.0)
+        for _, _, buf_view, _ in self._batches:
+            buf_view.release()
         self._batches.clear()
+        self._pool_idx = 0
         self._current_tex = None
-        self._current_buf = bytearray()
+        self._current_buf = self._acquire_batch_buf()
+        self._current_count = 0
         self._clip_stack.clear()
 
     def _current_scissor(self) -> Optional[Tuple[int, int, int, int]]:
@@ -278,15 +276,16 @@ class GLRenderer:
         y0 = max(0, min(fb_h, int(round(ry * sy))))
         x1 = max(x0, min(fb_w, int(round((rx + rw) * sx))))
         y1 = max(y0, min(fb_h, int(round((ry + rh) * sy))))
-        w = max(0, x1 - x0)
-        h = max(0, y1 - y0)
-        gl_y = max(0, fb_h - y1)
-        return (x0, gl_y, w, h)
+        return (x0, max(0, fb_h - y1), max(0, x1 - x0), max(0, y1 - y0))
 
     def _flush_current_batch(self):
-        if self._current_buf and self._current_tex is not None:
-            self._batches.append((self._current_tex, self._current_scissor(), self._current_buf))
-            self._current_buf = bytearray()
+        if self._current_count > 0 and self._current_tex is not None:
+            byte_len = self._current_count * self.INSTANCE_BYTES
+            self._batches.append(
+                (self._current_tex, self._current_scissor(), memoryview(self._current_buf)[:byte_len], self._current_count)
+            )
+            self._current_buf = self._acquire_batch_buf()
+            self._current_count = 0
 
     def push_clip(self, rect: pygame.Rect):
         self._flush_current_batch()
@@ -351,6 +350,31 @@ class GLRenderer:
                 old_tex.release()
         return tex
 
+    def _pack_instance(
+        self,
+        tex: moderngl.Texture,
+        x: float, y: float, w: float, h: float,
+        u0: float, v0: float, u1: float, v1: float,
+        fr: float, fg: float, fb: float, fa: float,
+        br: float, bg: float, bb: float, ba: float,
+        p0: float, p1: float, p2: float, p3: float,
+        e0: float = 0.0, e1: float = 0.0, e2: float = 0.0, e3: float = 0.0,
+    ):
+        if self._current_tex is not tex or self._current_count >= self.MAX_BATCH:
+            self._flush_current_batch()
+            self._current_tex = tex
+        offset = self._current_count * self.INSTANCE_BYTES
+        _INSTANCE_STRUCT.pack_into(
+            self._current_buf, offset,
+            x, y, w, h,
+            u0, v0, u1, v1,
+            fr, fg, fb, fa,
+            br, bg, bb, ba,
+            p0, p1, p2, p3,
+            e0, e1, e2, e3,
+        )
+        self._current_count += 1
+
     def _push_instance(
         self,
         tex: moderngl.Texture,
@@ -361,19 +385,14 @@ class GLRenderer:
         params: Tuple[float, float, float, float],
         extra: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0),
     ):
-        if self._current_tex is not tex or (len(self._current_buf) // self.INSTANCE_BYTES) >= self.MAX_BATCH:
-            self._flush_current_batch()
-            self._current_tex = tex
-        self._current_buf.extend(
-            struct.pack(
-                "24f",
-                *rect,
-                *uv,
-                *fill,
-                *border,
-                *params,
-                *extra,
-            )
+        self._pack_instance(
+            tex,
+            rect[0], rect[1], rect[2], rect[3],
+            uv[0], uv[1], uv[2], uv[3],
+            fill[0], fill[1], fill[2], fill[3],
+            border[0], border[1], border[2], border[3],
+            params[0], params[1], params[2], params[3],
+            extra[0], extra[1], extra[2], extra[3],
         )
 
     def draw_box(
@@ -391,14 +410,15 @@ class GLRenderer:
     ):
         if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.001:
             return
-        self._push_instance(
-            tex=self.white_tex,
-            rect=(float(x), float(y), float(w), float(h)),
-            uv=(0.0, 0.0, 1.0, 1.0),
-            fill=_norm_rgba(fill, alpha_mult),
-            border=_norm_rgba(border, alpha_mult),
-            params=(float(radius), float(border_w if border else 0.0), 0.0, 1.0 if top_highlight else 0.0),
-            extra=(0.0, 0.0, 0.0, 0.0),
+        fr, fg, fb, fa = _norm_rgba(fill, alpha_mult)
+        br, bg, bb, ba = _norm_rgba(border, alpha_mult)
+        self._pack_instance(
+            self.white_tex,
+            float(x), float(y), float(w), float(h),
+            0.0, 0.0, 1.0, 1.0,
+            fr, fg, fb, fa,
+            br, bg, bb, ba,
+            float(radius), float(border_w if border else 0.0), 0.0, 1.0 if top_highlight else 0.0,
         )
 
     def draw_diamond(
@@ -413,15 +433,18 @@ class GLRenderer:
     ):
         if radius <= 0.0 or alpha_mult <= 0.001:
             return
-        d = float(radius) * 2.0
-        self._push_instance(
-            tex=self.white_tex,
-            rect=(float(cx) - radius, float(cy) - radius, d, d),
-            uv=(0.0, 0.0, 1.0, 1.0),
-            fill=_norm_rgba(fill, alpha_mult),
-            border=_norm_rgba(border, alpha_mult),
-            params=(0.0, float(border_w if border else 0.0), 0.0, 0.0),
-            extra=(1.0, 0.0, 0.0, 0.0),
+        r = float(radius)
+        d = r * 2.0
+        fr, fg, fb, fa = _norm_rgba(fill, alpha_mult)
+        br, bg, bb, ba = _norm_rgba(border, alpha_mult)
+        self._pack_instance(
+            self.white_tex,
+            float(cx) - r, float(cy) - r, d, d,
+            0.0, 0.0, 1.0, 1.0,
+            fr, fg, fb, fa,
+            br, bg, bb, ba,
+            0.0, float(border_w if border else 0.0), 0.0, 0.0,
+            1.0, 0.0, 0.0, 0.0,
         )
 
     def draw_line(
@@ -441,14 +464,15 @@ class GLRenderer:
         cy = (p1[1] + p2[1]) * 0.5
         angle = math.atan2(dy, dx)
         t = max(1.0, float(thickness))
-        self._push_instance(
-            tex=self.white_tex,
-            rect=(cx - length * 0.5, cy - t * 0.5, length, t),
-            uv=(0.0, 0.0, 1.0, 1.0),
-            fill=_norm_rgba(color, alpha_mult),
-            border=(0.0, 0.0, 0.0, 0.0),
-            params=(0.0, 0.0, 0.0, 0.0),
-            extra=(0.0, angle, 0.0, 0.0),
+        fr, fg, fb, fa = _norm_rgba(color, alpha_mult)
+        self._pack_instance(
+            self.white_tex,
+            cx - length * 0.5, cy - t * 0.5, length, t,
+            0.0, 0.0, 1.0, 1.0,
+            fr, fg, fb, fa,
+            0.0, 0.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 0.0,
+            0.0, angle, 0.0, 0.0,
         )
 
     def draw_texture(
@@ -465,18 +489,21 @@ class GLRenderer:
     ):
         if w <= 0.0 or h <= 0.0 or alpha_mult <= 0.001:
             return
-        self._push_instance(
-            tex=tex,
-            rect=(float(x), float(y), float(w), float(h)),
-            uv=uv,
-            fill=_norm_rgba(tint, alpha_mult),
-            border=(0.0, 0.0, 0.0, 0.0),
-            params=(float(radius), 0.0, 1.0, 0.0),
-            extra=(0.0, 0.0, 0.0, 0.0),
+        fr, fg, fb, fa = _norm_rgba(tint, alpha_mult)
+        self._pack_instance(
+            tex,
+            float(x), float(y), float(w), float(h),
+            uv[0], uv[1], uv[2], uv[3],
+            fr, fg, fb, fa,
+            0.0, 0.0, 0.0, 0.0,
+            float(radius), 0.0, 1.0, 0.0,
         )
 
     def end_frame(self):
         self._flush_current_batch()
+        if not self._batches:
+            self.ctx.scissor = None
+            return
         self.ctx.screen.use()
         fb_w, fb_h = self._drawable_size
         self.ctx.viewport = (0, 0, fb_w, fb_h)
@@ -484,28 +511,39 @@ class GLRenderer:
         self.ctx.disable(moderngl.CULL_FACE)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
-        self.prog["u_resolution"].value = (float(self.width), float(self.height))
-        self.prog["u_tex"].value = 0
 
         vbo_cap = self.MAX_BATCH * self.INSTANCE_BYTES
         first_batch = True
-        for tex, scissor, buf in self._batches:
-            count = len(buf) // self.INSTANCE_BYTES
+        last_scissor: object = _UNSET_STATE
+        last_tex: Optional[moderngl.Texture] = None
+
+        for tex, scissor, buf_view, count in self._batches:
             if count <= 0:
+                buf_view.release()
                 continue
-            self.ctx.scissor = scissor
-            tex.use(location=0)
-            if not first_batch and hasattr(self.vbo_inst, "orphan"):
+            if scissor != last_scissor:
+                self.ctx.scissor = scissor
+                last_scissor = scissor
+            if tex is not last_tex:
+                tex.use(location=0)
+                last_tex = tex
+            if not first_batch and self._has_vbo_orphan:
                 self.vbo_inst.orphan(vbo_cap)
-            self.vbo_inst.write(buf)
+            self.vbo_inst.write(buf_view)
+            buf_view.release()
             self.vao.render(moderngl.TRIANGLES, instances=count)
             first_batch = False
+        self._batches.clear()
         self.ctx.scissor = None
 
     def release(self, clear_active: bool = True):
         global _ACTIVE_GL_RENDERER
         if clear_active and _ACTIVE_GL_RENDERER is self:
             _ACTIVE_GL_RENDERER = None
+        for _, _, buf_view, _ in self._batches:
+            buf_view.release()
+        self._batches.clear()
+        self._buf_pool.clear()
         for tex in self._tex_cache.values():
             try:
                 tex.release()

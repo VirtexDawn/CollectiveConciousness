@@ -1,9 +1,10 @@
 from __future__ import annotations
-
 import pygame
 from typing import Any, Callable, Dict, Optional, Tuple
+
 from .UIFactory import TweenEngine
 from ..Campaign.Reader import CampaignReader
+from ..Database.Database import subscribe_data_change
 from .Menu import (
     NAV_TABS,
     DIFFICULTY_COLORS,
@@ -16,14 +17,6 @@ from .Menu import (
 
 
 class MainMenuFactory:
-    """
-    Facade & Helper terpusat untuk Tactical Command HUD Main Menu.
-    Mengorkestrasi sub-modul di `Factories/Menu/`:
-    - `MenuChromeBar`: Dual-tier navigation header, resource telemetry & keybind bar.
-    - `TheaterRailPanel`: Theater channels & Active Strike Squad quick-access.
-    - `MissionBoardPanel`: Scrollable mission deployment cards.
-    """
-
     TOP_NAV_H = MenuChromeBar.TOP_NAV_H
     TELEMETRY_H = MenuChromeBar.TELEMETRY_H
     TOP_H = MenuChromeBar.TOP_H
@@ -34,14 +27,21 @@ class MainMenuFactory:
         self.sfx_mgr = sfx_mgr
         self.campaign_reader = CampaignReader(campaign_dir=campaigns_dir)
         self.campaigns_data: Dict[str, Any] = self.campaign_reader.load_campaigns()
-
         self.chrome = MenuChromeBar(tweens=tweens, sfx_mgr=sfx_mgr)
         self.theater_rail = TheaterRailPanel(sfx_mgr=sfx_mgr)
         self.mission_board = MissionBoardPanel(tweens=tweens, sfx_mgr=sfx_mgr)
+        subscribe_data_change(self._on_save_data_event, observer_id="main_menu_factory_sync")
 
-    # ==========================================================================
-    # STATE & DATA HELPERS
-    # ==========================================================================
+    def _on_save_data_event(self, payload: Dict[str, Any]):
+        if payload.get("event") in (
+            "active_slot_changed",
+            "save_slot_created",
+            "save_slot_deleted",
+            "save_data_updated",
+        ):
+            self.refresh_currencies()
+            self.refresh_squad_preview()
+
     @property
     def active_page(self) -> str:
         return self.chrome.active_page
@@ -80,10 +80,15 @@ class MainMenuFactory:
     def compute_lobby_layout(self, bounds: Tuple[int, int], y_offset: int = 0) -> Dict[str, int]:
         sw, sh = bounds
         top_y = self.TOP_H + 18 + y_offset
-        avail_h = sh - self.TOP_H - self.DOCK_H - 28
-        left_w = min(336, max(270, int(sw * 0.22)))
+        avail_h = max(320, sh - self.TOP_H - self.DOCK_H - 28)
         left_x = 24
-        board_w = min(560, max(440, int(sw * 0.36)))
+        left_w = min(336, max(240, int(sw * 0.22)))
+        board_w = min(560, max(380, int(sw * 0.36)))
+        max_combined = max(520, sw - 64)
+        if left_w + board_w > max_combined:
+            ratio = max_combined / float(left_w + board_w)
+            left_w = max(210, int(left_w * ratio))
+            board_w = max(310, max_combined - left_w)
         board_x = sw - board_w - 24
         return {
             "top_y": top_y,
@@ -94,9 +99,6 @@ class MainMenuFactory:
             "board_x": board_x,
         }
 
-    # ==========================================================================
-    # CHROME DELEGATION
-    # ==========================================================================
     def draw_chrome(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
         self.chrome.draw(surf, bounds, fps=fps)
 
@@ -108,9 +110,6 @@ class MainMenuFactory:
     ) -> bool:
         return self.chrome.handle_event(event, bounds, on_nav_click=on_nav_click)
 
-    # ==========================================================================
-    # LOBBY DELEGATION
-    # ==========================================================================
     def draw_lobby(
         self,
         surf: pygame.Surface,
@@ -121,7 +120,6 @@ class MainMenuFactory:
         mouse = pygame.mouse.get_pos()
         layout = self.compute_lobby_layout(bounds, y_offset=y_offset)
         active_key, active_info = self.resolve_active_channel(current_sub_page)
-
         self.theater_rail.draw(
             surf,
             left_x=layout["left_x"],
@@ -132,7 +130,6 @@ class MainMenuFactory:
             active_key=active_key,
             mouse=mouse,
         )
-
         self.mission_board.draw(
             surf,
             board_x=layout["board_x"],
@@ -155,7 +152,6 @@ class MainMenuFactory:
     ) -> bool:
         if self.mission_board.handle_event(event, on_select_sub_campaign=on_select_sub_campaign):
             return True
-
         return self.theater_rail.handle_event(
             event,
             on_sub_page_change=on_sub_page_change,

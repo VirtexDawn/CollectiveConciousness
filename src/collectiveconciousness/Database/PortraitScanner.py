@@ -15,11 +15,6 @@ from . import CacheEngine
 
 
 def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
-    """
-    Memindai `src/collectiveconciousness/Assets/Portrait/` dan hanya memproses subfolder
-    yang namanya sama dengan `key_name` pada tabel `Units`.
-    Mengembalikan `(combined_sha256_hash, {unit_key_name: metadata_dict})`.
-    """
     unit_by_key_lower: Dict[str, Units] = {}
     for u in Units.select(Units.id, Units.key_name, Units.name, Units.unit_id):
         k_raw = (u.key_name or '').strip()
@@ -31,6 +26,7 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
     combined_hasher.update(str(len(unit_by_key_lower)).encode('utf-8'))
 
     matched_entries: Dict[str, Dict[str, Any]] = {}
+    ext_rank = {ext: idx for idx, ext in enumerate(SUPPORTED_IMAGE_EXTS)}
 
     if os.path.isdir(PORTRAIT_ASSETS_DIR) and unit_by_key_lower:
         try:
@@ -52,8 +48,8 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
 
             canonical_key = matched_unit.key_name.strip()
             folder_abs = os.path.abspath(entry.path)
-
             image_records: List[Tuple[str, str, int, int]] = []
+
             for root, dirs, files in os.walk(folder_abs):
                 dirs.sort(key=str.lower)
                 for fname in sorted(files, key=str.lower):
@@ -69,8 +65,6 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
                     image_records.append((rel_file, abs_file, st.st_mtime_ns, st.st_size))
 
             primary_file = ""
-            ext_rank = {ext: idx for idx, ext in enumerate(SUPPORTED_IMAGE_EXTS)}
-
             portrait_named = [
                 rec for rec in image_records
                 if os.path.splitext(os.path.basename(rec[0]))[0].lower() in PORTRAIT_PRIMARY_NAMES
@@ -108,7 +102,6 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
             dir_hasher.update(folder_name.encode('utf-8'))
             for rel_f, _, mtime_ns, fsize in image_records:
                 dir_hasher.update(f"{rel_f}|{mtime_ns}|{fsize};".encode('utf-8'))
-
             dir_sig = dir_hasher.hexdigest()
             combined_hasher.update(f"{canonical_key}:{dir_sig};".encode('utf-8'))
 
@@ -117,8 +110,10 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
                 'folder_name': folder_name,
                 'unit_name': matched_unit.name,
                 'unit_id': matched_unit.unit_id,
+                'UnitID': matched_unit.unit_id,
                 'folder_path': folder_abs,
                 'primary_file': primary_file,
+                'Portrait': primary_file,
                 'files': files_list,
                 'file_map': file_map,
                 'file_count': len(files_list),
@@ -132,11 +127,9 @@ def _scan_matched_portrait_folders() -> Tuple[str, Dict[str, Dict[str, Any]]]:
 
 
 def _seed_portraits_from_scan(matched_entries: Dict[str, Dict[str, Any]]):
-    """Upsert hasil pemindaian `Assets/Portrait/<KeyName>` ke tabel `Portraits`."""
     existing_map = {r.key_name: r for r in Portraits.select()}
     to_create: List[Portraits] = []
     active_keys = set()
-
     for key_name, meta in matched_entries.items():
         active_keys.add(key_name)
         files_json = json.dumps(meta['files'])
@@ -146,7 +139,6 @@ def _seed_portraits_from_scan(matched_entries: Dict[str, Dict[str, Any]]):
             'file_count': meta['file_count'],
         })
         row = existing_map.get(key_name)
-
         if row is None:
             to_create.append(Portraits(
                 sub_domain='Portrait',
@@ -181,36 +173,25 @@ def _seed_portraits_from_scan(matched_entries: Dict[str, Dict[str, Any]]):
 
     if to_create:
         Portraits.bulk_create(to_create)
-
     if active_keys:
         Portraits.delete().where(~(Portraits.key_name << list(active_keys))).execute()
     else:
         Portraits.delete().execute()
 
 
-def _refresh_portraits_if_dirty() -> bool:
-    """
-    Memeriksa perubahan file di dalam folder `Assets/Portrait/<KeyName>` secara ringan.
-    Jika ada aset yang diganti/ditambah/dihapus, langsung menyinkronkan DB & cache RAM.
-    """
-    now = time.monotonic()
-    if (
-        CacheEngine._PORTRAIT_ACTIVE_HASH
-        and (now - CacheEngine._PORTRAIT_LAST_CHECK_TS) < CacheEngine._PORTRAIT_CHECK_INTERVAL_SEC
-    ):
+def _refresh_portraits_if_dirty(force: bool = False) -> bool:
+    if not force and CacheEngine._PORTRAIT_ACTIVE_HASH:
         return False
 
     prev_hash = CacheEngine._PORTRAIT_ACTIVE_HASH
     current_hash, matched_entries = _scan_matched_portrait_folders()
-    if prev_hash and current_hash == prev_hash:
+    if prev_hash and current_hash == prev_hash and not force:
         return False
 
     log_entry = SeederLog.get_or_none(SeederLog.domain_name == 'portraits')
-    if log_entry is not None and log_entry.content_hash == current_hash:
+    if not force and log_entry is not None and log_entry.content_hash == current_hash:
         if not CacheEngine._PORTRAIT_RAW_BY_KEY and matched_entries:
-            rows = CacheEngine.read_domain_cached('portraits', use_cache=True, check_fs=False)
-            if isinstance(rows, list):
-                CacheEngine._index_portraits_in_memory(rows)
+            CacheEngine._index_portraits_in_memory(list(matched_entries.values()))
         return False
 
     with db.atomic():
@@ -224,49 +205,35 @@ def _refresh_portraits_if_dirty() -> bool:
     CacheEngine.clear_cache('portraits')
     CacheEngine._PORTRAIT_ACTIVE_HASH = current_hash
     CacheEngine._PORTRAIT_LAST_CHECK_TS = time.monotonic()
-    rows = CacheEngine.read_domain_cached('portraits', use_cache=True, check_fs=False)
-    if isinstance(rows, list):
-        CacheEngine._index_portraits_in_memory(rows)
+    CacheEngine._index_portraits_in_memory(list(matched_entries.values()))
     return True
 
 
 def get_portrait_asset(
     identifier: Union[int, str],
     use_cache: bool = True,
-    check_fs: bool = True,
+    check_fs: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """
-    Mengambil data cache direktori `Assets/Portrait/<KeyName>` secara O(1) berdasarkan
-    `key_name` (misal 'BattleAngel'), `UnitID`, atau `unit_name`.
-    Otomatis memperbarui cache jika file di dalam folder tersebut diganti.
-    """
     if identifier is None or identifier == "":
         return None
-
     CacheEngine.ensure_db_ready()
-
     if check_fs:
-        _refresh_portraits_if_dirty()
-
+        _refresh_portraits_if_dirty(force=True)
     if not CacheEngine._PORTRAIT_RAW_BY_KEY and not CacheEngine._PORTRAIT_RAW_BY_UNIT_ID:
         rows = CacheEngine.read_domain_cached('portraits', use_cache=use_cache, check_fs=False)
         if isinstance(rows, list):
             CacheEngine._index_portraits_in_memory(rows)
-
     if isinstance(identifier, int):
         return CacheEngine._PORTRAIT_RAW_BY_UNIT_ID.get(identifier)
-
     clean = str(identifier).strip()
     if clean.isdigit():
         found = CacheEngine._PORTRAIT_RAW_BY_UNIT_ID.get(int(clean))
         if found:
             return found
-
     low = clean.lower()
     return CacheEngine._PORTRAIT_RAW_BY_KEY.get(low) or CacheEngine._PORTRAIT_RAW_BY_NAME.get(low)
 
 
-def get_all_portrait_assets(use_cache: bool = True, check_fs: bool = True) -> List[Dict[str, Any]]:
-    """Mengembalikan seluruh daftar cache folder Portrait yang cocok dengan `Units.key_name`."""
+def get_all_portrait_assets(use_cache: bool = True, check_fs: bool = False) -> List[Dict[str, Any]]:
     rows = CacheEngine.read_domain_cached('portraits', use_cache=use_cache, check_fs=check_fs)
     return rows if isinstance(rows, list) else []

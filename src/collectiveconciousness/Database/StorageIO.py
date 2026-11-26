@@ -12,23 +12,19 @@ from .Models import (
 from . import CacheEngine
 from .Seeder import init_db, _ensure_seeded_once
 from .PortraitScanner import _refresh_portraits_if_dirty
-from .SaveSlots import get_active_save_slot, get_data_editor
-
+from .SaveSlots import _get_slot_ref, get_active_save_slot, get_data_editor
 
 def read_db(domain: str, *args, **kwargs):
     use_cache = kwargs.pop('use_cache', True)
-    check_fs = kwargs.pop('check_fs', True)
+    check_fs = kwargs.pop('check_fs', False)
     dom_lower = domain.lower()
-
     init_db()
     _ensure_seeded_once()
-
+    
     if dom_lower == 'portraits' and check_fs:
-        _refresh_portraits_if_dirty()
-
-    # Bridge backward-compatible read_db("player", sub_domain="Profile") ke Active Save Slot
+        _refresh_portraits_if_dirty(force=True)
     if dom_lower == 'player' and kwargs.get('sub_domain') == 'Profile' and len(kwargs) == 1 and not args:
-        active_slot = get_active_save_slot()
+        active_slot = _get_slot_ref() or get_active_save_slot()
         currencies = active_slot.get('Currencies', {})
         stats = active_slot.get('Statistics', {})
         return {
@@ -40,9 +36,9 @@ def read_db(domain: str, *args, **kwargs):
             "Diamond": currencies.get("Diamond", 0),
             "Cash": currencies.get("Cash", 0),
             "Currencies": dict(currencies),
-            "Progression": copy.deepcopy(active_slot.get("Progression", {})),
+            "Progression": active_slot.get("Progression", {}),
             "Statistics": dict(stats),
-            "ActiveSlotIndex": active_slot.get("slot_index", 1),
+            "ActiveSlotIndex": active_slot.get("_slot_index", 1),
         }
 
     kwargs_key = tuple(sorted(kwargs.items()))

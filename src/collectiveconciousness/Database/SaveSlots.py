@@ -50,7 +50,6 @@ def _parse_slot_index(slot_name: str) -> Optional[int]:
 
 
 def get_save_template() -> Dict[str, Any]:
-    """Membaca blueprint SaveTemplate.json secara aman."""
     jm = get_json_manager()
     loaded = jm.load_config(
         SAVE_TEMPLATE_PATH,
@@ -64,7 +63,6 @@ def get_save_template() -> Dict[str, Any]:
 
 
 def _build_new_slot_payload(slot_index: int, custom_name: Optional[str] = None) -> Dict[str, Any]:
-    """Mengkloning SaveTemplate.json dan mengisi placeholder [X] serta DateOfCreation."""
     payload = get_save_template()
     raw_name = (custom_name or "").strip()
     if raw_name:
@@ -72,10 +70,8 @@ def _build_new_slot_payload(slot_index: int, custom_name: Optional[str] = None) 
     else:
         tpl_name = str(payload.get("Name") or "Save Slot [X]")
         payload["Name"] = tpl_name.replace("[X]", str(slot_index))
-
     if not payload.get("DateOfCreation") or payload.get("DateOfCreation") == "00/00/0000":
         payload["DateOfCreation"] = datetime.now().strftime("%d/%m/%Y")
-
     payload.setdefault("Progression", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Progression"]))
     payload.setdefault("Currencies", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Currencies"]))
     payload.setdefault("Statistics", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Statistics"]))
@@ -83,10 +79,8 @@ def _build_new_slot_payload(slot_index: int, custom_name: Optional[str] = None) 
 
 
 def _hydrate_save_slots_cache(force_db: bool = False) -> Dict[int, Dict[str, Any]]:
-    """Memuat seluruh SaveSlot yang ada di SQLite ke _SAVE_SLOTS_CACHE."""
     if CacheEngine._SAVE_SLOTS_CACHE and not force_db:
         return CacheEngine._SAVE_SLOTS_CACHE
-
     CacheEngine._SAVE_SLOTS_CACHE.clear()
     rows = Player.select().where(Player.sub_domain == 'SaveSlot')
     for row in rows:
@@ -102,40 +96,46 @@ def _hydrate_save_slots_cache(force_db: bool = False) -> Dict[int, Dict[str, Any
         data["_slot_index"] = idx
         data["_slot_key"] = row.name
         CacheEngine._SAVE_SLOTS_CACHE[idx] = data
-
     return CacheEngine._SAVE_SLOTS_CACHE
 
 
+def _get_slot_ref(slot_index: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Read-only zero-copy reference ke slot cache untuk pembacaan cepat."""
+    CacheEngine.ensure_db_ready()
+    slots = _hydrate_save_slots_cache()
+    target_idx = slot_index if slot_index is not None else get_active_slot_index()
+    slot = slots.get(target_idx)
+    if slot is None and slot_index is None:
+        _ensure_default_save_slot()
+        slots = _hydrate_save_slots_cache(force_db=True)
+        slot = slots.get(1)
+    return slot
+
+
 def _ensure_default_save_slot():
-    """Memastikan hanya Slot 1 default yang dibuat saat pertama kali database diinisialisasi."""
     try:
-        existing = list(Player.select().where(Player.sub_domain == 'SaveSlot'))
-        if not existing:
+        slots = _hydrate_save_slots_cache()
+        if not slots:
             slot1_data = _build_new_slot_payload(1)
-            Player.create(
+            Player.insert(
                 sub_domain='SaveSlot',
                 name=_slot_key_from_index(1),
                 attributes=json.dumps(slot1_data),
-            )
+            ).on_conflict_ignore().execute()
             slot1_data["_slot_index"] = 1
             slot1_data["_slot_key"] = _slot_key_from_index(1)
             CacheEngine._SAVE_SLOTS_CACHE[1] = slot1_data
 
-        row = Settings.get_or_none((Settings.sub_domain == 'System') & (Settings.key == 'active_save_slot'))
-        if row is None:
-            Settings.create(sub_domain='System', key='active_save_slot', value=json.dumps(1))
+        Settings.insert(
+            sub_domain='System',
+            key='active_save_slot',
+            value=json.dumps(1),
+        ).on_conflict_ignore().execute()
     except Exception:
         pass
 
 
 class RealtimeDataEditor:
-    """
-    Engine sinkronisasi data realtime:
-    1. Menulis perubahan ke SQLite secara atomik.
-    2. Menimpa (overwrite) cache RAM secara langsung tanpa stale read.
-    3. Memancarkan notifikasi ke seluruh komponen UI yang terdaftar.
-    """
-
     def __init__(self):
         self._observers: Dict[str, Callable[[Dict[str, Any]], None]] = {}
         self._auto_id_counter: int = 0
@@ -145,11 +145,6 @@ class RealtimeDataEditor:
         callback: Callable[[Dict[str, Any]], None],
         observer_id: Optional[str] = None,
     ) -> str:
-        """
-        Mendaftarkan listener perubahan data.
-        Gunakan `observer_id` tetap (misal 'main_menu_top_bar') agar re-init widget
-        otomatis menimpa listener lama tanpa duplikasi.
-        """
         if not observer_id:
             self._auto_id_counter += 1
             observer_id = f"obs_{self._auto_id_counter}"
@@ -167,12 +162,10 @@ class RealtimeDataEditor:
                 print(f"[RealtimeDataEditor] Observer '{obs_id}' error: {exc}")
 
     def overwrite_slot_cache(self, slot_index: int, slot_data: Dict[str, Any]):
-        """Menimpa langsung cache RAM untuk slot tertentu dan menyegarkan _DB_CACHE."""
-        cached_copy = copy.deepcopy(slot_data)
+        cached_copy = dict(slot_data)
         cached_copy["_slot_index"] = slot_index
         cached_copy["_slot_key"] = _slot_key_from_index(slot_index)
         CacheEngine._SAVE_SLOTS_CACHE[slot_index] = cached_copy
-
         for key in list(CacheEngine._DB_CACHE.keys()):
             if key.startswith("player:"):
                 del CacheEngine._DB_CACHE[key]
@@ -190,81 +183,75 @@ class RealtimeDataEditor:
         slot_index: Optional[int] = None,
         mode: str = "set",
     ) -> bool:
-        """
-        Mengedit nilai pada Save Slot secara realtime via dot-path.
-        Contoh:
-            edit_data("Currencies.Cash", 2500)
-            edit_data("Currencies.Diamond", 50, mode="add")
-            edit_data("Name", "Commander Zero", slot_index=2)
-            edit_data("Progression.Almanac", 1004, mode="append")
-        """
         CacheEngine.ensure_db_ready()
-
         target_idx = slot_index if slot_index is not None else get_active_slot_index()
         slots = _hydrate_save_slots_cache()
         if target_idx not in slots:
             return False
 
-        updated = copy.deepcopy(slots[target_idx])
         parts = [p for p in path.split(".") if p]
         if not parts:
             return False
 
-        curr: Any = updated
+        # Structural sharing: hanya clone branch yang berubah alih-alih deepcopy seluruh tree
+        updated = dict(slots[target_idx])
+        curr: Dict[str, Any] = updated
         for part in parts[:-1]:
-            if not isinstance(curr.get(part), dict):
-                curr[part] = {}
-            curr = curr[part]
+            child = curr.get(part)
+            cloned_child = dict(child) if isinstance(child, dict) else {}
+            curr[part] = cloned_child
+            curr = cloned_child
 
         leaf = parts[-1]
-        old_val = copy.deepcopy(curr.get(leaf))
+        raw_old = curr.get(leaf)
+        old_val = copy.copy(raw_old) if isinstance(raw_old, (list, dict)) else raw_old
 
         if mode == "add":
-            base_num = old_val if isinstance(old_val, (int, float)) else 0
+            base_num = raw_old if isinstance(raw_old, (int, float)) else 0
             new_val = base_num + value
             if isinstance(new_val, (int, float)) and parts[0] == "Currencies":
                 new_val = max(0, int(new_val))
         elif mode == "append":
-            target_list = list(old_val) if isinstance(old_val, list) else []
+            target_list = list(raw_old) if isinstance(raw_old, list) else []
             if value not in target_list:
                 target_list.append(value)
             new_val = target_list
         elif mode == "remove":
-            target_list = list(old_val) if isinstance(old_val, list) else []
+            target_list = list(raw_old) if isinstance(raw_old, list) else []
             if value in target_list:
                 target_list.remove(value)
             new_val = target_list
         else:
-            new_val = value
+            new_val = list(value) if isinstance(value, list) else (dict(value) if isinstance(value, dict) else value)
             if isinstance(new_val, (int, float)) and parts[0] == "Currencies":
                 new_val = max(0, int(new_val))
 
-        curr[leaf] = new_val
+        if old_val == new_val:
+            return True
 
-        # 1. Simpan ke SQLite
+        curr[leaf] = new_val
         db_payload = {k: v for k, v in updated.items() if not k.startswith("_")}
         slot_key = _slot_key_from_index(target_idx)
-        row = Player.get_or_none((Player.sub_domain == 'SaveSlot') & (Player.name == slot_key))
-        if row is None:
+
+        affected = Player.update(attributes=json.dumps(db_payload)).where(
+            (Player.sub_domain == 'SaveSlot') & (Player.name == slot_key)
+        ).execute()
+        if not affected:
             return False
-        row.attributes = json.dumps(db_payload)
-        row.save()
 
-        # 2. Overwrite cache RAM secara langsung
         self.overwrite_slot_cache(target_idx, db_payload)
-
-        # 3. Pancarkan perubahan ke seluruh UI yang sedang aktif
-        active_idx = get_active_slot_index()
-        self.notify({
-            "event": "save_data_updated",
-            "slot_index": target_idx,
-            "is_active_slot": (target_idx == active_idx),
-            "path": path,
-            "top_key": parts[0],
-            "old_value": old_val,
-            "new_value": new_val,
-            "slot_data": copy.deepcopy(CacheEngine._SAVE_SLOTS_CACHE[target_idx]),
-        })
+        if self._observers:
+            active_idx = get_active_slot_index()
+            self.notify({
+                "event": "save_data_updated",
+                "slot_index": target_idx,
+                "is_active_slot": (target_idx == active_idx),
+                "path": path,
+                "top_key": parts[0],
+                "old_value": old_val,
+                "new_value": new_val,
+                "slot_data": copy.deepcopy(CacheEngine._SAVE_SLOTS_CACHE[target_idx]),
+            })
         return True
 
 
@@ -290,13 +277,10 @@ def unsubscribe_data_change(observer_id: str):
 
 
 def get_active_slot_index() -> int:
-    """Mengembalikan indeks slot aktif (1..10)."""
     CacheEngine.ensure_db_ready()
     slots = _hydrate_save_slots_cache()
-
     if CacheEngine._ACTIVE_SAVE_SLOT_INDEX is not None and CacheEngine._ACTIVE_SAVE_SLOT_INDEX in slots:
         return CacheEngine._ACTIVE_SAVE_SLOT_INDEX
-
     row = Settings.get_or_none((Settings.sub_domain == 'System') & (Settings.key == 'active_save_slot'))
     saved_idx: Optional[int] = None
     if row and row.value is not None:
@@ -306,22 +290,18 @@ def get_active_slot_index() -> int:
                 saved_idx = parsed
         except (json.JSONDecodeError, TypeError):
             pass
-
     if saved_idx in slots:
         CacheEngine._ACTIVE_SAVE_SLOT_INDEX = saved_idx
         return saved_idx
-
     fallback_idx = min(slots.keys()) if slots else 1
     CacheEngine._ACTIVE_SAVE_SLOT_INDEX = fallback_idx
     return fallback_idx
 
 
 def list_save_slots() -> List[Dict[str, Any]]:
-    """Mengembalikan seluruh save slot yang sudah dibuat (terurut 1..10)."""
     CacheEngine.ensure_db_ready()
     slots = _hydrate_save_slots_cache()
     active_idx = get_active_slot_index()
-
     result: List[Dict[str, Any]] = []
     for idx in sorted(slots.keys()):
         item = copy.deepcopy(slots[idx])
@@ -346,7 +326,6 @@ def get_save_slot(slot_index: int) -> Optional[Dict[str, Any]]:
 
 
 def get_active_save_slot() -> Dict[str, Any]:
-    """Mengembalikan data lengkap Save Slot yang sedang aktif."""
     active_idx = get_active_slot_index()
     slot = get_save_slot(active_idx)
     if slot is not None:
@@ -360,40 +339,33 @@ def create_save_slot(
     custom_name: Optional[str] = None,
     auto_select: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """
-    Membuat Save Slot baru saat tombol [+] ditekan di ProfileFactory.
-    Mengalokasikan nomor slot kosong terkecil antara 1..10.
-    Mengembalikan None jika sudah mencapai batas 10 slot.
-    """
     CacheEngine.ensure_db_ready()
     slots = _hydrate_save_slots_cache()
-
     if len(slots) >= MAX_SAVE_SLOTS:
         return None
-
     next_idx = next((i for i in range(1, MAX_SAVE_SLOTS + 1) if i not in slots), None)
     if next_idx is None:
         return None
-
     new_data = _build_new_slot_payload(next_idx, custom_name=custom_name)
     slot_key = _slot_key_from_index(next_idx)
-
     Player.create(
         sub_domain='SaveSlot',
         name=slot_key,
         attributes=json.dumps(new_data),
     )
-
     editor = get_data_editor()
     editor.overwrite_slot_cache(next_idx, new_data)
-
     if auto_select:
         CacheEngine._ACTIVE_SAVE_SLOT_INDEX = next_idx
-        row, _ = Settings.get_or_create(sub_domain='System', key='active_save_slot')
-        row.value = json.dumps(next_idx)
-        row.save()
+        Settings.insert(
+            sub_domain='System',
+            key='active_save_slot',
+            value=json.dumps(next_idx),
+        ).on_conflict(
+            conflict_target=[Settings.sub_domain, Settings.key],
+            update={Settings.value: json.dumps(next_idx)},
+        ).execute()
         CacheEngine.clear_cache('settings')
-
     created_view = get_save_slot(next_idx)
     editor.notify({
         "event": "save_slot_created",
@@ -407,7 +379,6 @@ def create_save_slot(
 
 
 def rename_save_slot(slot_index: int, new_name: str) -> bool:
-    """Mengubah nama Save Slot dan langsung menyinkronkan DB, cache RAM, dan UI."""
     clean_name = (new_name or "").strip()
     if not clean_name:
         return False
@@ -415,18 +386,22 @@ def rename_save_slot(slot_index: int, new_name: str) -> bool:
 
 
 def select_save_slot(slot_index: int) -> bool:
-    """Mengganti Save Slot aktif dan langsung menyegarkan seluruh UI (termasuk Currency Main Menu)."""
     CacheEngine.ensure_db_ready()
     slots = _hydrate_save_slots_cache()
     if slot_index not in slots:
         return False
-
+    if CacheEngine._ACTIVE_SAVE_SLOT_INDEX == slot_index:
+        return True
     CacheEngine._ACTIVE_SAVE_SLOT_INDEX = slot_index
-    row, _ = Settings.get_or_create(sub_domain='System', key='active_save_slot')
-    row.value = json.dumps(slot_index)
-    row.save()
+    Settings.insert(
+        sub_domain='System',
+        key='active_save_slot',
+        value=json.dumps(slot_index),
+    ).on_conflict(
+        conflict_target=[Settings.sub_domain, Settings.key],
+        update={Settings.value: json.dumps(slot_index)},
+    ).execute()
     CacheEngine.clear_cache('settings')
-
     selected_view = get_save_slot(slot_index)
     get_data_editor().notify({
         "event": "active_slot_changed",
@@ -440,18 +415,14 @@ def select_save_slot(slot_index: int) -> bool:
 
 
 def delete_save_slot(slot_index: int) -> bool:
-    """Menghapus Save Slot (minimal menyisakan 1 slot aktif)."""
     CacheEngine.ensure_db_ready()
     slots = _hydrate_save_slots_cache()
     if slot_index not in slots or len(slots) <= 1:
         return False
-
     slot_key = _slot_key_from_index(slot_index)
     Player.delete().where((Player.sub_domain == 'SaveSlot') & (Player.name == slot_key)).execute()
-
     editor = get_data_editor()
     editor.remove_slot_from_cache(slot_index)
-
     if get_active_slot_index() == slot_index:
         remaining_idx = min(CacheEngine._SAVE_SLOTS_CACHE.keys())
         select_save_slot(remaining_idx)
@@ -473,12 +444,10 @@ def edit_save_data(
     slot_index: Optional[int] = None,
     mode: str = "set",
 ) -> bool:
-    """Shortcut publik RealtimeDataEditor.edit_data()."""
     return get_data_editor().edit_data(path=path, value=value, slot_index=slot_index, mode=mode)
 
 
 def set_currency(currency_type: str, amount: int, slot_index: Optional[int] = None) -> bool:
-    """Menimpa nilai Cash / Diamond / Blueprint secara realtime dan meng-update UI Main Menu."""
     canon = currency_type.strip().capitalize()
     if canon not in ("Cash", "Diamond", "Blueprint"):
         return False
@@ -486,7 +455,6 @@ def set_currency(currency_type: str, amount: int, slot_index: Optional[int] = No
 
 
 def add_currency(currency_type: str, delta: int, slot_index: Optional[int] = None) -> bool:
-    """Menambah/mengurangi Cash / Diamond / Blueprint secara realtime dan meng-update UI Main Menu."""
     canon = currency_type.strip().capitalize()
     if canon not in ("Cash", "Diamond", "Blueprint"):
         return False
@@ -494,18 +462,16 @@ def add_currency(currency_type: str, delta: int, slot_index: Optional[int] = Non
 
 
 def get_currency(currency_type: str, slot_index: Optional[int] = None) -> int:
-    """Membaca jumlah Cash / Diamond / Blueprint dari cache Save Slot secara O(1)."""
     canon = currency_type.strip().capitalize()
-    slot = get_save_slot(slot_index) if slot_index is not None else get_active_save_slot()
-    if not slot:
+    slot = _get_slot_ref(slot_index)
+    if not isinstance(slot, dict):
         return 0
     currencies = slot.get("Currencies") if isinstance(slot.get("Currencies"), dict) else {}
     return int(currencies.get(canon, 0))
 
 
 def get_all_currencies(slot_index: Optional[int] = None) -> Dict[str, int]:
-    """Mengembalikan dictionary {'Blueprint': int, 'Diamond': int, 'Cash': int} dari Save Slot."""
-    slot = get_save_slot(slot_index) if slot_index is not None else get_active_save_slot()
+    slot = _get_slot_ref(slot_index)
     currencies = (slot.get("Currencies") if isinstance(slot, dict) and isinstance(slot.get("Currencies"), dict) else {})
     return {
         "Blueprint": int(currencies.get("Blueprint", 0)),

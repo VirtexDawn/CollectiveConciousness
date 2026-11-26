@@ -27,6 +27,11 @@ class Weapons(BaseModel):
     ability_id = IntegerField(null=True, index=True)
     attributes = TextField(default='{}')
 
+    class Meta:
+        indexes = (
+            (('sub_domain', 'name'), True),
+        )
+
 
 class Traits(BaseModel):
     sub_domain = CharField(index=True)
@@ -42,11 +47,21 @@ class Player(BaseModel):
     name = CharField(index=True)
     attributes = TextField(default='{}')
 
+    class Meta:
+        indexes = (
+            (('sub_domain', 'name'), True),
+        )
+
 
 class Settings(BaseModel):
     sub_domain = CharField(index=True)
     key = CharField(index=True)
     value = TextField(null=True)
+
+    class Meta:
+        indexes = (
+            (('sub_domain', 'key'), True),
+        )
 
 
 class Music(BaseModel):
@@ -69,22 +84,24 @@ class SFX(BaseModel):
 
 class Portraits(BaseModel):
     sub_domain = CharField(default='Portrait', index=True)
-    key_name = CharField(unique=True, index=True)       # Cocok 1:1 dengan Units.key_name & nama folder
-    name = CharField(unique=True, index=True)           # Canonical key_name
-    unit_name = CharField(default='', index=True)       # Nama display Unit
-    unit_id = IntegerField(null=True, index=True)       # UnitID dari tabel Units
-    folder_path = CharField(default='')                 # Path direktori Assets/Portrait/<KeyName>
-    primary_file = CharField(default='')                # Path file gambar utama (Portrait.jpg / dll)
-    files = TextField(default='[]')                     # JSON list seluruh path gambar di folder tsb
-    dir_signature = CharField(default='')               # SHA-256 signature (mtime_ns + size) isi folder
-    attributes = TextField(default='{}')                # Metadata tambahan (file_map, file_count, dll)
+    key_name = CharField(unique=True, index=True)
+    name = CharField(unique=True, index=True)
+    unit_name = CharField(default='', index=True)
+    unit_id = IntegerField(null=True, index=True)
+    folder_path = CharField(default='')
+    primary_file = CharField(default='')
+    files = TextField(default='[]')
+    dir_signature = CharField(default='')
+    attributes = TextField(default='{}')
+
 
 class Maps(BaseModel):
-    sub_domain = CharField(index=True)            # Category: 'Combat' / 'Exploration'
-    key_name = CharField(default='', index=True)  # MapKey: mis. 'Starter'
-    name = CharField(unique=True, index=True)     # TargetKey: mis. 'Combat/Starter'
-    map_id = IntegerField(null=True, index=True)  # Numeric MapID: mis. 1000, 3000
+    sub_domain = CharField(index=True)
+    key_name = CharField(default='', index=True)
+    name = CharField(unique=True, index=True)
+    map_id = IntegerField(null=True, index=True)
     attributes = TextField(default='{}')
+
 
 class SeederLog(BaseModel):
     domain_name = CharField(unique=True)

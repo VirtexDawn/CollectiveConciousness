@@ -1,5 +1,6 @@
 import pygame
 from typing import Callable, Optional, List, Tuple, Dict
+
 from .UIFactory import (
     PALETTE,
     RenderCache,
@@ -12,24 +13,29 @@ from ..Database.Database import write_db, read_db
 
 
 class SettingsFactory:
-    """Halaman System Settings dengan palet Obsidian & Antique Gold serta knob berlian."""
-
     def __init__(self, tweens: TweenEngine, sfx_mgr=None):
         self.tweens = tweens
         self.sfx_mgr = sfx_mgr
         self.current_sub_tab: str = "Sound"
-
         db_m = read_db("settings", sub_domain="Sound", key="Music")
         db_s = read_db("settings", sub_domain="Sound", key="SFX")
         self._music_val: float = float(db_m) if db_m is not None else 40.0
         self._sfx_val: float = float(db_s) if db_s is not None else 100.0
         self._trainer_mode: bool = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
-
         self._dragging_slider: Optional[str] = None
         self._tab_rects: List[Tuple[str, pygame.Rect]] = []
         self._close_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._slider_rects: Dict[str, pygame.Rect] = {}
         self._toggle_rects: Dict[str, pygame.Rect] = {}
+
+    def refresh_from_db(self):
+        db_m = read_db("settings", sub_domain="Sound", key="Music")
+        db_s = read_db("settings", sub_domain="Sound", key="SFX")
+        if db_m is not None:
+            self._music_val = max(0.0, min(100.0, float(db_m)))
+        if db_s is not None:
+            self._sfx_val = max(0.0, min(100.0, float(db_s)))
+        self._trainer_mode = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
 
     def _compute_root_rect(self, bounds: Tuple[int, int], y_offset: int = 0) -> pygame.Rect:
         sw, sh = bounds
@@ -43,20 +49,22 @@ class SettingsFactory:
         self,
         surf: pygame.Surface,
         bounds: Tuple[int, int],
-        current_bgm_vol: float = 0.4,
-        current_sfx_vol: float = 1.0,
+        current_bgm_vol: Optional[float] = None,
+        current_sfx_vol: Optional[float] = None,
         is_fullscreen: bool = False,
         y_offset: int = 0,
     ):
+        if current_bgm_vol is not None and self._dragging_slider != "music":
+            self._music_val = max(0.0, min(100.0, float(current_bgm_vol) * 100.0))
+        if current_sfx_vol is not None and self._dragging_slider != "sfx":
+            self._sfx_val = max(0.0, min(100.0, float(current_sfx_vol) * 100.0))
+
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
         surf.blit(RenderCache.vignette(sw, sh, darkness=190), (0, 0))
-
         root = self._compute_root_rect(bounds, y_offset=y_offset)
         tab_w = 112
         modal = pygame.Rect(root.x + tab_w + 10, root.y, root.width - tab_w - 10, root.height)
-
-        # Left Category Tabs
         self._tab_rects.clear()
         for idx, (label, key) in enumerate([("GAMEPLAY", "Gameplay"), ("AUDIO", "Sound"), ("SYSTEM", "Game")]):
             ty = root.y + 62 + idx * 60
@@ -77,17 +85,34 @@ class SettingsFactory:
             )
             if is_act:
                 draw_corner_brackets(surf, t_rect, PALETTE["accent_gold"], length=7, thickness=2)
-            t_s = RenderCache.text(label, size=11, color=PALETTE["accent_gold"] if is_act else PALETTE["text_primary"], bold=True)
+            t_s = RenderCache.text(
+                label,
+                size=11,
+                color=PALETTE["accent_gold"] if is_act else PALETTE["text_primary"],
+                bold=True,
+            )
             surf.blit(t_s, (t_rect.centerx - t_s.get_width() // 2, t_rect.centery - t_s.get_height() // 2))
 
-        # Main Modal Surface
-        surf.blit(RenderCache.box(modal.width, modal.height, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=4, top_highlight=True), modal.topleft)
+        surf.blit(
+            RenderCache.box(
+                modal.width,
+                modal.height,
+                PALETTE["glass_panel"],
+                border=PALETTE["border_subtle"],
+                border_w=1,
+                radius=4,
+                top_highlight=True,
+            ),
+            modal.topleft,
+        )
         hdr = pygame.Rect(modal.x + 1, modal.y + 1, modal.width - 2, 52)
         surf.blit(RenderCache.box(hdr.width, hdr.height, PALETTE["glass_header"], radius=3), hdr.topleft)
         pygame.draw.line(surf, PALETTE["border_subtle"], (hdr.left, hdr.bottom), (hdr.right, hdr.bottom), 1)
         draw_diamond_pip(surf, hdr.x + 18, hdr.centery, radius=6, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
-        surf.blit(RenderCache.text(f"SYSTEM OPTIONS  //  {self.current_sub_tab.upper()}", size=16, color=PALETTE["text_primary"], bold=True), (hdr.x + 34, hdr.y + 15))
-
+        surf.blit(
+            RenderCache.text(f"SYSTEM OPTIONS  //  {self.current_sub_tab.upper()}", size=16, color=PALETTE["text_primary"], bold=True),
+            (hdr.x + 34, hdr.y + 15),
+        )
         self._close_rect = pygame.Rect(hdr.right - 96, hdr.y + 11, 84, 30)
         draw_button(surf, self._close_rect, "BACK", mouse, variant="red", font_size=11)
 
@@ -96,16 +121,16 @@ class SettingsFactory:
         pw = modal.width - 44
         self._slider_rects.clear()
         self._toggle_rects.clear()
-
         if self.current_sub_tab == "Gameplay":
             row = pygame.Rect(px, py, pw, 56)
             surf.blit(RenderCache.box(pw, 56, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), row.topleft)
-            surf.blit(RenderCache.text("NO GAMEPLAY MODIFIERS CONFIGURED", size=12, color=PALETTE["text_muted"], bold=True), (px + 18, py + 19))
-
+            surf.blit(
+                RenderCache.text("NO GAMEPLAY MODIFIERS CONFIGURED", size=12, color=PALETTE["text_muted"], bold=True),
+                (px + 18, py + 19),
+            )
         elif self.current_sub_tab == "Sound":
             self._draw_slider_card(surf, px, py, pw, "music", f"MUSIC VOLUME  //  {int(round(self._music_val))}%", self._music_val)
             self._draw_slider_card(surf, px, py + 104, pw, "sfx", f"SFX VOLUME  //  {int(round(self._sfx_val))}%", self._sfx_val)
-
         else:
             self._draw_toggle_card(surf, px, py, pw, "fullscreen", "FULLSCREEN DISPLAY MODE  (F11 / ALT+ENTER)", is_fullscreen, mouse)
             self._draw_toggle_card(surf, px, py + 68, pw, "trainer", "TRAINER / SANDBOX MODE", self._trainer_mode, mouse)
@@ -113,27 +138,46 @@ class SettingsFactory:
     def _draw_slider_card(self, surf: pygame.Surface, x: int, y: int, w: int, key: str, title: str, val: float):
         surf.blit(RenderCache.box(w, 88, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
         surf.blit(RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True), (x + 18, y + 14))
-
         track = pygame.Rect(x + 18, y + 50, w - 36, 8)
         self._slider_rects[key] = pygame.Rect(track.x - 8, track.y - 10, track.width + 16, 28)
-        surf.blit(RenderCache.box(track.width, track.height, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=1), track.topleft)
-
+        surf.blit(
+            RenderCache.box(track.width, track.height, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=1),
+            track.topleft,
+        )
         ratio = max(0.0, min(1.0, val / 100.0))
         fill_w = max(4, int(round(track.width * ratio)))
         surf.blit(RenderCache.box(fill_w, track.height, PALETTE["accent_gold"], radius=1), track.topleft)
-
         knob_x = track.x + int(round(track.width * ratio))
         knob_y = track.centery
         draw_diamond_pip(surf, knob_x, knob_y, radius=9, fill=PALETTE["accent_gold"], border=PALETTE["text_primary"], active=True)
 
-    def _draw_toggle_card(self, surf: pygame.Surface, x: int, y: int, w: int, key: str, title: str, is_on: bool, mouse: Tuple[int, int]):
+    def _draw_toggle_card(
+        self,
+        surf: pygame.Surface,
+        x: int,
+        y: int,
+        w: int,
+        key: str,
+        title: str,
+        is_on: bool,
+        mouse: Tuple[int, int],
+    ):
         surf.blit(RenderCache.box(w, 54, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
-        surf.blit(RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True, max_width=w - 130), (x + 18, y + 17))
+        surf.blit(
+            RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True, max_width=w - 130),
+            (x + 18, y + 17),
+        )
         btn_r = pygame.Rect(x + w - 106, y + 12, 88, 30)
         self._toggle_rects[key] = btn_r
         draw_button(surf, btn_r, "ON" if is_on else "OFF", mouse, variant="green" if is_on else "default", font_size=11)
 
-    def _apply_slider_pos(self, key: str, mouse_x: int, on_bgm, on_sfx):
+    def _persist_slider(self, key: str):
+        if key == "music":
+            write_db("settings", sub_domain="Sound", key="Music", value=int(round(self._music_val)))
+        elif key == "sfx":
+            write_db("settings", sub_domain="Sound", key="SFX", value=int(round(self._sfx_val)))
+
+    def _apply_slider_pos(self, key: str, mouse_x: int, on_bgm, on_sfx, persist: bool = False):
         hit = self._slider_rects.get(key)
         if not hit:
             return
@@ -143,21 +187,21 @@ class SettingsFactory:
         iv = int(round(pct))
         if key == "music":
             self._music_val = float(iv)
-            write_db("settings", sub_domain="Sound", key="Music", value=iv)
             if on_bgm:
                 on_bgm(iv / 100.0)
         elif key == "sfx":
             self._sfx_val = float(iv)
-            write_db("settings", sub_domain="Sound", key="SFX", value=iv)
             if on_sfx:
                 on_sfx(iv / 100.0)
+        if persist:
+            self._persist_slider(key)
 
     def handle_event(
         self,
         event: pygame.event.Event,
         bounds: Tuple[int, int],
-        current_bgm_vol: float = 0.4,
-        current_sfx_vol: float = 1.0,
+        current_bgm_vol: Optional[float] = None,
+        current_sfx_vol: Optional[float] = None,
         is_fullscreen: bool = False,
         on_toggle_fullscreen: Optional[Callable[[bool], None]] = None,
         on_music_volume_change: Optional[Callable[[float], None]] = None,
@@ -166,16 +210,24 @@ class SettingsFactory:
     ) -> bool:
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             if self._dragging_slider is not None:
+                self._persist_slider(self._dragging_slider)
                 self._dragging_slider = None
                 return True
 
         if event.type == pygame.MOUSEMOTION and self._dragging_slider is not None:
-            self._apply_slider_pos(self._dragging_slider, event.pos[0], on_music_volume_change, on_sfx_volume_change)
+            self._apply_slider_pos(
+                self._dragging_slider,
+                event.pos[0],
+                on_music_volume_change,
+                on_sfx_volume_change,
+                persist=False,
+            )
             return True
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = event.pos
             if self._close_rect.collidepoint(pos):
+                self._dragging_slider = None
                 if self.sfx_mgr:
                     self.sfx_mgr.play("UIClick")
                 if on_close:
@@ -184,6 +236,7 @@ class SettingsFactory:
 
             for tab_key, rect in self._tab_rects:
                 if rect.collidepoint(pos):
+                    self._dragging_slider = None
                     if self.sfx_mgr:
                         self.sfx_mgr.play("UIClick")
                     self.current_sub_tab = tab_key
@@ -193,7 +246,13 @@ class SettingsFactory:
                 for s_key, rect in self._slider_rects.items():
                     if rect.collidepoint(pos):
                         self._dragging_slider = s_key
-                        self._apply_slider_pos(s_key, pos[0], on_music_volume_change, on_sfx_volume_change)
+                        self._apply_slider_pos(
+                            s_key,
+                            pos[0],
+                            on_music_volume_change,
+                            on_sfx_volume_change,
+                            persist=True,
+                        )
                         return True
 
             elif self.current_sub_tab == "Game":

@@ -1,5 +1,6 @@
 import pygame
 from typing import Optional, Dict, List, Tuple, Any
+
 from .UIFactory import (
     PALETTE,
     RenderCache,
@@ -31,41 +32,29 @@ from .Loadout import (
 
 
 class LoadoutFactory:
-    """
-    Helper / Facade untuk halaman Squad Loadout, Tarot Showcase & Armory Bag.
-    Mendelegasikan rendering & interaksi ke modul-modul di `Factories/Loadout/`.
-    """
-
     def __init__(self, tweens: TweenEngine, sfx_mgr=None):
         self.tweens = tweens
         self.sfx_mgr = sfx_mgr
         self.sub_mode: str = "LOADOUT"
         self.selected_unit_key: str = FIXED_SQUAD_KEYS[0]
-
         self._tarot_view = TarotCardView(self.selected_unit_key)
         self._squad_rail = SquadRailView()
         self._center_stage = CenterStageView(self._tarot_view)
         self._right_panel = RightArmoryPanel()
-
-        # Alias atribut untuk kompatibilitas penuh dengan kode eksternal
         self._tarot_front_cache = self._tarot_view.tarot_front_cache
         self._tarot_back_cache = self._tarot_view.tarot_back_cache
-
         self._units_map: Dict[str, Dict[str, Any]] = {}
         self._reload_units_map()
-
         self._all_weapons: List[Dict[str, Any]] = self._load_available_weapons()
         self._cached_equipped: Optional[Dict[str, List[int]]] = None
         self._status_toast: str = ""
         self._status_color: Tuple[int, int, int] = PALETTE["accent_gold"]
-
         self._scroll = self._right_panel.scroll
         self._kit_scroll = self._right_panel.kit_scroll
         self._mode_tab_rects = self._right_panel.mode_tab_rects
         self._op_tab_rects = self._squad_rail.op_tab_rects
         self._equipped_slot_rects = self._center_stage.equipped_slot_rects
         self._weapon_btn_rects = self._right_panel.weapon_btn_rects
-
         subscribe_data_change(self._on_save_slot_event, observer_id="loadout_factory_sync")
 
     @property
@@ -95,6 +84,9 @@ class LoadoutFactory:
     def _reload_units_map(self):
         self._units_map.clear()
         self._units_map.update(load_squad_units())
+        if self._units_map and self.selected_unit_key not in self._units_map:
+            fallback = next((k for k in FIXED_SQUAD_KEYS if k in self._units_map), next(iter(self._units_map.keys())))
+            self.selected_unit_key = fallback
         self._tarot_view.clear_front_cache()
 
     def _on_save_slot_event(self, payload: Dict[str, Any]):
@@ -104,19 +96,25 @@ class LoadoutFactory:
     def invalidate_cache(self):
         self._cached_equipped = None
         self._reload_units_map()
+        self._all_weapons = self._load_available_weapons()
 
     def set_sub_mode(self, mode: str):
-        if mode in ("LOADOUT", "KIT", "SHOP"):
-            self.sub_mode = mode
+        normalized = str(mode).upper()
+        if normalized in ("LOADOUT", "KIT", "SHOP"):
+            self.sub_mode = normalized
+            self._status_toast = ""
             self._right_panel.reset_scroll()
 
     def trigger_tarot_flip(self, from_key: Optional[str] = None):
-        """Memicu animasi 3D Tarot Card Flip (Front -> Tarot Back -> New Front)."""
         self._tarot_view.trigger_flip(self.tweens, self.selected_unit_key, from_key=from_key)
 
     def select_operative(self, unit_key: str):
-        if unit_key in FIXED_SQUAD_KEYS and self.selected_unit_key != unit_key:
-            prev_key = self._tarot_view.flip_from_unit_key if self._tarot_view.tarot_flip_t < 0.5 else self.selected_unit_key
+        if unit_key in FIXED_SQUAD_KEYS and unit_key in self._units_map and self.selected_unit_key != unit_key:
+            prev_key = (
+                self._tarot_view.flip_from_unit_key
+                if self._tarot_view.tarot_flip_t < 0.5
+                else self.selected_unit_key
+            )
             self.selected_unit_key = unit_key
             self._right_panel.reset_scroll()
             self._status_toast = ""
@@ -165,19 +163,15 @@ class LoadoutFactory:
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], y_offset: int = 0):
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
-
         surf.blit(RenderCache.vignette(sw, sh, darkness=212), (0, 0))
-
         top_y = 96 + y_offset
         bottom_limit = sh - 38
         avail_h = max(480, bottom_limit - top_y)
-
         active_slot = get_active_save_slot()
         s_idx = int(active_slot.get("slot_index", 1))
         s_name = str(active_slot.get("Name", f"Save Slot {s_idx}")).upper()
         equipped_map = self._get_equipped_map()
 
-        # 1. Far-Left Rail
         rail_x = 22
         rail_w = 84
         self._squad_rail.draw(
@@ -192,7 +186,6 @@ class LoadoutFactory:
             mouse=mouse,
         )
 
-        # 2. Center Showcase
         right_panel_w = min(480, max(385, int(sw * 0.31)))
         right_panel_x = sw - right_panel_w - 22
         stage_left = rail_x + rail_w + 18
@@ -201,9 +194,8 @@ class LoadoutFactory:
         loadout_info = get_unit_weapon_loadout(self.selected_unit_key, slot_index=s_idx)
         current_eq: List[int] = loadout_info["equipped_ids"]
         slot_objs: List[Optional[Dict[str, Any]]] = loadout_info["slots"]
-        sel_unit = self._units_map[self.selected_unit_key]
+        sel_unit = self._units_map.get(self.selected_unit_key) or {}
         sel_name = str(sel_unit.get("Name") or self.selected_unit_key).upper()
-
         all_stats = extract_all_unit_stats(sel_unit)
         unit_traits = extract_unit_traits(sel_unit)
         unit_arsenal = extract_unit_arsenal(sel_unit, equipped_ids=current_eq)
@@ -225,7 +217,6 @@ class LoadoutFactory:
             mouse=mouse,
         )
 
-        # 3. Right Panel
         panel_rect = pygame.Rect(right_panel_x, top_y, right_panel_w, avail_h)
         self._right_panel.draw(
             surf,
@@ -260,25 +251,24 @@ class LoadoutFactory:
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
         if self._right_panel.handle_scroll_event(event, self.sub_mode):
             return True
-
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = event.pos
             if self._right_panel.handle_mode_tab_click(pos, self.set_sub_mode, sfx_mgr=self.sfx_mgr):
                 return True
-
             if self._squad_rail.handle_click(pos, self.select_operative, sfx_mgr=self.sfx_mgr):
                 return True
-
             if self._tarot_view.handle_click(pos):
                 if self.sfx_mgr:
                     self.sfx_mgr.play("UIClick")
                 self.trigger_tarot_flip(from_key=self.selected_unit_key)
                 return True
-
             if self._center_stage.handle_slot_click(pos, self._on_unequip_slot, sfx_mgr=self.sfx_mgr):
                 return True
-
-            if self._right_panel.handle_weapon_btn_click(pos, self.sub_mode, self._on_toggle_weapon, sfx_mgr=self.sfx_mgr):
+            if self._right_panel.handle_weapon_btn_click(
+                pos,
+                self.sub_mode,
+                self._on_toggle_weapon,
+                sfx_mgr=self.sfx_mgr,
+            ):
                 return True
-
         return False

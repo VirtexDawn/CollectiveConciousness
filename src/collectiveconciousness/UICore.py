@@ -428,7 +428,7 @@ class UICore:
             self._lobby_bgm_started = True
 
     def _has_active_ui_tweens(self) -> bool:
-        if getattr(self.tweens, "tweens", None):
+        if getattr(self.tweens, "tweens", None) or getattr(self.tweens, "_tasks", None):
             return True
         if getattr(TweenService, "_active_tweens", None):
             return True
@@ -440,6 +440,10 @@ class UICore:
         if active_group != self._last_group_id:
             self._last_group_id = active_group
             self._ui_dirty = True
+
+        loading_active = self.loading_page.is_active
+        intro_fading = self.loading_page.is_intro_fading_out
+        is_loading = loading_active or intro_fading
 
         self.gl.begin_frame(self.bg_color)
         if active_group == "main_menu":
@@ -456,12 +460,20 @@ class UICore:
                         anchor_y=0.5,
                     )
                     self.gl.draw_texture(bg_tex, 0, 0, self.width, self.height, uv=uv)
+            if not loading_active or intro_fading:
+                self.menu_renderer.draw_backdrop_fx(self._ui_layer, bounds)
+
+        if loading_active and not intro_fading:
+            self.page_manager.draw_fade(self._ui_layer, bounds)
+            self.loading_page.draw(self._ui_layer, bounds)
+            self.gl.end_frame()
+            pygame.display.flip()
+            return
 
         cached_layer_tex = self.gl.get_dynamic_texture("uicore_compositor_layer")
         if cached_layer_tex is not None and cached_layer_tex.size != bounds:
             cached_layer_tex = None
 
-        is_loading = self.loading_page.is_active or self.loading_page.is_intro_fading_out
         need_full_redraw = (
             active_group == "gameplay"
             or is_loading
@@ -470,18 +482,15 @@ class UICore:
             or self._has_active_ui_tweens()
             or self._ui_refresh_accum >= (1.0 / 30.0)
         )
-
         if need_full_redraw:
             self._ui_layer.fill((0, 0, 0, 0))
-            if not self.loading_page.is_active or self.loading_page.is_intro_fading_out:
-                self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
-                if not self.loading_page.is_active:
-                    placement = "gameplay" if active_group == "gameplay" else "menu"
-                    self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
+            self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
+            if not loading_active:
+                placement = "gameplay" if active_group == "gameplay" else "menu"
+                self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
             self.page_manager.draw_fade(self._ui_layer, bounds)
-            if self.loading_page.is_active:
+            if loading_active:
                 self.loading_page.draw(self._ui_layer, bounds)
-
             layer_tex = self.gl.surface_to_texture(self._ui_layer, cache_key="uicore_compositor_layer", dynamic=True)
             self._ui_dirty = False
             self._ui_refresh_accum = 0.0
@@ -490,7 +499,6 @@ class UICore:
 
         if layer_tex is not None:
             self.gl.draw_texture(layer_tex, 0, 0, self.width, self.height)
-
         self.gl.end_frame()
         pygame.display.flip()
 
@@ -520,10 +528,12 @@ class UICore:
                 elif event.type in (
                     pygame.MOUSEBUTTONDOWN,
                     pygame.MOUSEBUTTONUP,
-                    pygame.MOUSEMOTION,
                     pygame.MOUSEWHEEL,
                 ):
                     self._ui_dirty = True
+                elif event.type == pygame.MOUSEMOTION:
+                    if event.buttons != (0, 0, 0) or self._ui_refresh_accum >= (1.0 / 60.0):
+                        self._ui_dirty = True
 
                 if self.loading_page.is_active:
                     self.loading_page.handle_event(event, bounds)
@@ -541,11 +551,13 @@ class UICore:
             self.tweens.update(dt)
             self.on_draw()
 
-        RenderCache.trim_if_needed()
         self.music_mgr.stop(fade_ms=0)
         self.sfx_mgr.clear_cache()
         shutdown_soloud_engine()
-        RenderCache.trim_if_needed()
+        if hasattr(RenderCache, "clear_all"):
+            RenderCache.clear_all()
+        else:
+            RenderCache.trim_if_needed()
         self.gl.release()
         bind_gl_renderer(None)
         pygame.quit()
