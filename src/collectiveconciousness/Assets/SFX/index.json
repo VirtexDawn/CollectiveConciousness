@@ -2,5 +2,11 @@
     "UI": {
         "Click": "UIClick.ogg",
         "Shatter": "Shatter.ogg"
+    },
+    "Puzzle": {
+        "SwordSlash": "Sword_Slash.ogg",
+        "SwordClash": "Sword_Clash.ogg",
+        "NodeHit": "Node_Hit.ogg",
+        "NodeHitA": "Node_Hit_A.ogg"
     }
 }

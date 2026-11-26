@@ -9,7 +9,24 @@
         },
         "Stats": {
             "Damage": 1,
-            "Iteration": 3,
+            "Iteration": 6,
+            "Penetration": 3,
+            "Cost": 1,
+            "Trait": [[1000, 10]],
+            "Target": ["Enemy"]
+        }
+    },
+    "AK47": {
+        "Information": {
+            "AbilityID": 2001,
+            "Name": "AK47",
+            "Description": "Shoot 30x",
+            "Icon": "SMG",
+            "Puzzle": "StabilizePrecision"
+        },
+        "Stats": {
+            "Damage": 1,
+            "Iteration": 30,
             "Penetration": 3,
             "Cost": 1,
             "Trait": [[1000, 10]],

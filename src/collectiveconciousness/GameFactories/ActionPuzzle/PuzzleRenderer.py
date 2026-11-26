@@ -342,8 +342,11 @@ class PuzzleRenderer:
             surf.blit(backdrop, (0, 0))
             backdrop.set_alpha(255)
 
-        # 2. Konstruksi Puzzle Utama (Center-Stage & Skala Besar)
-        if session.puzzle_type == "DirectPrecision":
+        if session.puzzle_type == "StabilizePrecision":
+            self._draw_stabilize_precision(surf, gl, sw, sh, controller, session, sx_off, sy_off)
+        elif session.puzzle_type == "CutPrecision":
+            self._draw_cut_precision(surf, gl, sw, sh, controller, session, sx_off, sy_off)
+        elif session.puzzle_type == "DirectPrecision":
             self._draw_direct_precision(surf, gl, sw, sh, controller, session, sx_off, sy_off)
         else:
             self._draw_line_precision(surf, gl, sw, sh, controller, session, sx_off, sy_off)
@@ -371,7 +374,6 @@ class PuzzleRenderer:
         if session.entrance_timer <= 0.0:
             return 1.0
         u = max(0.0, min(1.0, 1.0 - (session.entrance_timer / 0.26)))
-        # Overshoot bounce dari 1.24 -> 0.97 -> 1.00
         if u < 0.72:
             t = u / 0.72
             return 1.24 - 0.27 * (1.0 - (1.0 - t) ** 3)
@@ -427,7 +429,6 @@ class PuzzleRenderer:
         )
         draw_corner_brackets(surf, panel_rect.inflate(10, 10), PALETTE["accent_gold"], length=18, thickness=3)
 
-        # Header & Prompt Besar [SPACE]
         title_txt = f"ACTION COMMAND  //  {session.ability_name.upper()}"
         self._draw_text(
             surf,
@@ -455,7 +456,6 @@ class PuzzleRenderer:
             bold=True,
         )
 
-        # Track Gauge Raksasa di Tengah
         track_x = px + 42
         base_track_w = max(40, base_panel_w - 84)
         track_w = max(40, panel_w - 84)
@@ -487,7 +487,6 @@ class PuzzleRenderer:
             pygame.draw.rect(surf, (44, 52, 74), track_rect.inflate(-4, -4), width=1, border_radius=6)
             pygame.draw.rect(surf, border_col, track_rect, width=2, border_radius=8)
 
-        # Progress fill di belakang kursor
         cur_norm = max(0.0, min(1.0, session.cursor))
         fill_w = int(cur_norm * track_w)
         if fill_w > 4:
@@ -546,7 +545,6 @@ class PuzzleRenderer:
                     pygame.draw.rect(surf, perf_col, perf_rect, border_radius=4)
                     pygame.draw.line(surf, (255, 255, 242), (nx, track_y - 7), (nx, track_y + track_h + 7), width=3)
 
-                # Approaching Beat Ring (cincin radar mengecil saat kursor mendekati node aktif)
                 if is_current and not session.is_complete:
                     dist_to_node = node.target_pos - session.cursor
                     if 0.0 < dist_to_node < 0.32:
@@ -582,7 +580,6 @@ class PuzzleRenderer:
                     active=is_current,
                 )
 
-        # Kursor penyapu cahaya bertenaga dengan afterimage trail panjang
         cx = track_x + int(cur_norm * track_w)
         trail_w = 78
         trail_x = max(track_x, cx - trail_w)
@@ -749,7 +746,6 @@ class PuzzleRenderer:
 
             surf.blit(reticle_layer, (cx - rc, cy - rc))
 
-        # Header banner di atas retikel
         hdr_w = 480
         hdr_h = 40
         hx = cx - hdr_w // 2
@@ -770,7 +766,6 @@ class PuzzleRenderer:
             bold=True,
         )
 
-        # Panel bawah retikel: Prompt [SPACE] + Pip Iteration
         panel_w = 460
         panel_h = 66
         px = cx - panel_w // 2
@@ -821,6 +816,431 @@ class PuzzleRenderer:
                 )
 
     # ==========================================================================
+    # STABILIZE PRECISION (MOUSE BLOCK + SUMMONED FADING TARGET NODES)
+    # ==========================================================================
+    def _draw_stabilize_precision(
+        self,
+        surf: pygame.Surface,
+        gl: Any,
+        sw: int,
+        sh: int,
+        controller: ActionPuzzleController,
+        session: ActionPuzzleSession,
+        sx_off: int,
+        sy_off: int,
+    ):
+        ent_scale = self._get_entrance_scale(session)
+        arena_cx = int(controller.STABILIZE_ARENA_CENTER_X * sw) + sx_off
+        arena_cy = int(controller.STABILIZE_ARENA_CENTER_Y * sh) + sy_off
+
+        base_w = max(140, int(session.arena_w * sw))
+        base_h = max(120, int(session.arena_h * sh))
+        arena_w = max(80, int(base_w * ent_scale))
+        arena_h = max(80, int(base_h * ent_scale))
+        ax = arena_cx - arena_w // 2
+        ay = arena_cy - arena_h // 2
+        arena_rect = pygame.Rect(ax, ay, arena_w, arena_h)
+
+        is_flashing = session.stabilize_catch_flash > 0.0
+        border_col = (255, 242, 152) if is_flashing else (118, 228, 255)
+        bg_col = (16, 24, 38, 232) if is_flashing else (10, 15, 26, 225)
+
+        arena_box = RenderCache.box(
+            base_w,
+            base_h,
+            bg_col,
+            border=border_col,
+            border_w=3 if is_flashing else 2,
+            radius=8,
+            top_highlight=True,
+        )
+        self._draw_box_surface(
+            surf,
+            gl,
+            arena_box,
+            ("puzzle_stabilize_arena", base_w, base_h, is_flashing),
+            ax,
+            ay,
+            draw_w=arena_w,
+            draw_h=arena_h,
+        )
+        draw_corner_brackets(surf, arena_rect.inflate(10, 10), PALETTE["accent_gold"], length=16, thickness=3)
+
+        # Grid taktis halus di dalam arena terbuka
+        grid_cols = max(3, int(round(session.arena_w * 12)))
+        grid_rows = max(3, int(round(session.arena_h * 9)))
+        for c in range(1, grid_cols):
+            gx = ax + int((c / float(grid_cols)) * arena_w)
+            if gl is not None:
+                gl.draw_line((float(gx), float(ay + 4)), (float(gx), float(ay + arena_h - 4)), (54, 76, 112, 65), 1.0)
+            else:
+                pygame.draw.line(surf, (32, 46, 68), (gx, ay + 4), (gx, ay + arena_h - 4), width=1)
+        for r in range(1, grid_rows):
+            gy = ay + int((r / float(grid_rows)) * arena_h)
+            if gl is not None:
+                gl.draw_line((float(ax + 4), float(gy)), (float(ax + arena_w - 4), float(gy)), (54, 76, 112, 65), 1.0)
+            else:
+                pygame.draw.line(surf, (32, 46, 68), (ax + 4, gy), (ax + arena_w - 4, gy), width=1)
+
+        # Header Banner di atas kotak arena
+        hdr_w = max(440, min(sw - 40, max(460, arena_w)))
+        hdr_h = 38
+        hx = arena_cx - hdr_w // 2
+        hy = ay - hdr_h - 14
+        hdr_box = RenderCache.box(hdr_w, hdr_h, (12, 16, 28, 240), border=PALETTE["border_gold"], border_w=2, radius=6)
+        self._draw_box_surface(surf, gl, hdr_box, ("puzzle_stab_hdr", hdr_w, hdr_h), hx, hy)
+
+        left_txt = f"STABILIZE  //  {session.ability_name.upper()}"
+        self._draw_text(
+            surf,
+            gl,
+            left_txt,
+            hx + 16,
+            hy + (hdr_h - 16) // 2,
+            size=14,
+            color=PALETTE["accent_gold"],
+            bold=True,
+        )
+
+        resolved_cnt = sum(1 for n in session.nodes if n.status == "resolved")
+        right_txt = f"[ MOUSE ]  CATCH NODES   •   {resolved_cnt} / {session.total_iterations}"
+        right_s = RenderCache.text(right_txt, size=14, color=(158, 242, 255), bold=True)
+        self._draw_text(
+            surf,
+            gl,
+            right_txt,
+            hx + hdr_w - right_s.get_width() - 16,
+            hy + (hdr_h - right_s.get_height()) // 2,
+            size=14,
+            color=(158, 242, 255),
+            bold=True,
+        )
+
+        # Posisi layar Player Block
+        bx = int(session.stabilize_block_nx * sw) + sx_off
+        by = int(session.stabilize_block_ny * sh) + sy_off
+        block_px = max(28, int(session.stabilize_block_size * sh))
+        half_b = block_px // 2
+
+        # Garis pemandu dari Block menuju Target Node aktif tertua (yang paling cepat memudar)
+        oldest_pending = None
+        for n in session.nodes:
+            if n.is_summoned and n.status == "pending":
+                oldest_pending = n
+                break
+
+        if oldest_pending is not None and not session.is_complete:
+            tx = int(oldest_pending.nx * sw) + sx_off
+            ty = int(oldest_pending.ny * sh) + sy_off
+            if gl is not None:
+                gl.draw_line((float(bx), float(by)), (float(tx), float(ty)), (255, 224, 112, 72), thickness=2.0)
+            else:
+                pygame.draw.line(surf, (120, 108, 64), (bx, by), (tx, ty), width=1)
+
+        # Gambar semua Target Node yang sudah di-summon dan belum selesai
+        node_r = max(12, int(controller.STABILIZE_NODE_RADIUS_NORM * sh))
+        for node in session.nodes:
+            if not node.is_summoned or node.status != "pending":
+                continue
+
+            nx = int(node.nx * sw) + sx_off
+            ny = int(node.ny * sh) + sy_off
+            life_u = max(0.0, min(1.0, node.fade_timer / max(0.001, node.fade_max)))
+            is_perf_window = life_u >= controller.STABILIZE_PERFECT_RATIO
+
+            # Warna & opasitas memudar seiring habisnya fade_timer
+            fade_alpha = max(35, min(255, int(255 * (life_u ** 0.65))))
+            ring_col = (255, 228, 118) if is_perf_window else (255, 112, 124)
+            core_col = (118, 236, 255) if is_perf_window else (255, 142, 96)
+            timer_r = max(node_r, int(node_r * (1.0 + 1.45 * life_u)))
+
+            if gl is not None:
+                self._gl_draw_ring(gl, float(nx), float(ny), float(timer_r), (*ring_col, fade_alpha), thick=is_perf_window)
+                self._gl_draw_disc(gl, float(nx), float(ny), float(node_r + 3), (*ring_col, int(fade_alpha * 0.35)))
+                self._gl_draw_diamond(gl, float(nx), float(ny), float(node_r), (*core_col, fade_alpha))
+                self._gl_draw_diamond(gl, float(nx), float(ny), float(node_r * 0.45), (255, 252, 238, fade_alpha))
+            else:
+                t_box = (timer_r + 6) * 2
+                t_layer = pygame.Surface((t_box, t_box), pygame.SRCALPHA)
+                tc = t_box // 2
+                pygame.draw.circle(t_layer, (*ring_col, fade_alpha), (tc, tc), timer_r, width=3 if is_perf_window else 2)
+                pygame.draw.circle(t_layer, (*core_col, fade_alpha), (tc, tc), node_r)
+                pygame.draw.circle(t_layer, (255, 252, 238, fade_alpha), (tc, tc), max(4, node_r // 2))
+                surf.blit(t_layer, (nx - tc, ny - tc))
+
+            idx_str = str(node.index + 1)
+            idx_s = RenderCache.text(idx_str, size=13, color=(12, 16, 26), bold=True)
+            self._draw_text(
+                surf,
+                gl,
+                idx_str,
+                nx - idx_s.get_width() // 2,
+                ny - idx_s.get_height() // 2,
+                size=13,
+                color=(12, 16, 26),
+                bold=True,
+                alpha_mult=fade_alpha / 255.0,
+            )
+
+        # Jejak gerak Player Block
+        if len(session.pointer_trail) >= 2:
+            for idx in range(len(session.pointer_trail) - 1):
+                t0 = session.pointer_trail[idx]
+                t1 = session.pointer_trail[idx + 1]
+                alpha = int(130 * (t1[2] / 0.18))
+                if alpha <= 4:
+                    continue
+                p0 = (int(t0[0] * sw) + sx_off, int(t0[1] * sh) + sy_off)
+                p1 = (int(t1[0] * sw) + sx_off, int(t1[1] * sh) + sy_off)
+                if gl is not None:
+                    gl.draw_line((float(p0[0]), float(p0[1])), (float(p1[0]), float(p1[1])), (138, 242, 255, alpha), thickness=6.0)
+                else:
+                    pygame.draw.line(surf, (138, 242, 255), p0, p1, width=4)
+
+        # Player Stabilizer Block (Kotak yang digerakkan dengan mouse)
+        block_rect = pygame.Rect(bx - half_b, by - half_b, block_px, block_px)
+        blk_fill = (255, 242, 164, 210) if is_flashing else (108, 228, 255, 185)
+        blk_rim = (255, 252, 232) if is_flashing else (255, 224, 112)
+
+        if gl is not None:
+            self._gl_draw_solid_rect(gl, block_rect.x - 4, block_rect.y - 4, block_px + 8, block_px + 8, (118, 232, 255, 55))
+            self._gl_draw_solid_rect(gl, block_rect.x, block_rect.y, block_px, block_px, blk_fill)
+            x0, y0, x1, y1 = float(block_rect.x), float(block_rect.y), float(block_rect.right), float(block_rect.bottom)
+            gl.draw_line((x0, y0), (x1, y0), (*blk_rim, 255), thickness=3.0)
+            gl.draw_line((x0, y1), (x1, y1), (*blk_rim, 255), thickness=3.0)
+            gl.draw_line((x0, y0), (x0, y1), (*blk_rim, 255), thickness=3.0)
+            gl.draw_line((x1, y0), (x1, y1), (*blk_rim, 255), thickness=3.0)
+            self._gl_draw_diamond(gl, float(bx), float(by), float(block_px * 0.24), (255, 255, 248, 245))
+        else:
+            blk_surf = pygame.Surface((block_px, block_px), pygame.SRCALPHA)
+            pygame.draw.rect(blk_surf, blk_fill, (0, 0, block_px, block_px), border_radius=6)
+            pygame.draw.rect(blk_surf, blk_rim, (0, 0, block_px, block_px), width=3, border_radius=6)
+            surf.blit(blk_surf, block_rect.topleft)
+            draw_diamond_pip(surf, bx, by, radius=max(5, block_px // 5), fill=(255, 255, 248), border=blk_rim, active=True)
+
+        # Pip Iterations di bawah kotak arena
+        n = len(session.nodes)
+        spacing = 30
+        start_px = arena_cx - ((n - 1) * spacing) // 2
+        pip_y = ay + arena_h + 24
+        for i, node in enumerate(session.nodes):
+            px_i = start_px + i * spacing
+            if node.status == "resolved":
+                col = GRADE_COLORS.get(node.grade or PuzzleHitGrade.MISS, (255, 86, 104))
+                draw_diamond_pip(surf, px_i, pip_y, radius=9, fill=col, border=(255, 252, 236), active=True)
+            else:
+                is_active_node = node.is_summoned
+                draw_diamond_pip(
+                    surf,
+                    px_i,
+                    pip_y,
+                    radius=9 if is_active_node else 6,
+                    fill=(255, 228, 118) if is_active_node else (34, 40, 58),
+                    border=PALETTE["accent_gold"],
+                    active=is_active_node,
+                )
+
+    # ==========================================================================
+    # CUT PRECISION (OSU! SLIDER DENGAN PEN / KURSOR)
+    # ==========================================================================
+    def _draw_cut_precision(
+        self,
+        surf: pygame.Surface,
+        gl: Any,
+        sw: int,
+        sh: int,
+        controller: ActionPuzzleController,
+        session: ActionPuzzleSession,
+        sx_off: int,
+        sy_off: int,
+    ):
+        pts = session.slider_points
+        if not pts:
+            return
+
+        screen_pts = [(int(p[0] * sw) + sx_off, int(p[1] * sh) + sy_off) for p in pts]
+        head_x, head_y = screen_pts[0]
+        tail_x, tail_y = screen_pts[-1]
+        circle_r = max(24, int(sh * 0.046))
+        track_outer_r = circle_r + 5
+        track_inner_r = max(16, circle_r - 3)
+
+        hdr_w = 500
+        hdr_h = 40
+        hx = sw // 2 - hdr_w // 2 + sx_off
+        hy = int(sh * 0.24) + sy_off
+        hdr_box = RenderCache.box(hdr_w, hdr_h, (12, 16, 28, 238), border=PALETTE["border_gold"], border_w=2, radius=6)
+        self._draw_box_surface(surf, gl, hdr_box, ("puzzle_cut_hdr", hdr_w, hdr_h), hx, hy)
+
+        hdr_txt = f"CUT PRECISION  //  {session.ability_name.upper()}  [ HOLD PEN / LMB ]"
+        hdr_s = RenderCache.text(hdr_txt, size=14, color=PALETTE["accent_gold"], bold=True, max_width=hdr_w - 24)
+        self._draw_text(
+            surf,
+            gl,
+            hdr_txt,
+            hx + (hdr_w - hdr_s.get_width()) // 2,
+            hy + (hdr_h - hdr_s.get_height()) // 2,
+            size=14,
+            color=PALETTE["accent_gold"],
+            bold=True,
+            max_width=hdr_w - 24,
+        )
+
+        if len(screen_pts) >= 2:
+            if gl is not None:
+                for i in range(len(screen_pts)):
+                    px_i, py_i = screen_pts[i]
+                    self._gl_draw_disc(gl, float(px_i), float(py_i), float(track_outer_r), (56, 178, 255, 225))
+                for i in range(len(screen_pts)):
+                    px_i, py_i = screen_pts[i]
+                    self._gl_draw_disc(gl, float(px_i), float(py_i), float(track_inner_r), (146, 28, 42, 240))
+                for i in range(len(screen_pts) - 1):
+                    p0 = screen_pts[i]
+                    p1 = screen_pts[i + 1]
+                    gl.draw_line((float(p0[0]), float(p0[1])), (float(p1[0]), float(p1[1])), (255, 214, 138, 120), thickness=2.0)
+            else:
+                for px_i, py_i in screen_pts:
+                    pygame.draw.circle(surf, (56, 178, 255), (px_i, py_i), track_outer_r)
+                for px_i, py_i in screen_pts:
+                    pygame.draw.circle(surf, (146, 28, 42), (px_i, py_i), track_inner_r)
+                if len(screen_pts) >= 2:
+                    pygame.draw.lines(surf, (255, 214, 138), False, screen_pts, width=2)
+
+        if len(session.nodes) >= 2:
+            end_node = session.nodes[-1]
+            end_col = (
+                GRADE_COLORS.get(end_node.grade or PuzzleHitGrade.MISS, (255, 86, 104))
+                if end_node.status == "resolved"
+                else (216, 36, 48)
+            )
+            if gl is not None:
+                self._gl_draw_disc(gl, float(tail_x), float(tail_y), float(circle_r + 3), (245, 248, 255, 250))
+                self._gl_draw_disc(gl, float(tail_x), float(tail_y), float(circle_r - 4), (*end_col, 255))
+            else:
+                pygame.draw.circle(surf, (245, 248, 255), (tail_x, tail_y), circle_r + 3)
+                pygame.draw.circle(surf, end_col, (tail_x, tail_y), circle_r - 4)
+
+        for i in range(1, max(1, len(session.nodes) - 1)):
+            node = session.nodes[i]
+            tx = int(node.nx * sw) + sx_off
+            ty = int(node.ny * sh) + sy_off
+            if node.status == "resolved":
+                t_col = GRADE_COLORS.get(node.grade or PuzzleHitGrade.MISS, (255, 86, 104))
+                if gl is not None:
+                    self._gl_draw_disc(gl, float(tx), float(ty), 9.0, (*t_col, 255))
+                else:
+                    pygame.draw.circle(surf, t_col, (tx, ty), 9)
+            else:
+                if gl is not None:
+                    self._gl_draw_ring(gl, float(tx), float(ty), 8.0, (255, 255, 255, 235), thick=False)
+                else:
+                    pygame.draw.circle(surf, (255, 255, 255), (tx, ty), 8, width=3)
+
+        head_node = session.nodes[0]
+        head_col = (
+            GRADE_COLORS.get(head_node.grade or PuzzleHitGrade.MISS, (255, 86, 104))
+            if head_node.status == "resolved"
+            else (224, 34, 46)
+        )
+        if gl is not None:
+            self._gl_draw_disc(gl, float(head_x), float(head_y), float(circle_r + 4), (250, 252, 255, 255))
+            self._gl_draw_disc(gl, float(head_x), float(head_y), float(circle_r - 4), (*head_col, 255))
+        else:
+            pygame.draw.circle(surf, (250, 252, 255), (head_x, head_y), circle_r + 4)
+            pygame.draw.circle(surf, head_col, (head_x, head_y), circle_r - 4)
+
+        num_s = RenderCache.text("1", size=24, color=(255, 255, 255), bold=True)
+        self._draw_text(
+            surf,
+            gl,
+            "1",
+            head_x - num_s.get_width() // 2,
+            head_y - num_s.get_height() // 2,
+            size=24,
+            color=(255, 255, 255),
+            bold=True,
+        )
+
+        if not session.slider_head_started and not session.is_complete:
+            app_u = max(0.0, min(1.3, session.slider_head_approach))
+            scale = max(0.85, 2.55 - 1.55 * app_u)
+            app_r = circle_r * scale
+            app_col = (255, 234, 128, 245) if abs(app_u - 1.0) <= 0.16 else (255, 68, 78, 235)
+            if gl is not None:
+                self._gl_draw_ring(gl, float(head_x), float(head_y), float(app_r), app_col, thick=False)
+            else:
+                pygame.draw.circle(surf, app_col[:3], (head_x, head_y), int(app_r), width=4)
+
+        if session.slider_head_started and not session.is_complete:
+            bx_n, by_n = controller.sample_slider_point(session, session.slider_progress)
+            bx = int(bx_n * sw) + sx_off
+            by = int(by_n * sh) + sy_off
+            follow_px = max(circle_r + 12, int(session.slider_follow_radius * sh))
+            locked = session.slider_tracking_active
+            f_col = (255, 232, 122) if locked else (108, 224, 255)
+
+            if gl is not None:
+                if locked:
+                    self._gl_draw_disc(gl, float(bx), float(by), float(follow_px), (255, 228, 118, 52))
+                self._gl_draw_ring(gl, float(bx), float(by), float(follow_px), (*f_col, 235), thick=locked)
+                self._gl_draw_disc(gl, float(bx), float(by), float(circle_r - 5), (255, 248, 226, 245))
+                self._gl_draw_disc(gl, float(bx), float(by), float(circle_r - 11), (*f_col, 255))
+            else:
+                if locked:
+                    glow = pygame.Surface((follow_px * 2 + 4, follow_px * 2 + 4), pygame.SRCALPHA)
+                    pygame.draw.circle(glow, (255, 228, 118, 55), (follow_px + 2, follow_px + 2), follow_px)
+                    surf.blit(glow, (bx - follow_px - 2, by - follow_px - 2))
+                pygame.draw.circle(surf, f_col, (bx, by), follow_px, width=4 if locked else 2)
+                pygame.draw.circle(surf, (255, 248, 226), (bx, by), circle_r - 5)
+                pygame.draw.circle(surf, f_col, (bx, by), circle_r - 11)
+
+        if len(session.pointer_trail) >= 2:
+            for idx in range(len(session.pointer_trail) - 1):
+                t0 = session.pointer_trail[idx]
+                t1 = session.pointer_trail[idx + 1]
+                alpha = int(190 * (t1[2] / 0.22))
+                if alpha <= 5:
+                    continue
+                p0 = (int(t0[0] * sw) + sx_off, int(t0[1] * sh) + sy_off)
+                p1 = (int(t1[0] * sw) + sx_off, int(t1[1] * sh) + sy_off)
+                trail_col = (255, 236, 142, alpha) if session.is_holding_input else (128, 224, 255, alpha // 2)
+                if gl is not None:
+                    gl.draw_line((float(p0[0]), float(p0[1])), (float(p1[0]), float(p1[1])), trail_col, thickness=5.0 if session.is_holding_input else 2.5)
+                else:
+                    pygame.draw.line(surf, trail_col[:3], p0, p1, width=4 if session.is_holding_input else 2)
+
+        cur_x = int(session.pointer_nx * sw) + sx_off
+        cur_y = int(session.pointer_ny * sh) + sy_off
+        nib_col = (255, 236, 132) if session.is_holding_input else (240, 246, 255)
+        if gl is not None:
+            self._gl_draw_ring(gl, float(cur_x), float(cur_y), 14.0 if session.is_holding_input else 11.0, (*nib_col, 240), thick=False)
+            self._gl_draw_diamond(gl, float(cur_x), float(cur_y), 6.0, (*nib_col, 255))
+        else:
+            pygame.draw.circle(surf, nib_col, (cur_x, cur_y), 13 if session.is_holding_input else 10, width=2)
+            draw_diamond_pip(surf, cur_x, cur_y, radius=6, fill=nib_col, border=(20, 24, 36), active=True)
+
+        n = len(session.nodes)
+        spacing = 32
+        start_px = (sw // 2 + sx_off) - ((n - 1) * spacing) // 2
+        pip_y = int(sh * 0.72) + sy_off
+        for i, node in enumerate(session.nodes):
+            nx = start_px + i * spacing
+            if node.status == "resolved":
+                col = GRADE_COLORS.get(node.grade or PuzzleHitGrade.MISS, (255, 86, 104))
+                draw_diamond_pip(surf, nx, pip_y, radius=10, fill=col, border=(255, 252, 236), active=True)
+            else:
+                is_cur = i == session.active_node_idx
+                draw_diamond_pip(
+                    surf,
+                    nx,
+                    pip_y,
+                    radius=10 if is_cur else 7,
+                    fill=(255, 228, 118) if is_cur else (34, 40, 58),
+                    border=PALETTE["accent_gold"],
+                    active=is_cur,
+                )
+
+    # ==========================================================================
     # KINETIC VFX LAYERS (SHOCKWAVES, SLASHES, PARTICLES)
     # ==========================================================================
     def _draw_vfx_layers(
@@ -833,7 +1253,6 @@ class PuzzleRenderer:
         sx_off: int,
         sy_off: int,
     ):
-        # 1. Expanding Shockwave Rings
         for swave in session.shockwaves:
             u = max(0.0, min(1.0, 1.0 - (swave.life / max(0.001, swave.max_life))))
             ease = 1.0 - ((1.0 - u) ** 2.4)
@@ -859,7 +1278,6 @@ class PuzzleRenderer:
                 py = int(swave.ny * sh) + sy_off - c
                 surf.blit(layer, (px, py))
 
-        # 2. Kinetic Slash Streaks
         slash_tex = None
         if gl is not None and session.slashes:
             slash_tex = gl.surface_to_texture(self._get_slash_diamond(), cache_key=("puzzle_slash_diamond",))
@@ -910,7 +1328,6 @@ class PuzzleRenderer:
                 pygame.draw.polygon(sl_surf, (*sl.color, alpha), local_poly)
                 surf.blit(sl_surf, (min_x, min_y))
 
-        # 3. Physics Particles (Sparks & Diamond Shards)
         for p in session.particles:
             u = max(0.0, min(1.0, p.life / max(0.001, p.max_life)))
             alpha = max(0, min(255, int(255 * u)))

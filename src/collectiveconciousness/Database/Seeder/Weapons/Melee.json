@@ -8,8 +8,25 @@
             "Puzzle": "LinePrecision"
         },
         "Stats": {
-            "Damage": 25,
+            "Damage": 3,
             "Iteration": 3,
+            "Penetration": 3,
+            "Cost": 1,
+            "Trait": [[1000, 10]],
+            "Target": ["Enemy"]
+        }
+    },
+    "Katana": {
+        "Information": {
+            "AbilityID": 1001,
+            "Name": "Katana Combo",
+            "Description": "Swings 12x.",
+            "Icon": "Katana",
+            "Puzzle": "CutPrecision"
+        },
+        "Stats": {
+            "Damage": 1,
+            "Iteration": 12,
             "Penetration": 3,
             "Cost": 1,
             "Trait": [[1000, 10]],
