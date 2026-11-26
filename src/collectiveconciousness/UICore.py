@@ -128,6 +128,7 @@ class UICore:
         self._bg_gl_size: Tuple[int, int] = (0, 0)
 
         self._ui_dirty: bool = True
+        self._ui_dirty_rect: Optional[pygame.Rect] = None
         self._ui_refresh_accum: float = 0.0
         self._last_group_id: Optional[str] = None
 
@@ -198,13 +199,21 @@ class UICore:
         )
         subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
 
-    def mark_ui_dirty(self):
-        self._ui_dirty = True
+    def mark_ui_dirty(self, rect: Optional[pygame.Rect] = None):
+        if rect is None:
+            self._ui_dirty = True
+            self._ui_dirty_rect = None
+        else:
+            if not self._ui_dirty:
+                self._ui_dirty = True
+                self._ui_dirty_rect = rect.copy()
+            elif self._ui_dirty_rect is not None:
+                self._ui_dirty_rect.union_ip(rect)
 
     def _on_realtime_save_event(self, payload: Dict[str, Any]):
         if payload.get("event") in ("active_slot_changed", "save_slot_created"):
             self.menu_renderer.on_save_data_changed()
-            self._ui_dirty = True
+            self.mark_ui_dirty()
 
     def _get_desktop_size(self) -> Tuple[int, int]:
         try:
@@ -317,16 +326,16 @@ class UICore:
             self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
         self.menu_renderer.on_enter()
-        self._ui_dirty = True
+        self.mark_ui_dirty()
 
     def launch_campaign_session(self, campaign_item: Dict[str, Any]):
         title = str(campaign_item.get("title") or "SECTOR").upper()
-        self._ui_dirty = True
+        self.mark_ui_dirty()
 
         def _deploy_and_play_music():
             self.page_manager.switch_to("gameplay", payload={"campaign": campaign_item}, use_fade=False)
             self.music_mgr.play_for_campaign(campaign_item)
-            self._ui_dirty = True
+            self.mark_ui_dirty()
 
         tasks = [
             LoadingTask(
@@ -343,7 +352,7 @@ class UICore:
     def return_to_main_menu(self):
         self.music_mgr.play_category("Lobby", shuffle=False, keep_if_already_in_category=True)
         self.page_manager.switch_to("main_menu", payload={"sub_page": "Lobby"}, use_fade=True)
-        self._ui_dirty = True
+        self.mark_ui_dirty()
 
     def _set_window_surface(self, size: Tuple[int, int], flags: int) -> pygame.Surface:
         gl_flags = flags | pygame.OPENGL | pygame.DOUBLEBUF
@@ -370,13 +379,14 @@ class UICore:
             self.windowed_size = (w, h)
         self._bg_cached_size = (0, 0)
         self._bg_gl_key = None
-        self._ui_dirty = True
+        self.mark_ui_dirty()
         if hasattr(self, "gl"):
             if recreate_gl:
                 self.gl.recreate_context(w, h)
                 bind_gl_renderer(self.gl)
             else:
                 self.gl.resize(w, h)
+                self.gl.release_dynamic_texture("uicore_compositor_layer")
             self._ui_layer = pygame.Surface((w, h), pygame.SRCALPHA)
         self._resolve_backdrop()
         if hasattr(self, "page_manager"):
@@ -403,7 +413,7 @@ class UICore:
             self.width = actual_w if actual_w > 0 else safe_w
             self.height = actual_h if actual_h > 0 else safe_h
         self.width, self.height = max(1024, self.width), max(640, self.height)
-        self._ui_dirty = True
+        self.mark_ui_dirty()
         if not initial:
             self._sync_viewport_size(self.width, self.height, recreate_gl=True)
         elif preload_backdrop:
@@ -434,12 +444,24 @@ class UICore:
             return True
         return False
 
+    def _check_gameplay_hud_dirty(self) -> bool:
+        consume_fn = getattr(self.ingame_renderer, "consume_dirty", None)
+        if callable(consume_fn):
+            return bool(consume_fn())
+        return bool(getattr(self.ingame_renderer, "is_dirty", False))
+
+    def _draw_ingame_hud_only(self, bounds: Tuple[int, int]):
+        try:
+            self.ingame_renderer.draw(self._ui_layer, bounds, fps=self.fps_counter)
+        except TypeError:
+            self.ingame_renderer.draw(self._ui_layer, bounds)
+
     def on_draw(self):
         bounds = (self.width, self.height)
         active_group = self.page_manager.active_group_id
         if active_group != self._last_group_id:
             self._last_group_id = active_group
-            self._ui_dirty = True
+            self.mark_ui_dirty()
 
         loading_active = self.loading_page.is_active
         intro_fading = self.loading_page.is_intro_fading_out
@@ -470,32 +492,64 @@ class UICore:
             pygame.display.flip()
             return
 
-        cached_layer_tex = self.gl.get_dynamic_texture("uicore_compositor_layer")
-        if cached_layer_tex is not None and cached_layer_tex.size != bounds:
-            cached_layer_tex = None
+        cached_layer_tex = self.gl.has_valid_dynamic_texture("uicore_compositor_layer", bounds)
 
-        need_full_redraw = (
-            active_group == "gameplay"
-            or is_loading
-            or cached_layer_tex is None
-            or self._ui_dirty
-            or self._has_active_ui_tweens()
-            or self._ui_refresh_accum >= (1.0 / 30.0)
-        )
-        if need_full_redraw:
-            self._ui_layer.fill((0, 0, 0, 0))
-            self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
-            if not loading_active:
-                placement = "gameplay" if active_group == "gameplay" else "menu"
-                self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
-            self.page_manager.draw_fade(self._ui_layer, bounds)
-            if loading_active:
-                self.loading_page.draw(self._ui_layer, bounds)
-            layer_tex = self.gl.surface_to_texture(self._ui_layer, cache_key="uicore_compositor_layer", dynamic=True)
-            self._ui_dirty = False
-            self._ui_refresh_accum = 0.0
+        if active_group == "gameplay" and not is_loading:
+            # 1. Dunia 2.5D/3D dirender penuh di GPU setiap frame
+            self.world_renderer.draw(self._ui_layer, bounds)
+
+            # 2. Overlay HUD 2D hanya di-raster & di-upload ke GPU saat dirty / animasi aktif / heartbeat 15 Hz
+            hud_dirty = (
+                cached_layer_tex is None
+                or self._ui_dirty
+                or self._has_active_ui_tweens()
+                or self._check_gameplay_hud_dirty()
+                or self._ui_refresh_accum >= (1.0 / 15.0)
+            )
+            if hud_dirty:
+                self._ui_layer.fill((0, 0, 0, 0))
+                self._draw_ingame_hud_only(bounds)
+                self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement="gameplay")
+                self.page_manager.draw_fade(self._ui_layer, bounds)
+                layer_tex = self.gl.surface_to_texture(
+                    self._ui_layer,
+                    cache_key="uicore_compositor_layer",
+                    dynamic=True,
+                    dirty_rect=self._ui_dirty_rect,
+                )
+                self._ui_dirty = False
+                self._ui_dirty_rect = None
+                self._ui_refresh_accum = 0.0
+            else:
+                layer_tex = cached_layer_tex
         else:
-            layer_tex = cached_layer_tex
+            need_full_redraw = (
+                is_loading
+                or cached_layer_tex is None
+                or self._ui_dirty
+                or self._has_active_ui_tweens()
+                or self._ui_refresh_accum >= (1.0 / 30.0)
+            )
+            if need_full_redraw:
+                self._ui_layer.fill((0, 0, 0, 0))
+                self.page_manager.draw(self._ui_layer, bounds, fps=self.fps_counter, include_fade=False)
+                if not loading_active:
+                    placement = "gameplay" if active_group == "gameplay" else "menu"
+                    self.music_mgr.draw_now_playing(self._ui_layer, bounds, placement=placement)
+                self.page_manager.draw_fade(self._ui_layer, bounds)
+                if loading_active:
+                    self.loading_page.draw(self._ui_layer, bounds)
+                layer_tex = self.gl.surface_to_texture(
+                    self._ui_layer,
+                    cache_key="uicore_compositor_layer",
+                    dynamic=True,
+                    dirty_rect=self._ui_dirty_rect,
+                )
+                self._ui_dirty = False
+                self._ui_dirty_rect = None
+                self._ui_refresh_accum = 0.0
+            else:
+                layer_tex = cached_layer_tex
 
         if layer_tex is not None:
             self.gl.draw_texture(layer_tex, 0, 0, self.width, self.height)
@@ -516,7 +570,7 @@ class UICore:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
-                    self._ui_dirty = True
+                    self.mark_ui_dirty()
                     if event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)):
                         self.set_fullscreen(not self.fullscreen)
                         continue
@@ -530,10 +584,10 @@ class UICore:
                     pygame.MOUSEBUTTONUP,
                     pygame.MOUSEWHEEL,
                 ):
-                    self._ui_dirty = True
+                    self.mark_ui_dirty()
                 elif event.type == pygame.MOUSEMOTION:
-                    if event.buttons != (0, 0, 0) or self._ui_refresh_accum >= (1.0 / 60.0):
-                        self._ui_dirty = True
+                    if event.buttons != (0, 0, 0) or self._ui_refresh_accum >= (1.0 / 30.0):
+                        self.mark_ui_dirty()
 
                 if self.loading_page.is_active:
                     self.loading_page.handle_event(event, bounds)
@@ -541,6 +595,7 @@ class UICore:
                 if self.music_mgr.handle_overlay_event(event):
                     if self.sfx_mgr:
                         self.sfx_mgr.play("UIClick")
+                    self.mark_ui_dirty()
                     continue
                 self.page_manager.handle_event(event, bounds)
 

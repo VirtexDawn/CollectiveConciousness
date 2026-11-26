@@ -11,6 +11,8 @@ from .UIFactory import (
 )
 from ..Database.Database import write_db, read_db
 
+SHADER_QUALITY_OPTIONS: Tuple[str, ...] = ("Low", "Med", "High", "Auto")
+
 
 class SettingsFactory:
     def __init__(self, tweens: TweenEngine, sfx_mgr=None):
@@ -22,11 +24,30 @@ class SettingsFactory:
         self._music_val: float = float(db_m) if db_m is not None else 40.0
         self._sfx_val: float = float(db_s) if db_s is not None else 100.0
         self._trainer_mode: bool = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
+        self._shader_quality: str = self._normalize_shader_quality(
+            read_db("settings", sub_domain="Game", key="ShaderQuality")
+        )
         self._dragging_slider: Optional[str] = None
         self._tab_rects: List[Tuple[str, pygame.Rect]] = []
         self._close_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._slider_rects: Dict[str, pygame.Rect] = {}
         self._toggle_rects: Dict[str, pygame.Rect] = {}
+        self._option_rects: Dict[str, Dict[str, pygame.Rect]] = {}
+
+    @staticmethod
+    def _normalize_shader_quality(raw_val) -> str:
+        if isinstance(raw_val, str):
+            cleaned = raw_val.strip().lower()
+            for opt in SHADER_QUALITY_OPTIONS:
+                if opt.lower() == cleaned:
+                    return opt
+            if cleaned == "medium":
+                return "Med"
+        return "Auto"
+
+    @property
+    def shader_quality(self) -> str:
+        return self._shader_quality
 
     def refresh_from_db(self):
         db_m = read_db("settings", sub_domain="Sound", key="Music")
@@ -36,6 +57,9 @@ class SettingsFactory:
         if db_s is not None:
             self._sfx_val = max(0.0, min(100.0, float(db_s)))
         self._trainer_mode = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
+        self._shader_quality = self._normalize_shader_quality(
+            read_db("settings", sub_domain="Game", key="ShaderQuality")
+        )
 
     def _compute_root_rect(self, bounds: Tuple[int, int], y_offset: int = 0) -> pygame.Rect:
         sw, sh = bounds
@@ -53,11 +77,14 @@ class SettingsFactory:
         current_sfx_vol: Optional[float] = None,
         is_fullscreen: bool = False,
         y_offset: int = 0,
+        current_shader_quality: Optional[str] = None,
     ):
         if current_bgm_vol is not None and self._dragging_slider != "music":
             self._music_val = max(0.0, min(100.0, float(current_bgm_vol) * 100.0))
         if current_sfx_vol is not None and self._dragging_slider != "sfx":
             self._sfx_val = max(0.0, min(100.0, float(current_sfx_vol) * 100.0))
+        if current_shader_quality is not None:
+            self._shader_quality = self._normalize_shader_quality(current_shader_quality)
 
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
@@ -121,6 +148,7 @@ class SettingsFactory:
         pw = modal.width - 44
         self._slider_rects.clear()
         self._toggle_rects.clear()
+        self._option_rects.clear()
         if self.current_sub_tab == "Gameplay":
             row = pygame.Rect(px, py, pw, 56)
             surf.blit(RenderCache.box(pw, 56, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), row.topleft)
@@ -134,6 +162,17 @@ class SettingsFactory:
         else:
             self._draw_toggle_card(surf, px, py, pw, "fullscreen", "FULLSCREEN DISPLAY MODE  (F11 / ALT+ENTER)", is_fullscreen, mouse)
             self._draw_toggle_card(surf, px, py + 68, pw, "trainer", "TRAINER / SANDBOX MODE", self._trainer_mode, mouse)
+            self._draw_segmented_card(
+                surf,
+                px,
+                py + 136,
+                pw,
+                "shader_quality",
+                "GRAPHICS SHADERS OVERRIDE",
+                SHADER_QUALITY_OPTIONS,
+                self._shader_quality,
+                mouse,
+            )
 
     def _draw_slider_card(self, surf: pygame.Surface, x: int, y: int, w: int, key: str, title: str, val: float):
         surf.blit(RenderCache.box(w, 88, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
@@ -171,6 +210,42 @@ class SettingsFactory:
         self._toggle_rects[key] = btn_r
         draw_button(surf, btn_r, "ON" if is_on else "OFF", mouse, variant="green" if is_on else "default", font_size=11)
 
+    def _draw_segmented_card(
+        self,
+        surf: pygame.Surface,
+        x: int,
+        y: int,
+        w: int,
+        key: str,
+        title: str,
+        options: Tuple[str, ...],
+        selected_val: str,
+        mouse: Tuple[int, int],
+    ):
+        surf.blit(RenderCache.box(w, 54, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (x, y))
+        btn_w = 60
+        gap = 6
+        total_btns_w = len(options) * btn_w + max(0, len(options) - 1) * gap
+        surf.blit(
+            RenderCache.text(title, size=13, color=PALETTE["text_primary"], bold=True, max_width=w - total_btns_w - 42),
+            (x + 18, y + 17),
+        )
+        option_map: Dict[str, pygame.Rect] = {}
+        start_x = x + w - 18 - total_btns_w
+        for idx, opt in enumerate(options):
+            bx = start_x + idx * (btn_w + gap)
+            btn_r = pygame.Rect(bx, y + 12, btn_w, 30)
+            option_map[opt] = btn_r
+            is_sel = opt.lower() == selected_val.lower()
+            if is_sel:
+                variant = "blue" if opt == "Auto" else "green"
+            else:
+                variant = "default"
+            draw_button(surf, btn_r, opt.upper(), mouse, variant=variant, font_size=11)
+            if is_sel:
+                draw_corner_brackets(surf, btn_r, PALETTE["accent_gold"], length=5, thickness=1)
+        self._option_rects[key] = option_map
+
     def _persist_slider(self, key: str):
         if key == "music":
             write_db("settings", sub_domain="Sound", key="Music", value=int(round(self._music_val)))
@@ -207,6 +282,7 @@ class SettingsFactory:
         on_music_volume_change: Optional[Callable[[float], None]] = None,
         on_sfx_volume_change: Optional[Callable[[float], None]] = None,
         on_close: Optional[Callable[[], None]] = None,
+        on_shader_quality_change: Optional[Callable[[str], None]] = None,
     ) -> bool:
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             if self._dragging_slider is not None:
@@ -271,5 +347,17 @@ class SettingsFactory:
                     self._trainer_mode = not self._trainer_mode
                     write_db("settings", sub_domain="Game", key="TrainerMode", value=self._trainer_mode)
                     return True
+
+                shader_opts = self._option_rects.get("shader_quality", {})
+                for opt_val, opt_rect in shader_opts.items():
+                    if opt_rect.collidepoint(pos):
+                        if self.sfx_mgr:
+                            self.sfx_mgr.play("UIClick")
+                        if self._shader_quality != opt_val:
+                            self._shader_quality = opt_val
+                            write_db("settings", sub_domain="Game", key="ShaderQuality", value=self._shader_quality)
+                            if on_shader_quality_change:
+                                on_shader_quality_change(self._shader_quality)
+                        return True
 
         return False

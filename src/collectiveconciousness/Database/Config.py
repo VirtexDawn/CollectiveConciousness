@@ -1,6 +1,6 @@
 import os
 import re
-from typing import Tuple
+from typing import Any, Dict, Tuple
 from peewee import SqliteDatabase
 
 # -----------------------------------------------------------------------------
@@ -26,6 +26,59 @@ EQUIPPABLE_UNIT_KEYS: Tuple[str, ...] = ("Trooper", "Chargeback", "Sparrow", "Ba
 
 SUPPORTED_IMAGE_EXTS: Tuple[str, ...] = ('.png', '.webp', '.jpg', '.jpeg', '.bmp')
 PORTRAIT_PRIMARY_NAMES: Tuple[str, ...] = ('portrait',)
+
+# -----------------------------------------------------------------------------
+# Graphics Quality Presets (Auto-scaled for dGPU vs iGPU / Intel UHD)
+# -----------------------------------------------------------------------------
+GRAPHICS_QUALITY_LEVELS: Tuple[str, ...] = ("Auto", "Low", "Medium", "High")
+DEFAULT_GRAPHICS_QUALITY: str = "Auto"
+
+GRAPHICS_PRESETS: Dict[str, Dict[str, Any]] = {
+    "Low": {
+        "enable_shadows": False,
+        "shadow_hz": 0,
+        "post_scale": 0.5,
+        "bloom_taps": 4,
+        "enable_stone_noise": False,
+        "max_particles": 24,
+    },
+    "Medium": {
+        "enable_shadows": True,
+        "shadow_hz": 10,
+        "post_scale": 0.75,
+        "bloom_taps": 4,
+        "enable_stone_noise": True,
+        "max_particles": 48,
+    },
+    "High": {
+        "enable_shadows": True,
+        "shadow_hz": 15,
+        "post_scale": 1.0,
+        "bloom_taps": 8,
+        "enable_stone_noise": True,
+        "max_particles": 72,
+    },
+}
+
+
+def normalize_graphics_quality(value: Any) -> str:
+    if isinstance(value, str):
+        clean = value.strip().capitalize()
+        if clean in GRAPHICS_QUALITY_LEVELS:
+            return clean
+    return DEFAULT_GRAPHICS_QUALITY
+
+
+def resolve_graphics_quality(
+    requested: Any,
+    is_igpu: bool = False,
+    is_software: bool = False,
+) -> str:
+    norm = normalize_graphics_quality(requested)
+    if norm == "Auto":
+        return "Low" if (is_igpu or is_software) else "High"
+    return norm
+
 
 db = SqliteDatabase(
     DB_PATH,

@@ -66,6 +66,10 @@ class IngameRenderer(BaseRendererGroup):
         self._pending_switch_timer: float = 0.0
         self._actor_hit_shakes: Dict[str, _ActorHitShakeState] = {}
 
+        self._hud_dirty: bool = True
+        self._last_hud_snapshot: Optional[Tuple[Any, ...]] = None
+        self._was_hovering_hud: bool = False
+
     @property
     def turn_number(self) -> int:
         return self.mechanic.state.turn_number
@@ -73,6 +77,75 @@ class IngameRenderer(BaseRendererGroup):
     @property
     def phase_label(self) -> str:
         return self.mechanic.state.phase_label
+
+    # ==========================================================================
+    # HUD DIRTY SNAPSHOT TRACKING (AVOID REDUNDANT FULLSCREEN HUD UPLOADS)
+    # ==========================================================================
+    def mark_hud_dirty(self, anim_duration: float = 0.0):
+        self._hud_dirty = True
+        self.hud.mark_dirty(anim_duration=anim_duration)
+
+    def _build_hud_snapshot(self) -> Tuple[Any, ...]:
+        world = self.world_renderer.world
+        cam = self.world_renderer.camera
+        ts = self.mechanic.state.target_selection
+        actor_states = tuple(
+            (
+                a.actor_id,
+                getattr(a, "hp", 0),
+                getattr(a, "max_hp", 0),
+                getattr(a, "shield", 0),
+                getattr(a, "ap", 0),
+                getattr(a, "energy", 0),
+                round(float(a.x), 3),
+                round(float(a.y), 3),
+                self.mechanic.is_actor_confirmed(a),
+            )
+            for a in world.actors
+        )
+        return (
+            world.mode,
+            world.selected_actor_id,
+            world.hovered_actor_id,
+            self.turn_number,
+            self.phase_label,
+            self.is_paused,
+            self.hud.selected_ability_idx,
+            ts.is_selecting,
+            ts.source_actor_id,
+            tuple(ts.selected_target_ids),
+            self.mechanic.state.active_step is not None,
+            round(float(cam.x), 3),
+            round(float(cam.y), 3),
+            round(float(cam.z), 3),
+            round(float(getattr(cam, "shake_x", 0.0)), 3),
+            round(float(getattr(cam, "shake_y", 0.0)), 3),
+            actor_states,
+        )
+
+    def consume_dirty(self) -> bool:
+        hud_sub_dirty = self.hud.consume_dirty()
+        if (
+            self.world_renderer.is_moderngl_active
+            or get_gl_renderer() is not None
+            or self.world_renderer.is_combat_entering
+            or self._caution_active
+            or self._phase_announce_active
+            or self.mechanic.is_puzzle_active()
+            or bool(self._actor_hit_shakes)
+            or bool(self.mechanic.state.feedback_events)
+        ):
+            self._hud_dirty = False
+            self._last_hud_snapshot = None
+            return True
+
+        snap = self._build_hud_snapshot()
+        state_changed = snap != self._last_hud_snapshot
+        if state_changed:
+            self._last_hud_snapshot = snap
+        is_dirty = self._hud_dirty or hud_sub_dirty or state_changed
+        self._hud_dirty = False
+        return is_dirty
 
     # ==========================================================================
     # HIT-SHAKE SYSTEM (PROPORTIONAL TO ATTACK IMPACT)
@@ -112,7 +185,6 @@ class IngameRenderer(BaseRendererGroup):
         duration = 0.24 + min(0.36, intensity * 0.14)
         existing = self._actor_hit_shakes.get(target.actor_id)
         if existing is not None:
-            # Multi-hit combo: akumulasi energi shake agar pukulan beruntun terasa makin kasar
             boosted = min(3.10, max(intensity, existing.intensity * 0.68 + intensity * 0.58))
             existing.elapsed = 0.0
             existing.duration = max(existing.duration, duration)
@@ -129,6 +201,7 @@ class IngameRenderer(BaseRendererGroup):
                 phase_a=random.uniform(0.0, math.tau),
                 phase_b=random.uniform(0.0, math.tau),
             )
+        self.mark_hud_dirty(anim_duration=duration)
 
     def _restore_actor_hit_shakes(self, world: Optional[WorldConstruct]):
         """Mengembalikan posisi aktor ke koordinat logis sebelum logika mekanik dieksekusi."""
@@ -168,7 +241,6 @@ class IngameRenderer(BaseRendererGroup):
             u = max(0.0, min(1.0, st.elapsed / max(0.001, st.duration)))
             env = (1.0 - u) ** 1.65
 
-            # Semakin kuat intensity -> semakin lebar amplitudo, makin cepat frekuensi, makin kasar jitter
             max_amp_x = 0.07 + (st.intensity ** 1.18) * 0.19
             max_amp_y = 0.015 + (st.intensity ** 1.25) * 0.045
             freq = 42.0 + st.intensity * 28.0
@@ -199,6 +271,7 @@ class IngameRenderer(BaseRendererGroup):
 
         for fid in finished_ids:
             self._actor_hit_shakes.pop(fid, None)
+        self._hud_dirty = True
 
     def _clear_actor_hit_shakes(self, world: Optional[WorldConstruct]):
         self._restore_actor_hit_shakes(world)
@@ -210,8 +283,10 @@ class IngameRenderer(BaseRendererGroup):
                     setattr(actor, "hit_shake_y", 0.0)
                     setattr(actor, "hit_flash_alpha", 0)
         self._actor_hit_shakes.clear()
+        self._hud_dirty = True
 
     def _on_feedback_emitted(self, ev: CombatFeedbackEvent):
+        self.mark_hud_dirty(anim_duration=0.45)
         if ev.event_type not in ("damage", "ko"):
             return
         world = self.world_renderer.world
@@ -229,7 +304,6 @@ class IngameRenderer(BaseRendererGroup):
         self._trigger_actor_hit_shake(target, intensity=intensity, knock_dir=knock_dir)
         self.hud.trigger_unit_panel_shake(target.actor_id, intensity=intensity)
 
-        # Pukulan kuat / KO ikut memicu getaran kamera proporsional
         if intensity >= 1.15:
             cam_shake = min(0.68, (intensity - 0.85) * 0.28)
             self.world_renderer.camera.add_shake(cam_shake)
@@ -238,6 +312,7 @@ class IngameRenderer(BaseRendererGroup):
         self._phase_announce_label = phase_label or self.phase_label
         self._phase_announce_elapsed = 0.0
         self._phase_announce_active = True
+        self.mark_hud_dirty(anim_duration=self.PHASE_ANNOUNCE_DURATION)
 
     def _on_phase_changed(self, new_phase: str):
         self._trigger_phase_announcement(new_phase)
@@ -254,9 +329,11 @@ class IngameRenderer(BaseRendererGroup):
         self._phase_announce_active = False
         self._phase_announce_elapsed = 0.0
         self._pending_switch_timer = 0.0
+        self._last_hud_snapshot = None
         self.hud.tarot_widget.set_interaction_enabled(True)
         self.hud.set_tarot_cards_retracted(False)
         self.mechanic.init_combat(self.world_renderer.world)
+        self.mark_hud_dirty(anim_duration=0.45)
 
         if self.world_renderer.world.mode == "combat":
             self._zoom_out_stage(instant=True)
@@ -271,6 +348,8 @@ class IngameRenderer(BaseRendererGroup):
 
     def on_resize(self, bounds: Tuple[int, int]):
         self.hud.tarot_widget.on_resize(bounds)
+        self._last_hud_snapshot = None
+        self.mark_hud_dirty()
 
     def _get_selected_actor(self) -> Optional[StageActor]:
         world = self.world_renderer.world
@@ -307,6 +386,7 @@ class IngameRenderer(BaseRendererGroup):
         targets = CombatResolver.resolve_step_targets(world, step)
 
         self.hud.set_tarot_cards_retracted(True)
+        self.mark_hud_dirty(anim_duration=0.40)
 
         if "ranged" in cat_low:
             self._zoom_out_stage()
@@ -317,8 +397,10 @@ class IngameRenderer(BaseRendererGroup):
 
     def _on_execution_finished(self):
         self.hud.set_tarot_cards_retracted(False)
+        self.mark_hud_dirty(anim_duration=0.40)
 
     def _on_target_changed(self, target_actor_id: Optional[str]):
+        self.mark_hud_dirty(anim_duration=0.25)
         if target_actor_id:
             target_actor = self.world_renderer.world.get_actor(target_actor_id)
             if target_actor is not None:
@@ -331,6 +413,7 @@ class IngameRenderer(BaseRendererGroup):
         self._caution_elapsed = 0.0
         self._zoom_out_stage()
         self.hud.tarot_widget.trigger_character_select(self._get_selected_actor())
+        self.mark_hud_dirty(anim_duration=0.45)
         self._trigger_phase_announcement(self.phase_label)
 
     def _select_actor(self, actor: StageActor):
@@ -341,6 +424,7 @@ class IngameRenderer(BaseRendererGroup):
             self.hud.tarot_widget.trigger_character_select(actor)
         else:
             world.selected_actor_id = actor.actor_id
+        self.mark_hud_dirty(anim_duration=0.42)
         self._focus_on_actor(actor)
 
     def _cycle_next_actor(self, prefer_unconfirmed: bool = False):
@@ -395,6 +479,7 @@ class IngameRenderer(BaseRendererGroup):
     def _advance_turn(self):
         self._pending_switch_timer = 0.0
         self.mechanic.advance_phase(self.world_renderer.world)
+        self.mark_hud_dirty(anim_duration=0.45)
 
     def _play_action_sfx(self, success: bool):
         if not self.ctx.sfx_mgr:
@@ -427,6 +512,7 @@ class IngameRenderer(BaseRendererGroup):
         if self._was_combat_entering and not is_entering:
             self._caution_active = True
             self._caution_elapsed = 0.0
+            self.mark_hud_dirty(anim_duration=self.CAUTION_DURATION)
             self._zoom_out_stage()
             self.world_renderer.camera.add_shake(0.75)
             if self.ctx.sfx_mgr:
@@ -449,6 +535,7 @@ class IngameRenderer(BaseRendererGroup):
             self._phase_announce_elapsed += safe_dt
             if self._phase_announce_elapsed >= self.PHASE_ANNOUNCE_DURATION:
                 self._phase_announce_active = False
+                self._hud_dirty = True
 
         ts = self.mechanic.state.target_selection
         if ts.is_selecting and ts.source_actor_id != world.selected_actor_id:
@@ -469,6 +556,12 @@ class IngameRenderer(BaseRendererGroup):
         if self.world_renderer.is_combat_entering:
             return True
 
+        if event.type == pygame.MOUSEMOTION:
+            hovering_now = self.hud.is_point_over_hud(event.pos, is_paused=self.is_paused)
+            if hovering_now or self._was_hovering_hud:
+                self.mark_hud_dirty(anim_duration=0.18)
+            self._was_hovering_hud = hovering_now
+
         if self._caution_active:
             if self._caution_elapsed >= 0.55:
                 if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1) or (
@@ -482,6 +575,7 @@ class IngameRenderer(BaseRendererGroup):
         ts = self.mechanic.state.target_selection
 
         if event.type == pygame.KEYDOWN:
+            self.mark_hud_dirty(anim_duration=0.20)
             if event.key == pygame.K_ESCAPE:
                 if not self.is_paused and self.mechanic.cancel_target_selection():
                     self._play_action_sfx(True)
@@ -553,11 +647,13 @@ class IngameRenderer(BaseRendererGroup):
                         return True
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+            self.mark_hud_dirty(anim_duration=0.20)
             if not self.is_paused and self.mechanic.cancel_target_selection():
                 self._play_action_sfx(True)
                 return True
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            self.mark_hud_dirty(anim_duration=0.25)
             pos = event.pos
             if self.is_paused:
                 if self.hud.resume_btn_rect.collidepoint(pos):

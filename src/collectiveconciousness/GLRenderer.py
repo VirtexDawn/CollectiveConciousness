@@ -3,16 +3,32 @@ import math
 import struct
 import sys
 from collections import OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import moderngl
 import numpy as np
 import pygame
+
+try:
+    from ..Database.Database import read_db, write_db
+except Exception:
+    try:
+        from Database.Database import read_db, write_db
+    except Exception:
+        def read_db(*_args, **_kwargs):
+            return None
+
+        def write_db(*_args, **_kwargs):
+            return None
 
 _ACTIVE_GL_RENDERER: Optional["GLRenderer"] = None
 _RGBA_MASKS = (0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000)
 _INSTANCE_STRUCT = struct.Struct("24f")
 _INV_255 = 1.0 / 255.0
 _UNSET_STATE: object = object()
+
+VALID_SHADER_OVERRIDES: Tuple[str, ...] = ("Low", "Med", "High", "Auto")
+_TIER_TO_INT: Dict[str, int] = {"Low": 0, "Med": 1, "High": 2}
+_TIER_FX_SCALE: Dict[str, float] = {"Low": 0.35, "Med": 0.70, "High": 1.0}
 
 
 def get_active_gl_renderer() -> Optional["GLRenderer"]:
@@ -73,6 +89,7 @@ in vec4 v_border;
 in vec4 v_params;
 in float v_shape;
 uniform sampler2D u_tex;
+uniform int u_quality_level;
 out vec4 f_color;
 float sdRoundBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
@@ -82,7 +99,7 @@ void main() {
     float radius = min(v_params.x, min(v_size_px.x, v_size_px.y) * 0.5);
     float border_w = v_params.y;
     bool use_tex = v_params.z > 0.5;
-    bool top_hl = v_params.w > 0.5;
+    bool top_hl = (u_quality_level >= 2) && (v_params.w > 0.5);
     vec4 base_col = v_fill;
     if (use_tex) {
         base_col *= texture(u_tex, v_uv);
@@ -98,14 +115,25 @@ void main() {
         vec2 half_sz = max(v_size_px * 0.5, vec2(0.001));
         vec2 q = abs(v_local_px) / half_sz;
         d = (q.x + q.y - 1.0) * min(half_sz.x, half_sz.y);
+    } else if (u_quality_level <= 0 && radius <= 0.5) {
+        vec2 q = abs(v_local_px) - v_size_px * 0.5;
+        d = max(q.x, q.y);
     } else {
         d = sdRoundBox(v_local_px, v_size_px * 0.5, radius);
     }
-    float outer_alpha = 1.0 - smoothstep(-0.75, 0.75, d);
+    float outer_alpha;
     vec4 final_col = base_col;
-    if (border_w > 0.0 && v_border.a > 0.0) {
-        float border_mask = smoothstep(-border_w - 0.75, -border_w + 0.75, d);
-        final_col = mix(base_col, v_border, border_mask);
+    if (u_quality_level <= 0) {
+        outer_alpha = d <= 0.0 ? 1.0 : 0.0;
+        if (border_w > 0.0 && v_border.a > 0.0 && d > -border_w) {
+            final_col = v_border;
+        }
+    } else {
+        outer_alpha = 1.0 - smoothstep(-0.75, 0.75, d);
+        if (border_w > 0.0 && v_border.a > 0.0) {
+            float border_mask = smoothstep(-border_w - 0.75, -border_w + 0.75, d);
+            final_col = mix(base_col, v_border, border_mask);
+        }
     }
     final_col.a *= outer_alpha;
     if (final_col.a <= 0.001) discard;
@@ -147,8 +175,119 @@ class GLRenderer:
         self._current_count: int = 0
         self._clip_stack: List[Tuple[int, int, int, int]] = []
         self._has_vbo_orphan: bool = False
+
+        self._auto_detected_tier: str = "High"
+        self.shader_override: str = self._normalize_shader_override(
+            read_db("settings", sub_domain="Game", key="ShaderQuality")
+        )
+        self.active_shader_tier: str = "High"
+        self._quality_level_int: int = 2
+
         self._init_gl()
         _ACTIVE_GL_RENDERER = self
+
+    @staticmethod
+    def _normalize_shader_override(raw_val: Any) -> str:
+        if isinstance(raw_val, str):
+            cleaned = raw_val.strip().lower()
+            for opt in VALID_SHADER_OVERRIDES:
+                if opt.lower() == cleaned:
+                    return opt
+            if cleaned == "medium":
+                return "Med"
+        return "Auto"
+
+    def _detect_hardware_tier(self) -> str:
+        renderer_str = ""
+        try:
+            if hasattr(self, "ctx") and self.ctx is not None and hasattr(self.ctx, "info"):
+                renderer_str = str(self.ctx.info.get("GL_RENDERER", "")).lower()
+        except Exception:
+            return "High"
+
+        if not renderer_str:
+            return "High"
+
+        low_tokens = (
+            "swiftshader",
+            "llvmpipe",
+            "software",
+            "microsoft basic",
+            "gdi generic",
+            "hd graphics 2000",
+            "hd graphics 3000",
+            "hd graphics 4000",
+        )
+        if any(tok in renderer_str for tok in low_tokens):
+            return "Low"
+
+        med_tokens = (
+            "intel",
+            "uhd graphics",
+            "iris",
+            "hd graphics",
+            "vega",
+            "radeon(tm) graphics",
+            "mali",
+            "adreno",
+        )
+        if any(tok in renderer_str for tok in med_tokens):
+            return "Med"
+
+        return "High"
+
+    def _resolve_effective_tier(self, override: str) -> str:
+        if override == "Auto":
+            return self._auto_detected_tier
+        return override if override in _TIER_TO_INT else "High"
+
+    @property
+    def fx_intensity_scale(self) -> float:
+        return _TIER_FX_SCALE.get(self.active_shader_tier, 1.0)
+
+    def _get_texture_filter(self) -> Tuple[int, int]:
+        if self.active_shader_tier == "Low":
+            return (moderngl.NEAREST, moderngl.NEAREST)
+        return (moderngl.LINEAR, moderngl.LINEAR)
+
+    def _apply_shader_quality(self, update_existing_textures: bool = True) -> None:
+        self.active_shader_tier = self._resolve_effective_tier(self.shader_override)
+        self._quality_level_int = _TIER_TO_INT.get(self.active_shader_tier, 2)
+
+        prog = getattr(self, "prog", None)
+        if prog is not None and "u_quality_level" in prog:
+            prog["u_quality_level"].value = self._quality_level_int
+
+        if update_existing_textures:
+            tex_filter = self._get_texture_filter()
+            for tex in self._tex_cache.values():
+                try:
+                    tex.filter = tex_filter
+                except Exception:
+                    pass
+            for tex in self._dynamic_textures.values():
+                try:
+                    tex.filter = tex_filter
+                except Exception:
+                    pass
+
+    def set_shader_quality(self, quality: str, persist: bool = False) -> str:
+        normalized = self._normalize_shader_override(quality)
+        prev_tier = self.active_shader_tier
+        self.shader_override = normalized
+        if persist:
+            write_db("settings", sub_domain="Game", key="ShaderQuality", value=self.shader_override)
+        new_tier = self._resolve_effective_tier(normalized)
+        self._apply_shader_quality(update_existing_textures=(new_tier != prev_tier))
+        return self.active_shader_tier
+
+    def sync_shader_quality_from_db(self) -> str:
+        db_val = self._normalize_shader_override(
+            read_db("settings", sub_domain="Game", key="ShaderQuality")
+        )
+        if db_val != self.shader_override:
+            return self.set_shader_quality(db_val, persist=False)
+        return self.active_shader_tier
 
     def _acquire_batch_buf(self) -> bytearray:
         idx = self._pool_idx
@@ -200,6 +339,7 @@ class GLRenderer:
         self.ctx = moderngl.create_context()
         self.ctx.screen.use()
         fb_w, fb_h = self.refresh_drawable_size()
+        self._auto_detected_tier = self._detect_hardware_tier()
         self.ctx.disable(moderngl.DEPTH_TEST)
         self.ctx.disable(moderngl.CULL_FACE)
         self.ctx.enable(moderngl.BLEND)
@@ -211,6 +351,7 @@ class GLRenderer:
         )
         self.prog["u_resolution"].value = (float(self.width), float(self.height))
         self.prog["u_tex"].value = 0
+        self._apply_shader_quality(update_existing_textures=False)
         quad_verts = np.array(
             [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
             dtype="f4",
@@ -310,6 +451,20 @@ class GLRenderer:
     def get_dynamic_texture(self, key: object) -> Optional[moderngl.Texture]:
         return self._dynamic_textures.get(key)
 
+    def has_valid_dynamic_texture(self, key: object, size: Tuple[int, int]) -> Optional[moderngl.Texture]:
+        tex = self._dynamic_textures.get(key)
+        if tex is not None and tex.size == size:
+            return tex
+        return None
+
+    def release_dynamic_texture(self, key: object):
+        tex = self._dynamic_textures.pop(key, None)
+        if tex is not None:
+            try:
+                tex.release()
+            except Exception:
+                pass
+
     @staticmethod
     def _extract_rgba_buffer(surf: pygame.Surface, w: int, h: int):
         if surf.get_bitsize() == 32 and surf.get_pitch() == w * 4 and surf.get_masks() == _RGBA_MASKS:
@@ -321,6 +476,7 @@ class GLRenderer:
         surf: pygame.Surface,
         cache_key: Optional[object] = None,
         dynamic: bool = False,
+        dirty_rect: Optional[pygame.Rect] = None,
     ) -> moderngl.Texture:
         w, h = max(1, surf.get_width()), max(1, surf.get_height())
         if cache_key is not None and not dynamic:
@@ -328,20 +484,29 @@ class GLRenderer:
             if cached is not None:
                 self._tex_cache.move_to_end(cache_key)
                 return cached
-        raw_data = self._extract_rgba_buffer(surf, w, h)
         if dynamic and cache_key is not None:
             dyn_tex = self._dynamic_textures.get(cache_key)
             if dyn_tex is not None:
                 if dyn_tex.size == (w, h):
+                    if dirty_rect is not None:
+                        clipped = dirty_rect.clip(pygame.Rect(0, 0, w, h))
+                        if clipped.w > 0 and clipped.h > 0 and (clipped.w < w or clipped.h < h):
+                            sub_surf = surf.subsurface(clipped)
+                            sub_bytes = pygame.image.tobytes(sub_surf, "RGBA", False)
+                            dyn_tex.write(sub_bytes, viewport=(clipped.x, clipped.y, clipped.w, clipped.h))
+                            return dyn_tex
+                    raw_data = self._extract_rgba_buffer(surf, w, h)
                     dyn_tex.write(raw_data)
                     return dyn_tex
                 dyn_tex.release()
+            raw_data = self._extract_rgba_buffer(surf, w, h)
             tex = self.ctx.texture((w, h), 4, raw_data)
-            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            tex.filter = self._get_texture_filter()
             self._dynamic_textures[cache_key] = tex
             return tex
+        raw_data = self._extract_rgba_buffer(surf, w, h)
         tex = self.ctx.texture((w, h), 4, raw_data)
-        tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        tex.filter = self._get_texture_filter()
         if cache_key is not None:
             self._tex_cache[cache_key] = tex
             self._tex_cache.move_to_end(cache_key)

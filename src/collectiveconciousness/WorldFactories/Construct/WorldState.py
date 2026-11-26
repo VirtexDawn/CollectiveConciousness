@@ -4,7 +4,15 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from ..MapThemes import EnvironmentTheme, get_theme
 from .StageActor import StageActor
-from .StageElements import FormationSlot, InteractableTrigger, PlatformSegment, StageProp
+from .StageElements import (
+    FormationSlot,
+    InteractableTrigger,
+    ParallaxLayer,
+    PlatformSegment,
+    StageProp,
+    StageZone,
+    WindProfile,
+)
 
 
 @dataclass
@@ -17,6 +25,9 @@ class WorldConstruct:
     props: List[StageProp] = field(default_factory=list)
     formations: List[FormationSlot] = field(default_factory=list)
     triggers: List[InteractableTrigger] = field(default_factory=list)
+    zones: List[StageZone] = field(default_factory=list)
+    parallax_layers: List[ParallaxLayer] = field(default_factory=list)
+    wind_profile: WindProfile = field(default_factory=WindProfile)
     actors: List[StageActor] = field(default_factory=list)
     camera_bounds_x: Tuple[float, float] = (-5.5, 5.5)
     default_camera_pos: Tuple[float, float, float] = (0.0, 3.25, 9.8)
@@ -25,6 +36,7 @@ class WorldConstruct:
     selected_actor_id: Optional[str] = None
     hovered_actor_id: Optional[str] = None
     active_trigger_id: Optional[str] = None
+    active_zone_ids: List[str] = field(default_factory=list)
 
     def get_actor(self, actor_id: Optional[str]) -> Optional[StageActor]:
         if not actor_id:
@@ -59,3 +71,25 @@ class WorldConstruct:
 
     def get_active_trigger(self) -> Optional[InteractableTrigger]:
         return next((t for t in self.triggers if t.trigger_id == self.active_trigger_id), None)
+
+    def get_zones_at(self, x: float, z: float) -> List[StageZone]:
+        return [zn for zn in self.zones if zn.contains_xz(x, z)]
+
+    def get_tactical_modifiers_at(self, x: float, z: float) -> Dict[str, float]:
+        """Menghitung akumulasi bonus taktis (cover, accuracy, heal_regen, speed) di posisi (x, z)."""
+        mods = {"cover": 0.0, "accuracy": 0.0, "regen": 0.0, "speed": 0.0}
+        for zn in self.zones:
+            if not zn.contains_xz(x, z):
+                continue
+            if zn.zone_type == "cover":
+                mods["cover"] += zn.effect_value
+            elif zn.zone_type == "leyline":
+                mods["accuracy"] += zn.effect_value
+            elif zn.zone_type == "brazier_warmth":
+                mods["regen"] += zn.effect_value
+            elif zn.zone_type == "wind_current":
+                mods["speed"] += zn.effect_value
+            elif zn.zone_type == "sanctum_aura":
+                mods["cover"] += zn.effect_value * 0.5
+                mods["accuracy"] += zn.effect_value
+        return mods

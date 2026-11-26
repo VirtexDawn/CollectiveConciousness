@@ -23,6 +23,8 @@ class IngameHUD:
     def __init__(self, mechanic: Optional[TurnEconomy] = None):
         self.mechanic: TurnEconomy = mechanic or TurnEconomy()
         self.selected_ability_idx: int = 0
+        self._dirty: bool = True
+        self._anim_timer: float = 0.0
 
         # Sub-modul HUD & widget inti
         self.tarot_widget = TarotCardWidget(mechanic=self.mechanic)
@@ -32,6 +34,40 @@ class IngameHUD:
         self.combat_cutin_hud = CombatCutinHUD()
         self.combat_chrome_hud = CombatChromeHUD(mechanic=self.mechanic)
         self.phase_banner_hud = PhaseBannerHUD()
+
+    # ------------------------------------------------------------------
+    # Dirty-Flag & Animation Tracking
+    # ------------------------------------------------------------------
+    def mark_dirty(self, anim_duration: float = 0.0):
+        self._dirty = True
+        if anim_duration > self._anim_timer:
+            self._anim_timer = anim_duration
+
+    def consume_dirty(self) -> bool:
+        was_dirty = self._dirty or (self._anim_timer > 0.0)
+        self._dirty = False
+        return was_dirty
+
+    def is_point_over_hud(self, pos: Tuple[int, int], is_paused: bool = False) -> bool:
+        if is_paused:
+            return (
+                self.resume_btn_rect.collidepoint(pos)
+                or self.abort_btn_rect.collidepoint(pos)
+            )
+        if (
+            self.pause_btn_rect.collidepoint(pos)
+            or self.end_turn_rect.collidepoint(pos)
+            or self.tarot_card_rect.collidepoint(pos)
+            or self.unit_panel_rect.collidepoint(pos)
+        ):
+            return True
+        for _, rect in self.ability_rects:
+            if rect.collidepoint(pos):
+                return True
+        for _, rect in self.unit_plate_rects:
+            if rect.collidepoint(pos):
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Proxy Rect & Widget Properties (100% backward-compatible)
@@ -94,15 +130,27 @@ class IngameHUD:
     def trigger_unit_panel_shake(self, actor_id: str, intensity: float):
         """Memicu getaran dan kilatan dampak pada panel stats kiri bawah saat unit terkait terserang."""
         self.unit_stats_hud.trigger_shake(actor_id, intensity)
+        self.mark_dirty(anim_duration=0.45)
 
     def update(self, dt: float):
         safe_dt = max(0.0, min(0.05, float(dt)))
         self.unit_stats_hud.update(safe_dt)
         self.tarot_widget.update(safe_dt)
+        if self._anim_timer > 0.0:
+            self._anim_timer = max(0.0, self._anim_timer - safe_dt)
+            self._dirty = True
+        elif (
+            getattr(self.unit_stats_hud, "_hud_hit_timer", 0.0) > 0.0
+            or getattr(self.unit_stats_hud, "_hud_sheen_prog", 1.2) < 1.2
+            or getattr(self.tarot_widget, "_star_shake_timer", 0.0) > 0.0
+            or bool(getattr(self.tarot_widget, "_burst_particles", None))
+        ):
+            self._dirty = True
 
     def set_tarot_cards_retracted(self, retracted: bool):
         """Menarik ke bawah semua kartu Tarot saat Execution atau menaikkannya kembali."""
         self.tarot_widget.set_retracted(retracted)
+        self.mark_dirty(anim_duration=0.38)
 
     def select_ability(
         self,
@@ -118,6 +166,7 @@ class IngameHUD:
             return False
         self.selected_ability_idx = ability_idx
         self.tarot_widget.trigger_ability_select(ability_idx)
+        self.mark_dirty(anim_duration=0.35)
         return True
 
     def confirm_current_actor(
@@ -133,6 +182,7 @@ class IngameHUD:
         if outcome == "confirmed" and actor is not None:
             self.selected_ability_idx = self.mechanic.get_actor_selected_ability_idx(actor)
             self.unit_stats_hud.trigger_sheen()
+        self.mark_dirty(anim_duration=0.40)
         return outcome
 
     # ------------------------------------------------------------------

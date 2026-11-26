@@ -215,6 +215,19 @@ class MainMenuRenderer(BaseRendererGroup):
             return "Host Game"
         return keys[0] if keys else "Host Game"
 
+    def _get_current_shader_quality(self) -> str:
+        gl = get_gl_renderer()
+        if gl is not None and hasattr(gl, "shader_override"):
+            return gl.shader_override
+        if hasattr(self.settings_page, "shader_quality"):
+            return self.settings_page.shader_quality
+        return "Auto"
+
+    def _on_shader_quality_changed(self, new_quality: str) -> None:
+        gl = get_gl_renderer()
+        if gl is not None and hasattr(gl, "set_shader_quality"):
+            gl.set_shader_quality(new_quality, persist=False)
+
     def on_save_data_changed(self):
         self.main_menu.refresh_currencies()
         self.main_menu.refresh_squad_preview()
@@ -222,6 +235,11 @@ class MainMenuRenderer(BaseRendererGroup):
         self.profile_page.invalidate_cache()
         if hasattr(self.almanac_page, "invalidate_cache"):
             self.almanac_page.invalidate_cache()
+        if hasattr(self.settings_page, "refresh_from_db"):
+            self.settings_page.refresh_from_db()
+        gl = get_gl_renderer()
+        if gl is not None and hasattr(gl, "sync_shader_quality_from_db"):
+            gl.sync_shader_quality_from_db()
 
     def on_enter(self, payload: Optional[Dict[str, Any]] = None):
         super().on_enter(payload)
@@ -257,6 +275,9 @@ class MainMenuRenderer(BaseRendererGroup):
         elif page_name == "Research":
             if hasattr(self.almanac_page, "invalidate_cache"):
                 self.almanac_page.invalidate_cache()
+        elif page_name == "Settings":
+            if hasattr(self.settings_page, "refresh_from_db"):
+                self.settings_page.refresh_from_db()
         self.main_menu.set_active_page(page_name)
         self._page_enter_offset = 14.0
         TweenService.TweenValue(
@@ -326,6 +347,7 @@ class MainMenuRenderer(BaseRendererGroup):
                 on_music_volume_change=self.ctx.music_mgr.set_volume,
                 on_sfx_volume_change=self.ctx.sfx_mgr.set_volume,
                 on_close=lambda: self.switch_main_page("Lobby"),
+                on_shader_quality_change=self._on_shader_quality_changed,
             )
         return False
 
@@ -334,11 +356,13 @@ class MainMenuRenderer(BaseRendererGroup):
         self.backdrop_fx.update(dt, bounds)
 
     def draw_backdrop_fx(self, surf: pygame.Surface, bounds: Tuple[int, int]):
-        if get_gl_renderer() is not None and self._gl_fx_rendered_frame:
+        gl = get_gl_renderer()
+        if gl is not None and self._gl_fx_rendered_frame:
             return
-        fx_intensity = 1.0 if self.current_main_page == "Lobby" else 0.35
-        self.backdrop_fx.draw(surf, bounds, intensity=fx_intensity)
-        if get_gl_renderer() is not None:
+        base_intensity = 1.0 if self.current_main_page == "Lobby" else 0.35
+        fx_scale = getattr(gl, "fx_intensity_scale", 1.0) if gl is not None else 1.0
+        self.backdrop_fx.draw(surf, bounds, intensity=base_intensity * fx_scale)
+        if gl is not None:
             self._gl_fx_rendered_frame = True
 
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
@@ -366,6 +390,7 @@ class MainMenuRenderer(BaseRendererGroup):
                 current_sfx_vol=self.ctx.sfx_mgr.volume,
                 is_fullscreen=self.ctx.is_fullscreen(),
                 y_offset=y_off,
+                current_shader_quality=self._get_current_shader_quality(),
             )
         self.main_menu.draw_chrome(surf, bounds, fps=fps)
 
