@@ -274,6 +274,7 @@ class UICore:
         self.gl = GLRenderer(self.width, self.height)
         bind_gl_renderer(self.gl)
         self._ui_layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        self._hud_render_scratch = pygame.Surface((1, 1), pygame.SRCALPHA)
 
         try:
             self.music_mgr = get_music_manager()
@@ -599,11 +600,14 @@ class UICore:
             return bool(consume_fn())
         return bool(getattr(self.ingame_renderer, "is_dirty", False))
 
-    def _draw_ingame_hud_only(self, bounds: Tuple[int, int]):
+    def _draw_ingame_hud_only(
+        self, bounds: Tuple[int, int], target: Optional[pygame.Surface] = None
+    ):
+        target = self._ui_layer if target is None else target
         try:
-            self.ingame_renderer.draw(self._ui_layer, bounds, fps=self.fps_counter)
+            self.ingame_renderer.draw(target, bounds, fps=self.fps_counter)
         except TypeError:
-            self.ingame_renderer.draw(self._ui_layer, bounds)
+            self.ingame_renderer.draw(target, bounds)
 
     def on_draw(self):
         bounds = (self.width, self.height)
@@ -664,11 +668,18 @@ class UICore:
             self.world_renderer.draw(self._ui_layer, bounds)
 
             # 2. Overlay HUD 2D hanya di-raster & di-upload ke GPU saat dirty / animasi aktif / heartbeat 15 Hz
+            gpu_puzzle_active = self.ingame_renderer.is_gl_puzzle_active()
+            gameplay_hud_dirty = self._check_gameplay_hud_dirty()
             hud_dirty = (
                 cached_layer_tex is None
-                or self._ui_dirty
-                or self._has_active_ui_tweens()
-                or self._check_gameplay_hud_dirty()
+                or (
+                    not gpu_puzzle_active
+                    and (
+                        self._ui_dirty
+                        or self._has_active_ui_tweens()
+                        or gameplay_hud_dirty
+                    )
+                )
                 or self._ui_refresh_accum >= (1.0 / 15.0)
             )
             if hud_dirty:
@@ -686,6 +697,10 @@ class UICore:
                 self._ui_dirty_rect = None
                 self._ui_refresh_accum = 0.0
             else:
+                # Preserve per-frame GL HUD primitives without re-rasterizing and
+                # uploading the full-size Pygame overlay every gameplay frame.
+                self._hud_render_scratch.fill((0, 0, 0, 0))
+                self._draw_ingame_hud_only(bounds, target=self._hud_render_scratch)
                 layer_tex = cached_layer_tex
         else:
             need_full_redraw = (
@@ -732,10 +747,12 @@ class UICore:
             self.fps_counter = int(clock.get_fps())
             bounds = (self.width, self.height)
             for event in pygame.event.get():
+                is_gameplay = self.page_manager.active_group_id == "gameplay"
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
-                    self.mark_ui_dirty()
+                    if not is_gameplay:
+                        self.mark_ui_dirty()
                     if event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)):
                         self.set_fullscreen(not self.fullscreen)
                         continue
@@ -749,9 +766,13 @@ class UICore:
                     pygame.MOUSEBUTTONUP,
                     pygame.MOUSEWHEEL,
                 ):
-                    self.mark_ui_dirty()
+                    if not is_gameplay:
+                        self.mark_ui_dirty()
                 elif event.type == pygame.MOUSEMOTION:
-                    if event.buttons != (0, 0, 0) or self._ui_refresh_accum >= (1.0 / 30.0):
+                    if not is_gameplay and (
+                        event.buttons != (0, 0, 0)
+                        or self._ui_refresh_accum >= (1.0 / 30.0)
+                    ):
                         self.mark_ui_dirty()
 
                 if self._epilepsy_warning.is_active:

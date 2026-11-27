@@ -17,6 +17,12 @@ from .PuzzleModels import (
     PuzzleShockwave,
     PuzzleSlashEffect,
 )
+from .Puzzle import (
+    CutPrecisionLogic,
+    DirectPrecisionLogic,
+    LinePrecisionLogic,
+    StabilizePrecisionLogic,
+)
 from ...SFXManager import get_sfx_manager
 
 
@@ -59,35 +65,17 @@ class _OutcomeProfile:
     sfx_pitch: float
 
 
-class ActionPuzzleController:
+class ActionPuzzleController(
+    StabilizePrecisionLogic,
+    CutPrecisionLogic,
+    DirectPrecisionLogic,
+    LinePrecisionLogic,
+):
     """Engine Action Command: LinePrecision, DirectPrecision, StabilizePrecision, & CutPrecision."""
 
     # Rasio aspek standar 16:9 untuk normalisasi jarak visual
     ASPECT_RATIO: float = 1.7778
     INV_ASPECT_RATIO: float = 1.0 / 1.7778
-
-    # Toleransi LinePrecision (posisi ternormalisasi 0.0..1.0 pada track)
-    LINE_PERFECT_WINDOW: float = 0.020
-    LINE_GOOD_WINDOW: float = 0.090
-    LINE_EARLY_PENALTY_WINDOW: float = 0.220
-
-    # Toleransi DirectPrecision (skala cincin menyusut menuju target_scale = 1.00)
-    RING_START_SCALE: float = 3.40
-    RING_END_SCALE: float = 0.52
-    RING_TARGET_SCALE: float = 1.00
-    RING_PERFECT_TOLERANCE: float = 0.15
-    RING_GOOD_TOLERANCE: float = 0.36
-
-    # Konstanta StabilizePrecision (Mouse Block + Summoned Target Nodes)
-    STABILIZE_ARENA_CENTER_X: float = 0.50
-    STABILIZE_ARENA_CENTER_Y: float = 0.51
-    STABILIZE_NODE_RADIUS_NORM: float = 0.024
-    STABILIZE_PERFECT_RATIO: float = 0.35
-
-    # Konstanta CutPrecision (Slider dengan Pen/Kursor)
-    CUT_HEAD_PERFECT_TIME: float = 0.16
-    CUT_HEAD_GOOD_TIME: float = 0.34
-    CUT_FOLLOW_RADIUS_NORM: float = 0.076
 
     # Batas keamanan visual
     COMPLETION_HOLD_DURATION: float = 1.02
@@ -317,356 +305,15 @@ class ActionPuzzleController:
         self.active_session = session
         return session
 
-    def _build_stabilize_session(
-        self,
-        ability_name: str,
-        source_actor_id: str,
-        target_actor_ids: List[str],
-        count: int,
-        chaos_t: float,
-    ) -> ActionPuzzleSession:
-        nodes = [
-            PuzzleNodeState(
-                index=i,
-                target_pos=0.50,
-                nx=self.STABILIZE_ARENA_CENTER_X,
-                ny=self.STABILIZE_ARENA_CENTER_Y,
-                is_summoned=False,
-            )
-            for i in range(count)
-        ]
 
-        arena_w = 0.28 + 0.36 * (chaos_t ** 0.45)
-        arena_h = 0.30 + 0.22 * (chaos_t ** 0.45)
-        block_size = 0.058 - 0.010 * chaos_t
-        spawn_interval = 0.08 + 0.34 / (1.0 + 0.38 * (count - 1))
-        node_lifetime = 0.58 + 0.62 / (1.0 + 0.25 * (count - 1))
 
-        session = ActionPuzzleSession(
-            puzzle_type="StabilizePrecision",
-            ability_name=ability_name,
-            source_actor_id=source_actor_id,
-            target_actor_ids=target_actor_ids,
-            total_iterations=count,
-            nodes=nodes,
-            entrance_timer=0.26,
-            arena_w=arena_w,
-            arena_h=arena_h,
-            stabilize_block_nx=self.STABILIZE_ARENA_CENTER_X,
-            stabilize_block_ny=self.STABILIZE_ARENA_CENTER_Y,
-            stabilize_block_size=block_size,
-            stabilize_spawn_interval=spawn_interval,
-            stabilize_spawn_timer=spawn_interval,
-            stabilize_node_lifetime=node_lifetime,
-            stabilize_next_spawn_idx=1,
-            screen_flash_timer=0.18,
-            screen_flash_max=0.18,
-            screen_flash_color=(138, 236, 255),
-            shake_timer=0.12,
-            shake_intensity=3.0 + 1.5 * chaos_t,
-        )
-        self._summon_stabilize_node(session, nodes[0])
-        self._spawn_shockwave(
-            session,
-            self.STABILIZE_ARENA_CENTER_X,
-            self.STABILIZE_ARENA_CENTER_Y,
-            24.0,
-            195.0,
-            (118, 232, 255),
-            life=0.36,
-            width=4,
-        )
-        return session
 
-    def _build_cut_session(
-        self,
-        ability_name: str,
-        source_actor_id: str,
-        target_actor_ids: List[str],
-        count: int,
-        chaos_t: float,
-    ) -> ActionPuzzleSession:
-        slider_pts, node_ts = self._generate_cut_slider_path(count)
-        last_idx = max(0, len(slider_pts) - 1)
-        nodes = [
-            PuzzleNodeState(
-                index=i,
-                target_pos=nt,
-                nx=slider_pts[int(nt * last_idx)][0] if slider_pts else 0.50,
-                ny=slider_pts[int(nt * last_idx)][1] if slider_pts else 0.50,
-            )
-            for i, nt in enumerate(node_ts)
-        ]
-
-        path_len = sum(
-            self._aspect_dist(slider_pts[idx], slider_pts[idx - 1])
-            for idx in range(1, len(slider_pts))
-        )
-
-        head_px, head_py = slider_pts[0] if slider_pts else (0.50, 0.50)
-        target_speed = 0.42 + 0.34 * (chaos_t ** 0.75)
-        slide_dur = max(0.65, path_len / max(0.20, target_speed))
-        head_dur = 0.85 - 0.30 * (chaos_t ** 0.75)
-        follow_r = self.CUT_FOLLOW_RADIUS_NORM - 0.018 * chaos_t
-
-        # Flash awal CutPrecision dikurangi sedikit (0.12s) agar tidak terlalu menyilaukan
-        session = ActionPuzzleSession(
-            puzzle_type="CutPrecision",
-            ability_name=ability_name,
-            source_actor_id=source_actor_id,
-            target_actor_ids=target_actor_ids,
-            total_iterations=count,
-            nodes=nodes,
-            entrance_timer=0.28,
-            slider_points=slider_pts,
-            slider_node_t=node_ts,
-            slider_progress=0.0,
-            slider_duration=slide_dur,
-            slider_head_started=False,
-            slider_head_approach=0.0,
-            slider_head_duration=head_dur,
-            slider_follow_radius=follow_r,
-            pointer_nx=head_px,
-            pointer_ny=head_py,
-            screen_flash_timer=0.12,
-            screen_flash_max=0.12,
-            screen_flash_color=(245, 216, 132),
-            shake_timer=0.12,
-            shake_intensity=3.2 + 1.5 * chaos_t,
-        )
-        self._spawn_shockwave(session, head_px, head_py, 24.0, 185.0, (118, 226, 255), life=0.36, width=4)
-        return session
-
-    def _build_direct_session(
-        self,
-        ability_name: str,
-        source_actor_id: str,
-        target_actor_ids: List[str],
-        count: int,
-    ) -> ActionPuzzleSession:
-        nodes = [PuzzleNodeState(index=i, target_pos=1.0, nx=0.50, ny=0.47) for i in range(count)]
-        session = ActionPuzzleSession(
-            puzzle_type="DirectPrecision",
-            ability_name=ability_name,
-            source_actor_id=source_actor_id,
-            target_actor_ids=target_actor_ids,
-            total_iterations=count,
-            nodes=nodes,
-            entrance_timer=0.30,
-            ring_progress=0.0,
-            ring_cycle_duration=3.0 / count,
-            screen_flash_timer=0.18,
-            screen_flash_max=0.18,
-            screen_flash_color=(255, 226, 138),
-            shake_timer=0.12,
-            shake_intensity=3.2,
-        )
-        self._spawn_shockwave(session, 0.50, 0.47, 26.0, 195.0, (255, 224, 112), life=0.36, width=4)
-        return session
-
-    def _build_line_session(
-        self,
-        ability_name: str,
-        source_actor_id: str,
-        target_actor_ids: List[str],
-        count: int,
-    ) -> ActionPuzzleSession:
-        if count == 1:
-            positions = [0.58]
-        else:
-            step = (0.88 - 0.25) / float(count - 1)
-            positions = [0.25 + i * step for i in range(count)]
-
-        nodes = [
-            PuzzleNodeState(index=i, target_pos=pos, nx=0.16 + pos * 0.68, ny=0.50)
-            for i, pos in enumerate(positions)
-        ]
-        sweep_dur = (0.88 + count * 0.88) / count * 1.1
-
-        session = ActionPuzzleSession(
-            puzzle_type="LinePrecision",
-            ability_name=ability_name,
-            source_actor_id=source_actor_id,
-            target_actor_ids=target_actor_ids,
-            total_iterations=count,
-            nodes=nodes,
-            entrance_timer=0.26,
-            cursor=0.0,
-            sweep_duration=sweep_dur,
-            screen_flash_timer=0.18,
-            screen_flash_max=0.18,
-            screen_flash_color=(255, 226, 138),
-            shake_timer=0.12,
-            shake_intensity=4.2,
-        )
-        self._spawn_shockwave(session, 0.50, 0.50, 24.0, 200.0, (255, 224, 112), life=0.36, width=4)
-        return session
 
     # ==========================================================================
     # PATH & NODE GENERATORS
     # ==========================================================================
-    def _summon_stabilize_node(self, session: ActionPuzzleSession, node: PuzzleNodeState):
-        """Memunculkan Target Node pada posisi acak yang adil di dalam area kotak terbuka."""
-        half_ny = self.STABILIZE_NODE_RADIUS_NORM + 0.016
-        half_nx = half_ny * self.INV_ASPECT_RATIO
 
-        min_x = self.STABILIZE_ARENA_CENTER_X - session.arena_w * 0.5 + half_nx
-        max_x = self.STABILIZE_ARENA_CENTER_X + session.arena_w * 0.5 - half_nx
-        min_y = self.STABILIZE_ARENA_CENTER_Y - session.arena_h * 0.5 + half_ny
-        max_y = self.STABILIZE_ARENA_CENTER_Y + session.arena_h * 0.5 - half_ny
 
-        if max_x <= min_x:
-            min_x = max_x = self.STABILIZE_ARENA_CENTER_X
-        if max_y <= min_y:
-            min_y = max_y = self.STABILIZE_ARENA_CENTER_Y
-
-        prev_pt = (
-            (session.nodes[node.index - 1].nx, session.nodes[node.index - 1].ny)
-            if node.index > 0
-            else (session.stabilize_block_nx, session.stabilize_block_ny)
-        )
-
-        min_sep = min(session.arena_h * 0.42, 0.13)
-        best_x = self._rng.uniform(min_x, max_x)
-        best_y = self._rng.uniform(min_y, max_y)
-
-        for _ in range(12):
-            cx = self._rng.uniform(min_x, max_x)
-            cy = self._rng.uniform(min_y, max_y)
-            d_block = self._aspect_dist((cx, cy), (session.stabilize_block_nx, session.stabilize_block_ny))
-            d_prev = self._aspect_dist((cx, cy), prev_pt)
-            if d_block >= min_sep and d_prev >= min_sep * 0.85:
-                best_x, best_y = cx, cy
-                break
-
-        node.nx = best_x
-        node.ny = best_y
-        node.is_summoned = True
-        node.fade_max = session.stabilize_node_lifetime
-        node.fade_timer = session.stabilize_node_lifetime
-
-        self._spawn_shockwave(session, best_x, best_y, 8.0, 48.0, (138, 236, 255), life=0.26, width=3)
-        self._play_sfx("NodeHit", nx=best_x, volume_scale=0.32, cooldown_ms=45, pitch_semitones=4.0, pitch_jitter=0.6)
-
-    def _generate_cut_slider_path(self, count: int) -> Tuple[List[Tuple[float, float]], List[float]]:
-        """Menghasilkan lintasan slider Catmull-Rom dengan panjang busur seragam."""
-        if count == 1:
-            return [(0.50, 0.50)] * 32, [0.0]
-
-        chaos_t = self._chaos_factor(count)
-        bends = min(11, max(2, count + int(chaos_t * 3)))
-
-        min_x, max_x = 0.28 - 0.10 * chaos_t, 0.72 + 0.10 * chaos_t
-        min_y, max_y = 0.40 - 0.08 * chaos_t, 0.60 + 0.08 * chaos_t
-
-        heading = (
-            self._rng.choice([0.0, math.pi]) + self._rng.uniform(-0.45, 0.45)
-            if chaos_t < 0.25
-            else self._rng.uniform(0.0, math.tau)
-        )
-
-        ctrl: List[Tuple[float, float]] = [
-            (self._rng.uniform(min_x + 0.06, max_x - 0.06), self._rng.uniform(min_y + 0.04, max_y - 0.04))
-        ]
-
-        min_turn = math.radians(28.0 + 42.0 * chaos_t)
-        max_turn = math.radians(65.0 + 95.0 * chaos_t)
-        turn_sign = self._rng.choice([-1.0, 1.0])
-        base_step = 0.22 + 0.16 * chaos_t
-
-        for _ in range(bends):
-            if self._rng.random() < (0.45 + 0.40 * chaos_t):
-                turn_sign *= -1.0
-
-            heading += turn_sign * self._rng.uniform(min_turn, max_turn)
-            step_len = base_step * self._rng.uniform(0.65, 1.25)
-            cur_x, cur_y = ctrl[-1]
-
-            nx = cur_x + (math.cos(heading) * step_len) * self.INV_ASPECT_RATIO
-            ny = cur_y + math.sin(heading) * step_len
-
-            if not (min_x <= nx <= max_x and min_y <= ny <= max_y):
-                to_center = math.atan2(0.50 - cur_y, (0.50 - cur_x) * self.ASPECT_RATIO)
-                heading = to_center + self._rng.uniform(-0.65, 0.65)
-                nx = max(min_x, min(max_x, cur_x + (math.cos(heading) * step_len) * self.INV_ASPECT_RATIO))
-                ny = max(min_y, min(max_y, cur_y + math.sin(heading) * step_len))
-
-            for _ in range(6):
-                if all(self._aspect_dist((nx, ny), prev) >= 0.09 for prev in ctrl[-2:]):
-                    break
-                heading += turn_sign * math.radians(55.0)
-                nx = max(min_x, min(max_x, cur_x + (math.cos(heading) * step_len) * self.INV_ASPECT_RATIO))
-                ny = max(min_y, min(max_y, cur_y + math.sin(heading) * step_len))
-
-            ctrl.append((nx, ny))
-
-        # Catmull-Rom Spline Interpolation
-        raw_pts: List[Tuple[float, float]] = []
-        padded = [ctrl[0], *ctrl, ctrl[-1]]
-        samples_per_seg = 44
-        inv_samples = 1.0 / float(samples_per_seg)
-
-        for s in range(len(ctrl) - 1):
-            p0, p1, p2, p3 = padded[s], padded[s + 1], padded[s + 2], padded[s + 3]
-            for k in range(samples_per_seg):
-                t = k * inv_samples
-                t2 = t * t
-                t3 = t2 * t
-                x = 0.5 * (
-                    (2.0 * p1[0])
-                    + (-p0[0] + p2[0]) * t
-                    + (2.0 * p0[0] - 5.0 * p1[0] + 4.0 * p2[0] - p3[0]) * t2
-                    + (-p0[0] + 3.0 * p1[0] - 3.0 * p2[0] + p3[0]) * t3
-                )
-                y = 0.5 * (
-                    (2.0 * p1[1])
-                    + (-p0[1] + p2[1]) * t
-                    + (2.0 * p0[1] - 5.0 * p1[1] + 4.0 * p2[1] - p3[1]) * t2
-                    + (-p0[1] + 3.0 * p1[1] - 3.0 * p2[1] + p3[1]) * t3
-                )
-                raw_pts.append((max(min_x, min(max_x, x)), max(min_y, min(max_y, y))))
-        raw_pts.append(ctrl[-1])
-
-        # Arc-length resampling untuk kecepatan bola slider yang konstan
-        cum_dist = [0.0]
-        for i in range(1, len(raw_pts)):
-            cum_dist.append(cum_dist[-1] + self._aspect_dist(raw_pts[i], raw_pts[i - 1]))
-
-        total_len = max(1e-5, cum_dist[-1])
-        target_samples = 180
-        uniform_pts: List[Tuple[float, float]] = []
-        j = 0
-        for i in range(target_samples + 1):
-            d = (i / float(target_samples)) * total_len
-            while j < len(cum_dist) - 2 and cum_dist[j + 1] < d:
-                j += 1
-            seg_len = max(1e-6, cum_dist[j + 1] - cum_dist[j])
-            alpha = max(0.0, min(1.0, (d - cum_dist[j]) / seg_len))
-            ux = raw_pts[j][0] + (raw_pts[j + 1][0] - raw_pts[j][0]) * alpha
-            uy = raw_pts[j][1] + (raw_pts[j + 1][1] - raw_pts[j][1]) * alpha
-            uniform_pts.append((ux, uy))
-
-        node_t = [i / float(count - 1) for i in range(count)]
-        return uniform_pts, node_t
-
-    @staticmethod
-    def sample_slider_point(session: ActionPuzzleSession, t: float) -> Tuple[float, float]:
-        pts = session.slider_points
-        if not pts:
-            return (0.50, 0.50)
-        clamped = max(0.0, min(1.0, float(t)))
-        idx_f = clamped * (len(pts) - 1)
-        i0 = int(idx_f)
-        i1 = min(len(pts) - 1, i0 + 1)
-        frac = idx_f - i0
-        return (
-            pts[i0][0] + (pts[i1][0] - pts[i0][0]) * frac,
-            pts[i0][1] + (pts[i1][1] - pts[i0][1]) * frac,
-        )
-
-    def get_current_ring_scale(self, session: ActionPuzzleSession) -> float:
-        prog = max(0.0, min(1.0, session.ring_progress))
-        return self.RING_START_SCALE + (self.RING_END_SCALE - self.RING_START_SCALE) * prog
 
     # ==========================================================================
     # INPUT POLLING & SUBMISSION
@@ -723,29 +370,6 @@ class ActionPuzzleController:
 
         return holding, just_pressed
 
-    def _trigger_cut_head(self, session: ActionPuzzleSession) -> Optional[str]:
-        if session.slider_head_started or session.active_node_idx >= len(session.nodes):
-            return None
-
-        node = session.nodes[0]
-        head_pt = self.sample_slider_point(session, 0.0)
-        time_err = abs(session.slider_head_approach - 1.0)
-        dist_err = self._aspect_dist((session.pointer_nx, session.pointer_ny), head_pt)
-
-        match True:
-            case _ if dist_err > session.slider_follow_radius * 1.45:
-                grade = PuzzleHitGrade.MISS
-            case _ if time_err <= self.CUT_HEAD_PERFECT_TIME and dist_err <= session.slider_follow_radius * 0.95:
-                grade = PuzzleHitGrade.PERFECT
-            case _ if time_err <= self.CUT_HEAD_GOOD_TIME:
-                grade = PuzzleHitGrade.GOOD
-            case _:
-                grade = PuzzleHitGrade.MISS
-
-        session.slider_head_started = True
-        session.slider_progress = 0.0
-        self._resolve_node(session, node, grade, accuracy_error=max(time_err, dist_err))
-        return grade
 
     def submit_input(self) -> Optional[str]:
         """Dipanggil saat pemain menekan SPACE / LMB selama Action Puzzle aktif."""
@@ -832,135 +456,9 @@ class ActionPuzzleController:
                 sl.life -= safe_dt
             session.slashes[:] = [sl for sl in session.slashes if sl.life > 0.0]
 
-    def _update_stabilize_precision(self, session: ActionPuzzleSession, safe_dt: float):
-        if session.active_node_idx >= len(session.nodes):
-            return
 
-        block_half_ny = session.stabilize_block_size * 0.5
-        block_half_nx = block_half_ny * self.INV_ASPECT_RATIO
 
-        min_bx = self.STABILIZE_ARENA_CENTER_X - session.arena_w * 0.5 + block_half_nx
-        max_bx = self.STABILIZE_ARENA_CENTER_X + session.arena_w * 0.5 - block_half_nx
-        min_by = self.STABILIZE_ARENA_CENTER_Y - session.arena_h * 0.5 + block_half_ny
-        max_by = self.STABILIZE_ARENA_CENTER_Y + session.arena_h * 0.5 - block_half_ny
 
-        session.stabilize_block_nx = max(min_bx, min(max_bx, session.pointer_nx))
-        session.stabilize_block_ny = max(min_by, min(max_by, session.pointer_ny))
-
-        if session.stabilize_next_spawn_idx < len(session.nodes):
-            session.stabilize_spawn_timer -= safe_dt
-            if session.stabilize_spawn_timer <= 0.0:
-                self._summon_stabilize_node(session, session.nodes[session.stabilize_next_spawn_idx])
-                session.stabilize_next_spawn_idx += 1
-                session.stabilize_spawn_timer += session.stabilize_spawn_interval
-
-        node_half_ny = self.STABILIZE_NODE_RADIUS_NORM
-        catch_dx = block_half_nx + node_half_ny * self.INV_ASPECT_RATIO
-        catch_dy = block_half_ny + node_half_ny
-
-        for node in session.nodes:
-            if session.is_complete:
-                break
-            if not node.is_summoned or node.status != "pending":
-                continue
-
-            node.fade_timer -= safe_dt
-            caught = (
-                abs(session.stabilize_block_nx - node.nx) <= catch_dx
-                and abs(session.stabilize_block_ny - node.ny) <= catch_dy
-            )
-
-            if caught and node.fade_timer > 0.0:
-                life_ratio = max(0.0, min(1.0, node.fade_timer / max(0.001, node.fade_max)))
-                grade = (
-                    PuzzleHitGrade.PERFECT
-                    if life_ratio >= self.STABILIZE_PERFECT_RATIO
-                    else PuzzleHitGrade.GOOD
-                )
-                session.stabilize_catch_flash = 0.16
-                self._resolve_node(session, node, grade, accuracy_error=1.0 - life_ratio)
-            elif node.fade_timer <= 0.0:
-                self._resolve_node(session, node, PuzzleHitGrade.MISS, accuracy_error=1.0)
-
-    def _update_cut_precision(self, session: ActionPuzzleSession, safe_dt: float, holding: bool, just_pressed: bool):
-        if session.active_node_idx >= len(session.nodes):
-            return
-
-        if not session.slider_head_started:
-            session.slider_head_approach += safe_dt / max(0.45, session.slider_head_duration)
-            if just_pressed:
-                session.input_flash_timer = 0.16
-                self._trigger_cut_head(session)
-            elif session.slider_head_approach >= 1.35:
-                session.slider_head_started = True
-                session.slider_progress = 0.0
-                self._resolve_node(session, session.nodes[0], PuzzleHitGrade.MISS, accuracy_error=1.0)
-            return
-
-        session.slider_progress += safe_dt / max(0.55, session.slider_duration)
-        ball_pt = self.sample_slider_point(session, session.slider_progress)
-        dist = self._aspect_dist((session.pointer_nx, session.pointer_ny), ball_pt)
-        is_tracking = holding and (dist <= session.slider_follow_radius * 1.25)
-        session.slider_tracking_active = is_tracking
-
-        if is_tracking:
-            session.slider_spark_timer -= safe_dt
-            if session.slider_spark_timer <= 0.0 and len(session.particles) < self.MAX_ACTIVE_PARTICLES:
-                session.slider_spark_timer = 0.048
-                ang = self._rng.uniform(0.0, math.tau)
-                spd = self._rng.uniform(0.05, 0.16)
-                session.particles.append(
-                    PuzzleParticle(
-                        nx=ball_pt[0],
-                        ny=ball_pt[1],
-                        vx=math.cos(ang) * spd,
-                        vy=math.sin(ang) * spd,
-                        size=self._rng.uniform(3.5, 6.2),
-                        color=(255, 232, 128) if dist <= session.slider_follow_radius * 0.72 else (118, 232, 255),
-                        life=0.26,
-                        max_life=0.26,
-                        gravity=0.18,
-                        shape="spark",
-                    )
-                )
-
-        while session.active_node_idx < len(session.nodes):
-            idx = session.active_node_idx
-            target_t = session.slider_node_t[idx] if idx < len(session.slider_node_t) else 1.0
-            if session.slider_progress < target_t:
-                break
-
-            node = session.nodes[idx]
-            tick_pt = self.sample_slider_point(session, target_t)
-            node.nx, node.ny = tick_pt
-            tick_dist = self._aspect_dist((session.pointer_nx, session.pointer_ny), tick_pt)
-
-            match True:
-                case _ if holding and tick_dist <= session.slider_follow_radius * 0.75:
-                    grade = PuzzleHitGrade.PERFECT
-                case _ if holding and tick_dist <= session.slider_follow_radius * 1.28:
-                    grade = PuzzleHitGrade.GOOD
-                case _:
-                    grade = PuzzleHitGrade.MISS
-
-            self._resolve_node(session, node, grade, accuracy_error=tick_dist)
-
-    def _update_direct_precision(self, session: ActionPuzzleSession, safe_dt: float):
-        session.ring_progress += safe_dt / max(0.15, session.ring_cycle_duration)
-        if session.ring_progress >= 1.0 and session.active_node_idx < len(session.nodes):
-            self._resolve_node(session, session.nodes[session.active_node_idx], PuzzleHitGrade.MISS, accuracy_error=1.0)
-
-    def _update_line_precision(self, session: ActionPuzzleSession, safe_dt: float):
-        session.cursor += safe_dt / max(0.25, session.sweep_duration)
-        while session.active_node_idx < len(session.nodes):
-            node = session.nodes[session.active_node_idx]
-            if session.cursor <= node.target_pos + self.LINE_GOOD_WINDOW:
-                break
-            self._resolve_node(session, node, PuzzleHitGrade.MISS, accuracy_error=1.0)
-
-        if session.cursor >= 1.0 and not session.is_complete:
-            while session.active_node_idx < len(session.nodes):
-                self._resolve_node(session, session.nodes[session.active_node_idx], PuzzleHitGrade.MISS, accuracy_error=1.0)
 
     def update(self, dt: float) -> bool:
         """Mengembalikan True selama sesi puzzle masih berjalan."""

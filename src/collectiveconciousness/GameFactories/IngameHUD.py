@@ -72,19 +72,39 @@ class IngameHUD:
         self._dirty = False
         return was_dirty
 
-    def is_point_over_hud(self, pos: Tuple[int, int], is_paused: bool = False) -> bool:
+    def get_hover_signature(
+        self, pos: Tuple[int, int], is_paused: bool = False
+    ) -> Tuple[Tuple[str, object], ...]:
+        hovered: List[Tuple[str, object]] = []
         if is_paused:
-            return self.resume_btn_rect.collidepoint(pos) or self.abort_btn_rect.collidepoint(pos)
-        if (
-            self.pause_btn_rect.collidepoint(pos)
-            or self.end_turn_rect.collidepoint(pos)
-            or self.tarot_card_rect.collidepoint(pos)
-            or self.unit_panel_rect.collidepoint(pos)
-        ):
-            return True
-        return any(r.collidepoint(pos) for _, r in self.ability_rects) or any(
-            r.collidepoint(pos) for _, r in self.unit_plate_rects
+            if self.resume_btn_rect.collidepoint(pos):
+                hovered.append(("resume", None))
+            if self.abort_btn_rect.collidepoint(pos):
+                hovered.append(("abort", None))
+            return tuple(hovered)
+
+        if self.pause_btn_rect.collidepoint(pos):
+            hovered.append(("pause", None))
+        if self.end_turn_rect.collidepoint(pos):
+            hovered.append(("end_turn", None))
+        if self.tarot_card_rect.collidepoint(pos):
+            hovered.append(("tarot_main", None))
+        if self.unit_panel_rect.collidepoint(pos):
+            hovered.append(("unit_panel", None))
+        hovered.extend(
+            ("ability", ability_idx)
+            for ability_idx, rect in self.ability_rects
+            if rect.collidepoint(pos)
         )
+        hovered.extend(
+            ("unit_plate", actor_id)
+            for actor_id, rect in self.unit_plate_rects
+            if rect.collidepoint(pos)
+        )
+        return tuple(hovered)
+
+    def is_point_over_hud(self, pos: Tuple[int, int], is_paused: bool = False) -> bool:
+        return bool(self.get_hover_signature(pos, is_paused=is_paused))
 
     def trigger_unit_panel_shake(self, actor_id: str, intensity: float):
         self.unit_stats_hud.trigger_shake(actor_id, intensity)

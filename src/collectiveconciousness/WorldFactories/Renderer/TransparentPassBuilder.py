@@ -7,6 +7,7 @@ from ..WorldConstruct import FastTrigLUT, StageActor, StageProp, WorldConstruct
 
 BatchDrawFn = Callable[[bytes, Optional[Any], Optional[Any]], None]
 TexLookupFn = Callable[[Optional[str]], Optional[Any]]
+CachedGeometryDrawFn = Callable[[str, bytes], None]
 
 _DEFAULT_UVS = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
 _UNIT_CIRCLE_CACHE: Dict[int, Tuple[Tuple[float, float], ...]] = {}
@@ -391,6 +392,7 @@ def render_transparent_billboards(
     get_sprite_tex: TexLookupFn,
     scene_prog: Any,
     max_particles: int = 72,
+    draw_cached_geometry: Optional[CachedGeometryDrawFn] = None,
 ):
     atmo = world.atmosphere if isinstance(world.atmosphere, dict) else {}
     arch = atmo.get("Architecture") if isinstance(atmo.get("Architecture"), dict) else {}
@@ -399,7 +401,10 @@ def render_transparent_billboards(
 
     static_ground = _get_cached_static_ground_bytes(world)
     if static_ground:
-        draw_batch(static_ground, None, None)
+        if draw_cached_geometry is None:
+            draw_batch(static_ground, None, None)
+        else:
+            draw_cached_geometry("ground", static_ground)
 
     ground_verts: List[float] = []
     for prop in world.props:
@@ -468,7 +473,10 @@ def render_transparent_billboards(
     # Pre-baked GPU transparent props (banners, chandeliers, foliage, brazier flames) in 1 single upload
     cached_props_raw = _get_cached_transparent_props_bytes(world)
     if cached_props_raw:
-        draw_batch(cached_props_raw, None, None)
+        if draw_cached_geometry is None:
+            draw_batch(cached_props_raw, None, None)
+        else:
+            draw_cached_geometry("transparent_props", cached_props_raw)
 
     render_items: List[Tuple[float, int, Any]] = []
     for trig in world.triggers:

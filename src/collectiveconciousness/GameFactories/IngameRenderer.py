@@ -55,7 +55,7 @@ class IngameRenderer(BaseRendererGroup):
         self._pending_switch_timer: float = 0.0
         self._hud_dirty: bool = True
         self._last_hud_snapshot: Optional[Tuple[Any, ...]] = None
-        self._was_hovering_hud: bool = False
+        self._last_hud_hover_signature: Tuple[Any, ...] = ()
 
     @property
     def chrome_hud(self) -> Optional[Any]:
@@ -82,9 +82,13 @@ class IngameRenderer(BaseRendererGroup):
         self._hud_dirty = True
         self.hud.mark_dirty(anim_duration=anim_duration)
 
+    def is_gl_puzzle_active(self) -> bool:
+        return self.mechanic.is_puzzle_active() and bool(
+            self.world_renderer.is_moderngl_active or get_gl_renderer() is not None
+        )
+
     def _build_hud_snapshot(self) -> Tuple[Any, ...]:
         world = self.world_renderer.world
-        cam = self.world_renderer.camera
         ts = self.mechanic.state.target_selection
         actor_states = tuple(
             (
@@ -95,30 +99,35 @@ class IngameRenderer(BaseRendererGroup):
             for a in world.actors
         )
         return (
-            world.mode, world.selected_actor_id, world.hovered_actor_id,
+            world.mode, world.selected_actor_id,
             self.turn_number, self.phase_label, self.is_paused,
             self.hud.selected_ability_idx, ts.is_selecting, ts.source_actor_id,
             tuple(ts.selected_target_ids), self.mechanic.state.active_step is not None,
-            round(float(cam.x), 3), round(float(cam.y), 3), round(float(cam.z), 3),
-            round(float(getattr(cam, "shake_x", 0.0)), 3), round(float(getattr(cam, "shake_y", 0.0)), 3),
             actor_states,
         )
 
     def consume_dirty(self) -> bool:
         hud_sub_dirty = self.hud.consume_dirty()
+        gl_hud_active = bool(
+            self.world_renderer.is_moderngl_active or get_gl_renderer() is not None
+        )
+        puzzle_active = self.mechanic.is_puzzle_active()
         if (
-            self.world_renderer.is_moderngl_active
-            or get_gl_renderer() is not None
-            or self.world_renderer.is_combat_entering
+            self.world_renderer.is_combat_entering
             or self._caution_active
             or self._phase_announce_active
-            or self.mechanic.is_puzzle_active()
-            or self.feel.has_active_shakes
-            or bool(self.mechanic.state.feedback_events)
+            or (puzzle_active and not gl_hud_active)
+            or (self.feel.has_active_shakes and not (puzzle_active and gl_hud_active))
+            or (bool(self.mechanic.state.feedback_events) and not gl_hud_active)
         ):
             self._hud_dirty = False
             self._last_hud_snapshot = None
             return True
+
+        if puzzle_active and gl_hud_active:
+            self._hud_dirty = False
+            self._last_hud_snapshot = None
+            return False
 
         snap = self._build_hud_snapshot()
         state_changed = snap != self._last_hud_snapshot
@@ -407,7 +416,8 @@ class IngameRenderer(BaseRendererGroup):
     def _handle_keydown(self, event: pygame.event.Event) -> bool:
         world = self.world_renderer.world
         ts = self.mechanic.state.target_selection
-        self.mark_hud_dirty(anim_duration=0.20)
+        if not self.mechanic.is_puzzle_active():
+            self.mark_hud_dirty(anim_duration=0.20)
 
         if event.key == pygame.K_ESCAPE:
             if not self.is_paused and self.mechanic.cancel_target_selection():
@@ -481,7 +491,8 @@ class IngameRenderer(BaseRendererGroup):
     def _handle_left_click(self, pos: Tuple[int, int]) -> bool:
         world = self.world_renderer.world
         ts = self.mechanic.state.target_selection
-        self.mark_hud_dirty(anim_duration=0.25)
+        if not self.mechanic.is_puzzle_active():
+            self.mark_hud_dirty(anim_duration=0.25)
 
         if self.is_paused:
             chrome = self.chrome_hud
@@ -580,10 +591,11 @@ class IngameRenderer(BaseRendererGroup):
                 return True
 
         if event.type == pygame.MOUSEMOTION:
-            hovering_now = self.hud.is_point_over_hud(event.pos, is_paused=self.is_paused)
-            if hovering_now or self._was_hovering_hud:
-                self.mark_hud_dirty(anim_duration=0.18)
-            self._was_hovering_hud = hovering_now
+            if not self.mechanic.is_puzzle_active():
+                hover_signature = self.hud.get_hover_signature(event.pos, is_paused=self.is_paused)
+                if hover_signature != self._last_hud_hover_signature:
+                    self._last_hud_hover_signature = hover_signature
+                    self.mark_hud_dirty()
 
         if self._caution_active:
             if self._caution_elapsed >= 0.55 and (
@@ -597,7 +609,8 @@ class IngameRenderer(BaseRendererGroup):
             return True
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
-            self.mark_hud_dirty(anim_duration=0.20)
+            if not self.mechanic.is_puzzle_active():
+                self.mark_hud_dirty(anim_duration=0.20)
             if not self.is_paused and self.mechanic.cancel_target_selection():
                 self._play_action_sfx(True)
                 return True

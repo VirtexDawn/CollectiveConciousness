@@ -64,6 +64,7 @@ class GLDioramaPipeline:
         self._static_scene_vao: Any = None
         self._static_shadow_vao: Any = None
         self._static_vert_count: int = 0
+        self._cached_geometry_batches: Dict[str, Tuple[bytes, Any, Any]] = {}
         self._stream_vbo: Any = None
         self._stream_vbo_capacity: int = 0
         self._stream_vbo_offset: int = 0
@@ -248,6 +249,7 @@ class GLDioramaPipeline:
                 self._post_size = (0, 0)
                 self._tex_cache.clear()
                 self._release_static_buffers()
+                self._cached_geometry_batches.clear()
                 self._stream_vbo = None
                 self._scene_stream_vao = None
                 self._shadow_stream_vao = None
@@ -400,6 +402,40 @@ class GLDioramaPipeline:
         if vao is not None:
             vao.render(moderngl.TRIANGLES, vertices=self._static_vert_count)
 
+    def _draw_cached_geometry(self, cache_key: str, raw_bytes: bytes):
+        if not raw_bytes or self._gl_ctx is None:
+            return
+        cached = self._cached_geometry_batches.get(cache_key)
+        if cached is None or raw_bytes is not cached[0]:
+            if cached is not None:
+                for resource in (cached[2], cached[1]):
+                    if resource is not None:
+                        try:
+                            resource.release()
+                        except Exception:
+                            pass
+            vbo = self._gl_ctx.buffer(raw_bytes)
+            fmt = [
+                (
+                    vbo,
+                    "3f 2f 3f 4f 1f",
+                    "in_pos",
+                    "in_uv",
+                    "in_normal",
+                    "in_color",
+                    "in_mat_type",
+                )
+            ]
+            vao = self._gl_ctx.vertex_array(self._scene_prog, fmt, skip_errors=True)
+            self._cached_geometry_batches[cache_key] = (raw_bytes, vbo, vao)
+            cached = self._cached_geometry_batches[cache_key]
+        if self._white_tex is not None:
+            self._white_tex.use(location=0)
+            self._set_uniform(self._scene_prog, "u_tex", 0)
+        if cached[2] is not None:
+            vertices = len(raw_bytes) // _VERTEX_STRIDE_BYTES
+            cached[2].render(moderngl.TRIANGLES, vertices=vertices)
+
     def _get_packed_mvp(self, camera: Camera25D, aspect: float) -> bytes:
         if hasattr(camera, "_get_view_proj_tuple"):
             vp_tuple = camera._get_view_proj_tuple(aspect)
@@ -537,7 +573,14 @@ class GLDioramaPipeline:
         self._draw_static_world(is_shadow=False)
         self.draw_batch(dynamic_opaque, tex=None)
         self._gl_ctx.depth_mask = False
-        render_transparent_billboards(world, elapsed, self.draw_batch, self.get_sprite_texture, self._scene_prog)
+        render_transparent_billboards(
+            world,
+            elapsed,
+            self.draw_batch,
+            self.get_sprite_texture,
+            self._scene_prog,
+            draw_cached_geometry=self._draw_cached_geometry,
+        )
         self._gl_ctx.depth_mask = True
 
         post_w, post_h = self._post_size

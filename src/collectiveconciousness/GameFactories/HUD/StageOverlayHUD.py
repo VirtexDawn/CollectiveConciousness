@@ -8,6 +8,7 @@ from ...Factories.UIFactory import (
     PALETTE,
     RenderCache,
     draw_corner_brackets,
+    gl_draw_corner_brackets,
     get_gl_renderer,
 )
 from ...WorldFactories.Camera25D import Camera25D
@@ -487,13 +488,23 @@ class StageOverlayHUD:
                 pulse_pad = int(6 + math.sin(t_now * 7.5) * 3.0) if is_chosen_target else 4
                 ret_rect = plate_rect.inflate(pulse_pad * 2, pulse_pad * 2)
                 ret_col = (255, 228, 96) if is_chosen_target else (236, 98, 86)
-                draw_corner_brackets(
-                    surf,
-                    ret_rect,
-                    ret_col,
-                    length=11 if is_chosen_target else 8,
-                    thickness=3 if is_chosen_target else 2,
-                )
+                bracket_length = 11 if is_chosen_target else 8
+                bracket_thickness = 3 if is_chosen_target else 2
+                if gl is not None:
+                    gl_draw_corner_brackets(
+                        ret_rect,
+                        ret_col,
+                        length=bracket_length,
+                        thickness=bracket_thickness,
+                    )
+                else:
+                    draw_corner_brackets(
+                        surf,
+                        ret_rect,
+                        ret_col,
+                        length=bracket_length,
+                        thickness=bracket_thickness,
+                    )
                 if is_chosen_target:
                     tag_s = RenderCache.text("TARGET", size=11, color=(255, 236, 128), bold=True)
                     tx_lbl = ret_rect.centerx - tag_s.get_width() // 2
