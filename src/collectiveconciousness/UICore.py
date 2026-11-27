@@ -5,14 +5,17 @@ from typing import Optional, Tuple, Dict, List, Any
 from .MusicManager import MusicManager, get_music_manager, shutdown_soloud_engine
 from .SFXManager import SFXManager, get_sfx_manager
 from .Factories.UIFactory import (
+    PALETTE,
     AssetCache,
     RenderCache,
     TweenEngine,
+    draw_corner_brackets,
+    draw_diamond_pip,
     resolve_portrait_path,
     bind_gl_renderer,
 )
 from .Factories.Loading import LoadingFactory, LoadingTask
-from .Factories.TweenService import TweenService
+from .Factories.TweenService import TweenService, TweenInfo, EasingStyle, EasingDirection
 from .Factories.PageManager import (
     AppContext,
     PageManager,
@@ -60,6 +63,139 @@ def _parse_int(val: Any, default: int = 0) -> int:
         return int(val)
     except (TypeError, ValueError):
         return default
+
+
+class _EpilepsyWarningScreen:
+    """Layar peringatan fotosensitivitas 6 detik sebelum urutan boot intro dimulai."""
+
+    WARNING_BODY: str = (
+        "A very small percentage of individuals may experience epileptic seizures or "
+        "blackouts when exposed to certain light patterns, flashing lights, or high-contrast "
+        "visual effects.\n\n"
+        "If you or anyone in your family has an epileptic condition or has had seizures of "
+        "any kind, consult your physician before playing. Immediately discontinue use and "
+        "consult a doctor if you experience dizziness, altered vision, eye or muscle twitches, "
+        "disorientation, or any involuntary movement."
+    )
+
+    def __init__(self, duration: float = 6.0, on_complete: Optional[Any] = None):
+        self.duration: float = max(1.0, float(duration))
+        self.elapsed: float = 0.0
+        self.alpha: float = 0.0
+        self.is_active: bool = True
+        self._on_complete = on_complete
+        self._fade_out_started: bool = False
+
+        # Animasi fade-in lembut via TweenService (bebas kedipan mendadak)
+        TweenService.TweenValue(
+            0.0,
+            1.0,
+            setter=self._set_alpha,
+            tween_info=TweenInfo.new(0.65, EasingStyle.Quad, EasingDirection.Out),
+            name="epilepsy_warning_fade",
+        )
+
+    def _set_alpha(self, val: float):
+        self.alpha = max(0.0, min(1.0, float(val)))
+
+    def update(self, dt: float):
+        if not self.is_active:
+            return
+
+        self.elapsed += max(0.0, float(dt))
+        fade_out_dur = 0.80
+        if not self._fade_out_started and self.elapsed >= (self.duration - fade_out_dur):
+            self._fade_out_started = True
+            TweenService.TweenValue(
+                self.alpha,
+                0.0,
+                setter=self._set_alpha,
+                tween_info=TweenInfo.new(fade_out_dur, EasingStyle.Quad, EasingDirection.In),
+                name="epilepsy_warning_fade",
+            )
+
+        if self.elapsed >= self.duration:
+            self.is_active = False
+            self.alpha = 0.0
+            if callable(self._on_complete):
+                self._on_complete()
+
+    def draw(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        if not self.is_active or self.alpha <= 0.005:
+            return
+
+        w, h = bounds
+        panel_w = min(820, max(540, int(w * 0.56)))
+        panel_h = min(430, max(320, int(h * 0.48)))
+
+        canvas = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+        panel_rect = pygame.Rect(0, 0, panel_w, panel_h)
+
+        # Panel latar obsidian tenang dengan bingkai emas antik
+        canvas.blit(
+            RenderCache.box(
+                panel_w,
+                panel_h,
+                PALETTE["glass_panel"],
+                border=PALETTE["border_subtle"],
+                border_w=1,
+                radius=4,
+                top_highlight=True,
+            ),
+            (0, 0),
+        )
+        draw_corner_brackets(canvas, panel_rect.inflate(-10, -10), color=PALETTE["accent_gold"], length=12, thickness=2)
+
+        cx = panel_w // 2
+        draw_diamond_pip(canvas, cx, 36, radius=7, fill=PALETTE["card_bg"], border=PALETTE["accent_gold"], active=True)
+
+        kicker = RenderCache.text(
+            "HEALTH & SAFETY ADVISORY",
+            size=11,
+            color=PALETTE["accent_gold"],
+            bold=True,
+        )
+        canvas.blit(kicker, (cx - kicker.get_width() // 2, 54))
+
+        title = RenderCache.text(
+            "PHOTOSENSITIVITY & EPILEPSY WARNING",
+            size=22,
+            color=PALETTE["text_primary"],
+            bold=True,
+            max_width=panel_w - 64,
+        )
+        canvas.blit(title, (cx - title.get_width() // 2, 76))
+
+        div_y = 114
+        pygame.draw.line(canvas, PALETTE["border_subtle"], (56, div_y), (panel_w - 56, div_y), 1)
+        draw_diamond_pip(canvas, cx, div_y, radius=4, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
+
+        # Paragraf peringatan dengan kontras lembut agar nyaman dibaca
+        wrap_w = panel_w - 112
+        lines = RenderCache.wrap_lines(self.WARNING_BODY, size=14, max_width=wrap_w, bold=False)
+        cur_y = 136
+        for line in lines:
+            if not line.strip():
+                cur_y += 10
+                continue
+            line_surf = RenderCache.text(line, size=14, color=PALETTE["text_secondary"], bold=False)
+            canvas.blit(line_surf, (cx - line_surf.get_width() // 2, cur_y))
+            cur_y += 22
+
+        # Bilah progres 6 detik di bagian bawah panel
+        bar_w = panel_w - 140
+        bar_h = 4
+        bar_x = (panel_w - bar_w) // 2
+        bar_y = panel_h - 34
+        progress = max(0.0, min(1.0, self.elapsed / self.duration))
+
+        canvas.blit(RenderCache.box(bar_w, bar_h, (24, 30, 38, 220), radius=2), (bar_x, bar_y))
+        fill_w = int(round(bar_w * progress))
+        if fill_w > 0:
+            canvas.blit(RenderCache.box(fill_w, bar_h, PALETTE["accent_gold"], radius=2), (bar_x, bar_y))
+
+        canvas.set_alpha(int(round(255 * self.alpha)))
+        surf.blit(canvas, ((w - panel_w) // 2, (h - panel_h) // 2))
 
 
 class UICore:
@@ -193,11 +329,20 @@ class UICore:
 
         self.fps_counter: int = 0
         self._lobby_bgm_started: bool = False
+
+        # Tampilkan Epilepsy Warning selama 6 detik sebelum boot intro dimulai
+        self._epilepsy_warning = _EpilepsyWarningScreen(
+            duration=6.0,
+            on_complete=self._start_boot_intro,
+        )
+        subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
+
+    def _start_boot_intro(self):
         self.loading_page.start_boot_sequence(
             tasks=self._build_preload_tasks(),
             on_complete=self._on_boot_intro_finished,
         )
-        subscribe_data_change(self._on_realtime_save_event, observer_id="uicore_state_sync")
+        self.mark_ui_dirty()
 
     def mark_ui_dirty(self, rect: Optional[pygame.Rect] = None):
         if rect is None:
@@ -433,7 +578,11 @@ class UICore:
         self._apply_display_mode(initial=False, preload_backdrop=True)
 
     def setup(self):
-        if not self.loading_page.is_active and not self._lobby_bgm_started:
+        if (
+            not self._epilepsy_warning.is_active
+            and not self.loading_page.is_active
+            and not self._lobby_bgm_started
+        ):
             self.music_mgr.play_category("Lobby", shuffle=False)
             self._lobby_bgm_started = True
 
@@ -458,6 +607,23 @@ class UICore:
 
     def on_draw(self):
         bounds = (self.width, self.height)
+        self.gl.begin_frame(self.bg_color)
+
+        # Fase Pra-Intro: Epilepsy Warning selama 6 detik
+        if self._epilepsy_warning.is_active:
+            self._ui_layer.fill((0, 0, 0, 0))
+            self._epilepsy_warning.draw(self._ui_layer, bounds)
+            layer_tex = self.gl.surface_to_texture(
+                self._ui_layer,
+                cache_key="uicore_compositor_layer",
+                dynamic=True,
+            )
+            if layer_tex is not None:
+                self.gl.draw_texture(layer_tex, 0, 0, self.width, self.height)
+            self.gl.end_frame()
+            pygame.display.flip()
+            return
+
         active_group = self.page_manager.active_group_id
         if active_group != self._last_group_id:
             self._last_group_id = active_group
@@ -467,7 +633,6 @@ class UICore:
         intro_fading = self.loading_page.is_intro_fading_out
         is_loading = loading_active or intro_fading
 
-        self.gl.begin_frame(self.bg_color)
         if active_group == "main_menu":
             if self._bg_gl_key is None:
                 self._resolve_backdrop()
@@ -589,6 +754,8 @@ class UICore:
                     if event.buttons != (0, 0, 0) or self._ui_refresh_accum >= (1.0 / 30.0):
                         self.mark_ui_dirty()
 
+                if self._epilepsy_warning.is_active:
+                    continue
                 if self.loading_page.is_active:
                     self.loading_page.handle_event(event, bounds)
                     continue
@@ -599,8 +766,12 @@ class UICore:
                     continue
                 self.page_manager.handle_event(event, bounds)
 
-            self.loading_page.update(dt)
-            self.page_manager.update(dt, bounds)
+            if self._epilepsy_warning.is_active:
+                self._epilepsy_warning.update(dt)
+            else:
+                self.loading_page.update(dt)
+                self.page_manager.update(dt, bounds)
+
             self.music_mgr.update(dt)
             TweenService.update(dt)
             self.tweens.update(dt)

@@ -1,4 +1,5 @@
 {
     "Music": 40,
-    "SFX": 100
+    "SFX": 100,
+    "Visualizer": false
 }

@@ -1,5 +1,5 @@
 import pygame
-from typing import Callable, Optional, List, Tuple, Dict
+from typing import Any, Callable, Optional, List, Tuple, Dict
 
 from .UIFactory import (
     PALETTE,
@@ -8,10 +8,40 @@ from .UIFactory import (
     draw_button,
     draw_diamond_pip,
     draw_corner_brackets,
+    get_gl_renderer,
 )
 from ..Database.Database import write_db, read_db
 
+try:
+    from ..MusicManager import get_music_manager
+except Exception:
+    get_music_manager = None  # type: ignore
+
 SHADER_QUALITY_OPTIONS: Tuple[str, ...] = ("Low", "Med", "High", "Auto")
+
+
+def _parse_bool_setting(val: Any, default: bool = True) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        cleaned = val.strip().lower()
+        if cleaned in ("false", "0", "off", "no", ""):
+            return False
+        if cleaned in ("true", "1", "on", "yes"):
+            return True
+    return default
+
+
+def _read_setting_ci(sub_domain: str, key: str, default: Any = None) -> Any:
+    """Membaca setting dari DB dengan fallback case-insensitive untuk nama domain."""
+    val = read_db("settings", sub_domain=sub_domain, key=key)
+    if val is None:
+        val = read_db("Settings", sub_domain=sub_domain, key=key)
+    return default if val is None else val
 
 
 class SettingsFactory:
@@ -19,14 +49,12 @@ class SettingsFactory:
         self.tweens = tweens
         self.sfx_mgr = sfx_mgr
         self.current_sub_tab: str = "Sound"
-        db_m = read_db("settings", sub_domain="Sound", key="Music")
-        db_s = read_db("settings", sub_domain="Sound", key="SFX")
-        self._music_val: float = float(db_m) if db_m is not None else 40.0
-        self._sfx_val: float = float(db_s) if db_s is not None else 100.0
-        self._trainer_mode: bool = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
-        self._shader_quality: str = self._normalize_shader_quality(
-            read_db("settings", sub_domain="Game", key="ShaderQuality")
-        )
+        self._music_val: float = 40.0
+        self._sfx_val: float = 100.0
+        self._visualizer_enabled: bool = True
+        self._trainer_mode: bool = False
+        self._shader_quality: str = "Auto"
+
         self._dragging_slider: Optional[str] = None
         self._tab_rects: List[Tuple[str, pygame.Rect]] = []
         self._close_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
@@ -34,8 +62,10 @@ class SettingsFactory:
         self._toggle_rects: Dict[str, pygame.Rect] = {}
         self._option_rects: Dict[str, Dict[str, pygame.Rect]] = {}
 
+        self.refresh_from_db()
+
     @staticmethod
-    def _normalize_shader_quality(raw_val) -> str:
+    def _normalize_shader_quality(raw_val: Any) -> str:
         if isinstance(raw_val, str):
             cleaned = raw_val.strip().lower()
             for opt in SHADER_QUALITY_OPTIONS:
@@ -49,17 +79,41 @@ class SettingsFactory:
     def shader_quality(self) -> str:
         return self._shader_quality
 
+    @property
+    def visualizer_enabled(self) -> bool:
+        return self._visualizer_enabled
+
+    def _sync_gl_shader_quality(self):
+        """Memastikan gl_renderer memakai kualitas shader yang tersimpan di DB."""
+        gl = get_gl_renderer()
+        if gl is not None and hasattr(gl, "set_shader_quality"):
+            current_gl = getattr(gl, "shader_override", None)
+            if current_gl != self._shader_quality:
+                gl.set_shader_quality(self._shader_quality, persist=False)
+
+    def _sync_music_visualizer(self):
+        """Memastikan MusicManager langsung mengikuti state Sound.Visualizer dari DB."""
+        if get_music_manager is not None:
+            try:
+                mm = get_music_manager()
+                if hasattr(mm, "set_visualizer_enabled"):
+                    mm.set_visualizer_enabled(self._visualizer_enabled)
+            except Exception:
+                pass
+
     def refresh_from_db(self):
-        db_m = read_db("settings", sub_domain="Sound", key="Music")
-        db_s = read_db("settings", sub_domain="Sound", key="SFX")
-        if db_m is not None:
-            self._music_val = max(0.0, min(100.0, float(db_m)))
-        if db_s is not None:
-            self._sfx_val = max(0.0, min(100.0, float(db_s)))
-        self._trainer_mode = bool(read_db("settings", sub_domain="Game", key="TrainerMode") or False)
+        db_m = _read_setting_ci("Sound", "Music", default=40.0)
+        db_s = _read_setting_ci("Sound", "SFX", default=100.0)
+        db_v = _read_setting_ci("Sound", "Visualizer", default=True)
+        self._music_val = max(0.0, min(100.0, float(db_m)))
+        self._sfx_val = max(0.0, min(100.0, float(db_s)))
+        self._visualizer_enabled = _parse_bool_setting(db_v, default=True)
+        self._trainer_mode = _parse_bool_setting(_read_setting_ci("Game", "TrainerMode", default=False), default=False)
         self._shader_quality = self._normalize_shader_quality(
-            read_db("settings", sub_domain="Game", key="ShaderQuality")
+            _read_setting_ci("Game", "ShaderQuality", default="Auto")
         )
+        self._sync_gl_shader_quality()
+        self._sync_music_visualizer()
 
     def _compute_root_rect(self, bounds: Tuple[int, int], y_offset: int = 0) -> pygame.Rect:
         sw, sh = bounds
@@ -83,8 +137,12 @@ class SettingsFactory:
             self._music_val = max(0.0, min(100.0, float(current_bgm_vol) * 100.0))
         if current_sfx_vol is not None and self._dragging_slider != "sfx":
             self._sfx_val = max(0.0, min(100.0, float(current_sfx_vol) * 100.0))
+
         if current_shader_quality is not None:
-            self._shader_quality = self._normalize_shader_quality(current_shader_quality)
+            norm_in = self._normalize_shader_quality(current_shader_quality)
+            if norm_in != "Auto" or self._shader_quality == "Auto":
+                self._shader_quality = norm_in
+        self._sync_gl_shader_quality()
 
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
@@ -159,6 +217,16 @@ class SettingsFactory:
         elif self.current_sub_tab == "Sound":
             self._draw_slider_card(surf, px, py, pw, "music", f"MUSIC VOLUME  //  {int(round(self._music_val))}%", self._music_val)
             self._draw_slider_card(surf, px, py + 104, pw, "sfx", f"SFX VOLUME  //  {int(round(self._sfx_val))}%", self._sfx_val)
+            self._draw_toggle_card(
+                surf,
+                px,
+                py + 208,
+                pw,
+                "visualizer",
+                "AUDIO VISUALIZER & BEAT SHAKE  (OFF REDUCES CPU/GPU LOAD)",
+                self._visualizer_enabled,
+                mouse,
+            )
         else:
             self._draw_toggle_card(surf, px, py, pw, "fullscreen", "FULLSCREEN DISPLAY MODE  (F11 / ALT+ENTER)", is_fullscreen, mouse)
             self._draw_toggle_card(surf, px, py + 68, pw, "trainer", "TRAINER / SANDBOX MODE", self._trainer_mode, mouse)
@@ -283,6 +351,7 @@ class SettingsFactory:
         on_sfx_volume_change: Optional[Callable[[float], None]] = None,
         on_close: Optional[Callable[[], None]] = None,
         on_shader_quality_change: Optional[Callable[[str], None]] = None,
+        on_visualizer_toggle: Optional[Callable[[bool], None]] = None,
     ) -> bool:
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             if self._dragging_slider is not None:
@@ -331,6 +400,17 @@ class SettingsFactory:
                         )
                         return True
 
+                viz_r = self._toggle_rects.get("visualizer")
+                if viz_r and viz_r.collidepoint(pos):
+                    if self.sfx_mgr:
+                        self.sfx_mgr.play("UIClick")
+                    self._visualizer_enabled = not self._visualizer_enabled
+                    write_db("settings", sub_domain="Sound", key="Visualizer", value=self._visualizer_enabled)
+                    self._sync_music_visualizer()
+                    if on_visualizer_toggle:
+                        on_visualizer_toggle(self._visualizer_enabled)
+                    return True
+
             elif self.current_sub_tab == "Game":
                 fs_r = self._toggle_rects.get("fullscreen")
                 if fs_r and fs_r.collidepoint(pos):
@@ -356,6 +436,9 @@ class SettingsFactory:
                         if self._shader_quality != opt_val:
                             self._shader_quality = opt_val
                             write_db("settings", sub_domain="Game", key="ShaderQuality", value=self._shader_quality)
+                            gl = get_gl_renderer()
+                            if gl is not None and hasattr(gl, "set_shader_quality"):
+                                gl.set_shader_quality(self._shader_quality, persist=False)
                             if on_shader_quality_change:
                                 on_shader_quality_change(self._shader_quality)
                         return True

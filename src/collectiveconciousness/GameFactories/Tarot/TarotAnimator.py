@@ -24,8 +24,9 @@ except ImportError:
 
 class MainCardAnimState:
     __slots__ = (
-        "offset_x", "offset_y", "angle", "scale", "alpha",
-        "sheen_pos", "badge_scale", "target_angle", "target_scale",
+        "offset_x", "offset_y", "angle", "scale", "mode_scale",
+        "alpha", "sheen_pos", "badge_scale",
+        "target_angle", "target_scale", "target_mode_scale",
     )
 
     def __init__(self):
@@ -33,11 +34,13 @@ class MainCardAnimState:
         self.offset_y: float = 0.0
         self.angle: float = -4.0
         self.scale: float = 1.0
+        self.mode_scale: float = 0.40
         self.alpha: float = 255.0
         self.sheen_pos: float = -0.8
         self.badge_scale: float = 1.0
         self.target_angle: float = -4.0
         self.target_scale: float = 1.0
+        self.target_mode_scale: float = 0.40
 
 
 class MiniCardAnimState:
@@ -89,11 +92,14 @@ class BurstParticle:
 
 
 class TarotChoreographer:
-    """Mengelola seluruh animasi TweenService untuk kartu Tarot utama, kipas mini, dan partikel."""
+    """Mengelola seluruh animasi TweenService untuk kartu Tarot utama (40%/80%), kipas mini, dan partikel."""
+
+    OFF_COMBAT_MAIN_SCALE: float = 0.40
+    IN_COMBAT_MAIN_SCALE: float = 0.80
 
     HALF_SINK_OFFSET_Y: float = 156.0
     SINK_OFFSET_Y: float = 258.0
-    RETRACT_MAIN_OFFSET_Y: float = 610.0
+    RETRACT_MAIN_OFFSET_Y: float = 520.0
     RETRACT_MINI_OFFSET_Y: float = 440.0
 
     def __init__(self):
@@ -108,6 +114,26 @@ class TarotChoreographer:
         self.last_card_centers: List[Tuple[float, float]] = []
         self.star_shake_timer: float = 0.0
         self.burst_particles: List[BurstParticle] = []
+
+    def sync_combat_mode_scale(self, is_combat: bool):
+        """Transisi halus skala kartu utama: 40% saat off-combat, 80% saat in-combat."""
+        goal = self.IN_COMBAT_MAIN_SCALE if is_combat else self.OFF_COMBAT_MAIN_SCALE
+        mst = self.main
+        if abs(mst.target_mode_scale - goal) <= 0.001:
+            return
+        mst.target_mode_scale = goal
+        self.tweens.Create(
+            mst,
+            TweenInfo(0.36, EasingStyle.Quint, EasingDirection.Out),
+            {"mode_scale": goal},
+        ).Play()
+        if not self.is_retracted:
+            mst.sheen_pos = -0.6
+            self.tweens.Create(
+                mst,
+                TweenInfo(0.52, EasingStyle.Cubic, EasingDirection.Out),
+                {"sheen_pos": 1.75},
+            ).Play()
 
     def update(self, safe_dt: float):
         self.tweens.update(safe_dt)
@@ -176,7 +202,14 @@ class TarotChoreographer:
             self.tweens.Create(
                 mst,
                 TweenInfo(0.26, EasingStyle.Cubic, EasingDirection.In),
-                {"offset_x": 0.0, "offset_y": self.RETRACT_MAIN_OFFSET_Y, "angle": 0.0, "scale": 0.92, "alpha": 0.0},
+                {
+                    "offset_x": 0.0,
+                    "offset_y": self.RETRACT_MAIN_OFFSET_Y,
+                    "angle": 0.0,
+                    "scale": 0.92,
+                    "mode_scale": mst.target_mode_scale,
+                    "alpha": 0.0,
+                },
             ).Play()
 
             for i, st in enumerate(self.minis):
@@ -193,7 +226,14 @@ class TarotChoreographer:
             self.tweens.Create(
                 mst,
                 TweenInfo(0.34, EasingStyle.Quint, EasingDirection.Out),
-                {"offset_x": 0.0, "offset_y": 0.0, "angle": -4.0, "scale": 1.0, "alpha": 255.0},
+                {
+                    "offset_x": 0.0,
+                    "offset_y": 0.0,
+                    "angle": -4.0,
+                    "scale": 1.0,
+                    "mode_scale": mst.target_mode_scale,
+                    "alpha": 255.0,
+                },
             ).Play()
 
             self.was_target_selecting = is_selecting
@@ -313,12 +353,19 @@ class TarotChoreographer:
             if self.is_retracted:
                 st.offset_x, st.offset_y, st.angle, st.scale, st.alpha = 0.0, self.RETRACT_MAIN_OFFSET_Y, 0.0, 0.92, 0.0
                 return
-            st.offset_x, st.offset_y, st.angle, st.scale, st.alpha, st.sheen_pos = 42.0, 115.0, -13.5, 0.84, 20.0, -0.7
+            st.offset_x, st.offset_y, st.angle, st.scale, st.alpha, st.sheen_pos = 34.0, 92.0, -13.5, 0.84, 20.0, -0.7
             st.target_angle, st.target_scale = -4.0, 1.0
             self.tweens.Create(
                 st,
                 TweenInfo(0.48, EasingStyle.Quint, EasingDirection.Out),
-                {"offset_x": 0.0, "offset_y": 0.0, "angle": -4.0, "scale": 1.0, "alpha": 255.0},
+                {
+                    "offset_x": 0.0,
+                    "offset_y": 0.0,
+                    "angle": -4.0,
+                    "scale": 1.0,
+                    "mode_scale": st.target_mode_scale,
+                    "alpha": 255.0,
+                },
             ).Play()
             self.tweens.Create(
                 st,
@@ -333,7 +380,7 @@ class TarotChoreographer:
         tuck_tw = self.tweens.Create(
             st,
             TweenInfo(0.15, EasingStyle.Quad, EasingDirection.In),
-            {"offset_x": 28.0, "offset_y": 64.0, "angle": -11.0, "scale": 0.88, "alpha": 35.0},
+            {"offset_x": 24.0, "offset_y": 54.0, "angle": -11.0, "scale": 0.88, "alpha": 35.0},
         )
         tuck_tw.Completed.Once(lambda _s: _draw_in())
         tuck_tw.Play()
@@ -399,7 +446,7 @@ class TarotChoreographer:
         self.was_main_hovered = is_hov
         mst = self.main
         goal_ang = -1.2 if is_hov else -4.0
-        goal_sc = 1.035 if is_hov else 1.0
+        goal_sc = 1.045 if is_hov else 1.0
         mst.target_angle, mst.target_scale = goal_ang, goal_sc
         self.tweens.Create(mst, TweenInfo(0.24, EasingStyle.Quart, EasingDirection.Out), {"angle": goal_ang, "scale": goal_sc}).Play()
         if is_hov:

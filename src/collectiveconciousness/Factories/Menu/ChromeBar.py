@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pygame
-from typing import Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 from ..UIFactory import (
     PALETTE,
     RenderCache,
@@ -28,6 +28,7 @@ class MenuChromeBar:
         self.active_page: str = "Lobby"
 
         self._currencies: Dict[str, int] = {"Blueprint": 0, "Diamond": 0, "Cash": 0}
+        self._cached_slot: Dict[str, Any] = {}
         self.refresh_currencies()
 
         self._indicator_norm_x: float = 0.0
@@ -43,6 +44,8 @@ class MenuChromeBar:
             "Diamond": int(cur.get("Diamond", 0)),
             "Cash": int(cur.get("Cash", 0)),
         }
+        slot = get_active_save_slot()
+        self._cached_slot = slot if isinstance(slot, dict) else {}
 
     def set_active_page(self, page_key: str):
         self.active_page = page_key
@@ -144,7 +147,7 @@ class MenuChromeBar:
             surf.blit(v_surf, (cur_x + 24, ty + 8))
             cur_x += max(108, v_surf.get_width() + 56)
 
-        slot = get_active_save_slot()
+        slot = self._cached_slot
         slot_idx = int(slot.get("slot_index", 1))
         slot_name = str(slot.get("Name", f"Save Slot {slot_idx}")).upper()
         prog = slot.get("Progression") if isinstance(slot.get("Progression"), dict) else {}

@@ -58,6 +58,16 @@ class IngameRenderer(BaseRendererGroup):
         self._was_hovering_hud: bool = False
 
     @property
+    def chrome_hud(self) -> Optional[Any]:
+        """Mencari instance CombatChromeHUD di dalam self.hud secara dinamis."""
+        if hasattr(self.hud, "handle_pause_event"):
+            return self.hud
+        for val in vars(self.hud).values():
+            if hasattr(val, "handle_pause_event"):
+                return val
+        return None
+
+    @property
     def turn_number(self) -> int:
         return self.mechanic.state.turn_number
 
@@ -182,12 +192,42 @@ class IngameRenderer(BaseRendererGroup):
         self.feel.focus_on_actor(cam, self._get_selected_actor())
 
     # ==========================================================================
-    # LIFECYCLE & ACTOR SELECTION
+    # PAUSE ACTIONS & LIFECYCLE
     # ==========================================================================
+    def _bind_pause_context_hooks(self):
+        """Menghubungkan fullscreen & audio dari AppContext ke CombatChromeHUD."""
+        chrome = self.chrome_hud
+        if chrome is None:
+            return
+        if callable(getattr(self.ctx, "is_fullscreen", None)):
+            chrome._is_display_fullscreen = self.ctx.is_fullscreen
+        if callable(getattr(self.ctx, "set_fullscreen", None)):
+            chrome._toggle_display_fullscreen = self.ctx.set_fullscreen
+
+    def _resume_game(self):
+        chrome = self.chrome_hud
+        if chrome is not None:
+            chrome.close_pause_settings()
+        self.is_paused = False
+        self.mark_hud_dirty(anim_duration=0.20)
+
+    def _return_to_menu(self):
+        chrome = self.chrome_hud
+        if chrome is not None:
+            chrome.close_pause_settings()
+        self.is_paused = False
+        self.feel.clear(self.world_renderer.world)
+        if self.on_return_main_menu:
+            self.on_return_main_menu()
+
     def on_enter(self, payload: Optional[Dict[str, Any]] = None):
         super().on_enter(payload)
         self.feel.clear(self.world_renderer.world)
         self.is_paused = False
+        self._bind_pause_context_hooks()
+        chrome = self.chrome_hud
+        if chrome is not None:
+            chrome.close_pause_settings()
         self._last_dsp_preset = None
         self._was_combat_entering = self.world_renderer.is_combat_entering
         self._cutin_detonated = False
@@ -211,6 +251,9 @@ class IngameRenderer(BaseRendererGroup):
         self.feel.clear(self.world_renderer.world)
         self.is_paused = False
         self.hud.tarot_widget.set_interaction_enabled(True)
+        chrome = self.chrome_hud
+        if chrome is not None:
+            chrome.close_pause_settings()
         super().on_exit()
 
     def on_resize(self, bounds: Tuple[int, int]):
@@ -370,7 +413,10 @@ class IngameRenderer(BaseRendererGroup):
             if not self.is_paused and self.mechanic.cancel_target_selection():
                 self._play_action_sfx(True)
                 return True
-            self.is_paused = not self.is_paused
+            if self.is_paused:
+                self._resume_game()
+            else:
+                self.is_paused = True
             self._play_action_sfx(True)
             return True
 
@@ -438,15 +484,18 @@ class IngameRenderer(BaseRendererGroup):
         self.mark_hud_dirty(anim_duration=0.25)
 
         if self.is_paused:
+            chrome = self.chrome_hud
             if self.hud.resume_btn_rect.collidepoint(pos):
                 self._play_action_sfx(True)
-                self.is_paused = False
+                self._resume_game()
+            elif chrome is not None and chrome.settings_btn_rect.collidepoint(pos):
+                self._play_action_sfx(True)
+                sf = chrome._get_settings_factory()
+                sf.refresh_from_db()
+                chrome._settings_open = True
             elif self.hud.abort_btn_rect.collidepoint(pos):
                 self._play_action_sfx(True)
-                self.is_paused = False
-                self.feel.clear(world)
-                if self.on_return_main_menu:
-                    self.on_return_main_menu()
+                self._return_to_menu()
             return True
 
         if self.hud.pause_btn_rect.collidepoint(pos):
@@ -518,6 +567,17 @@ class IngameRenderer(BaseRendererGroup):
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
         if self.world_renderer.is_combat_entering:
             return True
+
+        if self.is_paused:
+            self.mark_hud_dirty(anim_duration=0.20)
+            chrome = self.chrome_hud
+            if chrome is not None and chrome.handle_pause_event(
+                event,
+                bounds,
+                on_resume=self._resume_game,
+                on_abort=self._return_to_menu,
+            ):
+                return True
 
         if event.type == pygame.MOUSEMOTION:
             hovering_now = self.hud.is_point_over_hud(event.pos, is_paused=self.is_paused)

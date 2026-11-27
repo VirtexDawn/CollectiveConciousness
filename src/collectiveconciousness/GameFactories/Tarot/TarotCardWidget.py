@@ -13,7 +13,7 @@ from .TarotCardBakery import TarotCardBakery
 
 
 class TarotCardWidget:
-    """Widget Visual Kartu Tarot Karakter 2x + Kipas Kartu Loadout 2x (ModernGL + Pygame-ce)."""
+    """Widget Visual Kartu Tarot Karakter (40% Off-Combat / 80% In-Combat) + Kipas Kartu Loadout."""
 
     MAIN_CARD_W: int = 364
     MAIN_CARD_H: int = 520
@@ -256,7 +256,6 @@ class TarotCardWidget:
         confirmed_idx = self.mechanic.get_confirmed_ability_idx(actor)
         is_selecting = bool(self.state.target_selection.is_selecting)
 
-        # O(1) tuple signature (0 string allocation per frame)
         sig = (
             actor.actor_id if actor else None,
             self._cache_epoch,
@@ -271,10 +270,10 @@ class TarotCardWidget:
 
         self.anim.sync_target_selection_sink(is_selecting, selected_ability_idx, confirmed_idx)
 
-        left_bound = 312
+        left_bound = 316
         right_bound = max(left_bound + 280, main_card_left_edge - 24)
         fan_cx, fan_cy = (left_bound + right_bound) // 2, sh - 154
-        step_x = min(188.0, max(96.0, max(260, right_bound - left_bound - 36) / max(1, n)))
+        step_x = min(192.0, max(98.0, max(260, right_bound - left_bound - 32) / max(1, n)))
 
         self._fan_bx.clear()
         self._fan_by.clear()
@@ -390,32 +389,32 @@ class TarotCardWidget:
         gl: Any,
         tip_target: Tuple[float, float],
         ap_value: int,
-        pulse_scale: float,
+        badge_scale: float,
         alpha_mult: float = 1.0,
     ):
         safe_ap = max(0, int(ap_value))
         base_badge = self.bakery.get_ap_badge(safe_ap)
         bw, bh = base_badge.get_size()
-        scaled_w = bw * pulse_scale
-        scaled_h = bh * pulse_scale
-        bx = max(16.0, tip_target[0] - (118.0 * pulse_scale) - 20.0)
-        by = max(52.0, tip_target[1] - (66.0 * pulse_scale) - 10.0)
+        scaled_w = bw * badge_scale
+        scaled_h = bh * badge_scale
+        bx = max(12.0, tip_target[0] - (118.0 * badge_scale) - 16.0)
+        by = max(44.0, tip_target[1] - (66.0 * badge_scale) - 8.0)
 
         if gl is not None:
             gl.draw_line(
                 (float(tip_target[0]), float(tip_target[1])),
-                (bx + 118.0 * pulse_scale + 12.0, by + 66.0 * pulse_scale + 6.0),
-                (255, 232, 152, 255), thickness=3.0, alpha_mult=alpha_mult,
+                (bx + 118.0 * badge_scale + 10.0, by + 66.0 * badge_scale + 5.0),
+                (255, 232, 152, 255), thickness=2.5, alpha_mult=alpha_mult,
             )
             badge_tex = gl.surface_to_texture(base_badge, cache_key=("tarot_ap_badge", safe_ap))
             gl.draw_texture(badge_tex, bx, by, scaled_w, scaled_h, alpha_mult=alpha_mult)
         else:
-            rot_badge = self.bakery.get_rotozoom(base_badge, 0.0, pulse_scale)
+            rot_badge = self.bakery.get_rotozoom(base_badge, 0.0, badge_scale)
             pygame.draw.line(
                 surf, (255, 232, 152),
                 (int(tip_target[0]), int(tip_target[1])),
-                (int(bx + 118 * pulse_scale + 12), int(by + 66 * pulse_scale + 6)),
-                width=3,
+                (int(bx + 118 * badge_scale + 10), int(by + 66 * badge_scale + 5)),
+                width=2,
             )
             surf.blit(rot_badge, (int(bx), int(by)))
 
@@ -439,20 +438,20 @@ class TarotCardWidget:
         lbl_txt = f"{energy_pool} /"
         sub_txt = f"+{energy_gen} EN/TURN  //  {active_pips}/{pips_total} CAP"
 
-        self._prim.draw_text(surf, gl, lbl_txt, draw_x + 2, anchor_y + 2, size=22, color=(12, 14, 20), bold=True)
-        lbl_rect = self._prim.draw_text(surf, gl, lbl_txt, draw_x, anchor_y, size=22, color=pool_col, bold=True)
+        self._prim.draw_text(surf, gl, lbl_txt, draw_x + 2, anchor_y + 2, size=20, color=(12, 14, 20), bold=True)
+        lbl_rect = self._prim.draw_text(surf, gl, lbl_txt, draw_x, anchor_y, size=20, color=pool_col, bold=True)
 
-        star_start_x = draw_x + lbl_rect.width + 18
+        star_start_x = draw_x + lbl_rect.width + 16
         star_y = float(anchor_y + lbl_rect.height // 2)
 
         for i in range(pips_total):
-            sx = float(star_start_x + i * 24)
+            sx = float(star_start_x + i * 22)
             is_lit = i < active_pips
             twinkle = 1.0 + (0.14 * math.sin(self._time * 4.5 + i * 0.9) if is_lit else 0.0)
             if is_lit:
-                self._prim.draw_star(surf, gl, sx, star_y, 10.5 * twinkle, fill=(255, 246, 208), border=PALETTE["accent_gold"])
+                self._prim.draw_star(surf, gl, sx, star_y, 9.8 * twinkle, fill=(255, 246, 208), border=PALETTE["accent_gold"])
             else:
-                self._prim.draw_star(surf, gl, sx, star_y, 8.5, fill=(28, 32, 46), border=(96, 108, 134))
+                self._prim.draw_star(surf, gl, sx, star_y, 8.0, fill=(28, 32, 46), border=(96, 108, 134))
 
         self._prim.draw_text(surf, gl, sub_txt, draw_x, anchor_y + lbl_rect.height + 2, size=10, color=PALETTE["accent_gold"], bold=True)
 
@@ -501,6 +500,9 @@ class TarotCardWidget:
         self._sync_tick_fallback()
         gl = get_gl_renderer()
 
+        is_combat = world.mode == "combat"
+        self.anim.sync_combat_mode_scale(is_combat)
+
         cur_id = selected_actor.actor_id if selected_actor is not None else None
         if cur_id != self._last_actor_id:
             self._last_actor_id = cur_id
@@ -519,106 +521,123 @@ class TarotCardWidget:
             effective_ability_idx = 0
 
         sw, sh = bounds
-        card_w, card_h = self.MAIN_CARD_W, self.MAIN_CARD_H
-        hub_cx = sw - (card_w // 2) - 34
-        hub_cy = sh - (card_h // 2) - 64
+        mst = self.anim.main
+        mode_sc = mst.mode_scale  # 0.40 off-combat, 0.80 in-combat (smoothly interpolated)
+        cur_card_w = self.MAIN_CARD_W * mode_sc
+        cur_card_h = self.MAIN_CARD_H * mode_sc
 
-        if world.mode == "combat":
+        right_margin = 28.0 if mode_sc >= 0.60 else 24.0
+        bottom_margin = 58.0 if mode_sc >= 0.60 else 28.0
+        hub_cx = sw - (cur_card_w * 0.5) - right_margin
+        hub_cy = sh - (cur_card_h * 0.5) - bottom_margin
+
+        if is_combat:
             self._draw_loadout_fan(
                 surf, gl, bounds, actor=selected_actor, loadout=self.active_loadout,
-                selected_ability_idx=effective_ability_idx, mouse=mouse, main_card_left_edge=hub_cx - (card_w // 2),
+                selected_ability_idx=effective_ability_idx, mouse=mouse,
+                main_card_left_edge=int(hub_cx - (cur_card_w * 0.5)),
             )
         else:
             self.ability_rects.clear()
             self._fan_sig_tuple = None
 
-        mst = self.anim.main
         retract_ratio = max(0.0, min(1.0, mst.offset_y / max(1.0, self.anim.RETRACT_MAIN_OFFSET_Y)))
         hub_vis_alpha = max(0, min(255, int(255.0 * (1.0 - retract_ratio))))
         hub_alpha_mult = hub_vis_alpha / 255.0
 
-        # Halo & Medali Celestial
+        # Halo & Medali Celestial (mengikuti skala 40% / 80%)
         if hub_vis_alpha > 6:
             halo_base = self.bakery.get_halo()
+            med_scale = max(0.58, mode_sc * 1.15)
             if gl is not None:
                 halo_tex = gl.surface_to_texture(halo_base, cache_key=("tarot_halo_base",))
                 hw, hh = halo_base.get_size()
                 self._gl_draw_rotated_texture(
-                    gl, halo_tex, (float(hub_cx), float(hub_cy + mst.offset_y)),
-                    hw, hh, (math.degrees(self._time * 0.35)) % 45.0, 1.0, hub_alpha_mult,
+                    gl, halo_tex, (hub_cx, hub_cy + mst.offset_y),
+                    hw, hh, (math.degrees(self._time * 0.35)) % 45.0, mode_sc, hub_alpha_mult,
                 )
                 for side in (-1, 1):
-                    orb_x = float(hub_cx + side * (card_w * 0.54))
-                    orb_y = float(hub_cy + mst.offset_y + (card_h * 0.36) + math.sin(self._time * 2.6 + side) * 4.0)
-                    if orb_y - 34.0 < sh:
+                    orb_x = hub_cx + side * (cur_card_w * 0.54)
+                    orb_y = hub_cy + mst.offset_y + (cur_card_h * 0.36) + math.sin(self._time * 2.6 + side) * 3.5
+                    if orb_y - 24.0 < sh:
                         med_surf = self.bakery.get_medallion(side)
                         med_tex = gl.surface_to_texture(med_surf, cache_key=("tarot_medallion", side))
                         mw, mh = med_surf.get_size()
-                        gl.draw_texture(med_tex, orb_x - mw * 0.5, orb_y - mh * 0.5, float(mw), float(mh), alpha_mult=hub_alpha_mult)
+                        self._gl_draw_rotated_texture(
+                            gl, med_tex, (orb_x, orb_y), float(mw), float(mh), 0.0, med_scale, hub_alpha_mult,
+                        )
             else:
                 halo_deg = (round(math.degrees(self._time * 0.35) / 1.5) * 1.5) % 45.0
-                rot_halo = self.bakery.get_rotozoom(halo_base, halo_deg, 1.0)
+                rot_halo = self.bakery.get_rotozoom(halo_base, halo_deg, mode_sc)
                 if hub_vis_alpha < 252:
                     rot_halo.set_alpha(hub_vis_alpha)
-                surf.blit(rot_halo, rot_halo.get_rect(center=(hub_cx, int(hub_cy + mst.offset_y))).topleft)
+                surf.blit(rot_halo, rot_halo.get_rect(center=(int(hub_cx), int(hub_cy + mst.offset_y))).topleft)
                 if hub_vis_alpha < 252:
                     rot_halo.set_alpha(255)
                 for side in (-1, 1):
-                    orb_x = int(hub_cx + side * (card_w * 0.54))
-                    orb_y = int(hub_cy + mst.offset_y + (card_h * 0.36) + math.sin(self._time * 2.6 + side) * 4.0)
-                    if orb_y - 34 < sh:
-                        surf.blit(self.bakery.get_medallion(side), (orb_x - 32, orb_y - 32))
+                    orb_x = int(hub_cx + side * (cur_card_w * 0.54))
+                    orb_y = int(hub_cy + mst.offset_y + (cur_card_h * 0.36) + math.sin(self._time * 2.6 + side) * 3.5)
+                    if orb_y - 24 < sh:
+                        med_rot = self.bakery.get_rotozoom(self.bakery.get_medallion(side), 0.0, med_scale)
+                        surf.blit(med_rot, med_rot.get_rect(center=(orb_x, orb_y)).topleft)
 
         # Kartu Tarot Utama + Decoupled Action Prompt Pill
-        bob_y = math.sin(self._time * 2.2) * 4.5
-        probe_rect = pygame.Rect(hub_cx - card_w // 2, int(hub_cy - card_h // 2 + bob_y), card_w, card_h)
+        bob_y = math.sin(self._time * 2.2) * (4.0 * mode_sc + 1.0)
+        probe_rect = pygame.Rect(
+            int(hub_cx - cur_card_w * 0.5),
+            int(hub_cy - cur_card_h * 0.5 + bob_y),
+            int(cur_card_w),
+            int(cur_card_h),
+        )
         is_card_hov = (not self.anim.is_retracted) and self._interaction_enabled and probe_rect.collidepoint(mouse)
         self.anim.update_main_hover(is_card_hov)
 
         disp_actor = self._displayed_actor
         is_disp_confirmed = self.mechanic.is_actor_confirmed(disp_actor)
         action_prompt = self._resolve_main_card_prompt(world, disp_actor, effective_ability_idx, is_card_hov)
-        card_center = (float(hub_cx + mst.offset_x), float(hub_cy + bob_y + mst.offset_y))
+        card_center = (hub_cx + mst.offset_x, hub_cy + bob_y + mst.offset_y)
+        effective_scale = mode_sc * mst.scale
         main_alpha_mult = max(0.0, min(1.0, mst.alpha / 255.0))
         rad = math.radians(-mst.angle)
         sin_a, cos_a = math.sin(rad), math.cos(rad)
 
         if mst.alpha > 2.0:
             base_card, main_tex_key = self.bakery.build_main_card(
-                disp_actor, card_w, card_h, is_card_hov, is_confirmed=is_disp_confirmed,
+                disp_actor, self.MAIN_CARD_W, self.MAIN_CARD_H, is_card_hov, is_confirmed=is_disp_confirmed,
             )
             card_draw_rect = self._blit_card_with_effects(
-                surf, gl, base_card, ("main", *main_tex_key), card_center, mst.angle, mst.scale, mst.alpha, mst.sheen_pos, 24,
+                surf, gl, base_card, ("main", *main_tex_key),
+                card_center, mst.angle, effective_scale, mst.alpha, mst.sheen_pos, 24,
             )
             self.tarot_card_rect = card_draw_rect if not self.anim.is_retracted else pygame.Rect(0, 0, 0, 0)
 
             if action_prompt:
-                pill_w, pill_h = (card_w - 56) - 24, 28
+                pill_w, pill_h = (self.MAIN_CARD_W - 56) - 24, 28
                 pill_surf, pill_key = self.bakery.get_prompt_pill(
                     pill_w, pill_h, action_prompt, is_card_hov, is_disp_confirmed,
                 )
-                # Posisi relatif pusat pill di dalam kartu: y = (74 + card_h - 178 - 24) - card_h/2 = card_h/2 - 128
-                local_py = (card_h * 0.5 - 128.0) * mst.scale
+                local_py = (self.MAIN_CARD_H * 0.5 - 128.0) * effective_scale
                 pill_cx = card_center[0] - local_py * sin_a
                 pill_cy = card_center[1] + local_py * cos_a
                 if gl is not None:
                     pill_tex = gl.surface_to_texture(pill_surf, cache_key=("tarot_prompt_pill", *pill_key))
                     self._gl_draw_rotated_texture(
                         gl, pill_tex, (pill_cx, pill_cy), float(pill_w), float(pill_h),
-                        mst.angle, mst.scale, main_alpha_mult,
+                        mst.angle, effective_scale, main_alpha_mult,
                     )
                 else:
-                    rot_pill = self.bakery.get_rotozoom(pill_surf, mst.angle, mst.scale)
+                    rot_pill = self.bakery.get_rotozoom(pill_surf, mst.angle, effective_scale)
                     surf.blit(rot_pill, rot_pill.get_rect(center=(int(pill_cx), int(pill_cy))).topleft)
         else:
             self.tarot_card_rect = pygame.Rect(0, 0, 0, 0)
 
         # Permata Puncak Kartu Tarot
-        top_offset_y = -(card_h * mst.scale * 0.5)
+        top_offset_y = -(self.MAIN_CARD_H * effective_scale * 0.5)
         crest_x = card_center[0] - top_offset_y * sin_a
         crest_y = card_center[1] + top_offset_y * cos_a
         if mst.alpha > 16.0:
-            self._prim.draw_star(surf, gl, crest_x, crest_y, 19.0, fill=(255, 246, 206), border=PALETTE["border_gold"], alpha_mult=main_alpha_mult)
+            star_r = max(10.0, 19.0 * max(0.58, mode_sc * 1.15))
+            self._prim.draw_star(surf, gl, crest_x, crest_y, star_r, fill=(255, 246, 206), border=PALETTE["border_gold"], alpha_mult=main_alpha_mult)
 
         # Partikel Burst
         if self.anim.burst_particles:
@@ -633,20 +652,25 @@ class TarotCardWidget:
                     alpha_mult=max(0.0, min(1.0, p.life)),
                 )
 
-        # AP Badge & Star Counter
+        # AP Callout Badge (mengikuti skala kartu)
         if mst.alpha > 20.0:
             ap_val = selected_actor.ap if selected_actor is not None else 0
-            if world.mode == "combat" and 0 <= effective_ability_idx < len(self.active_loadout):
+            if is_combat and 0 <= effective_ability_idx < len(self.active_loadout):
                 cost_val = self.active_loadout[effective_ability_idx].cost
                 badge_num = cost_val if cost_val > 0 else ap_val
             else:
                 badge_num = ap_val
-            self._draw_ap_callout_badge(surf, gl, (crest_x, crest_y), badge_num, mst.badge_scale, alpha_mult=main_alpha_mult)
+            badge_eff_scale = mst.badge_scale * max(0.56, mode_sc * 1.05)
+            self._draw_ap_callout_badge(surf, gl, (crest_x, crest_y), badge_num, badge_eff_scale, alpha_mult=main_alpha_mult)
 
-        counter_y = int(sh - 52 + mst.offset_y * 0.25)
-        if counter_y < sh:
-            self._draw_sp_star_counter(
-                surf, gl, hub_cx - 126, counter_y,
-                energy_pool=self.squad_energy, energy_gen=self.squad_energy_gen,
-                stars_available=self.stars_remaining_this_turn, stars_limit=self.state.turn_star_limit,
-            )
+        # Star Counter hanya tampil saat In-Combat (atau bila kartu cukup besar)
+        if is_combat or mode_sc > 0.52:
+            counter_alpha = max(0.0, min(1.0, (mode_sc - 0.40) / 0.40)) if not is_combat else 1.0
+            if counter_alpha > 0.05:
+                counter_y = int(sh - 48 + mst.offset_y * 0.25)
+                if counter_y < sh:
+                    self._draw_sp_star_counter(
+                        surf, gl, int(hub_cx - 114), counter_y,
+                        energy_pool=self.squad_energy, energy_gen=self.squad_energy_gen,
+                        stars_available=self.stars_remaining_this_turn, stars_limit=self.state.turn_star_limit,
+                    )
