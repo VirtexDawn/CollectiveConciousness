@@ -76,7 +76,7 @@ class MissionBoardPanel:
         pygame.draw.line(surf, PALETTE["border_subtle"], (hdr_rect.left, hdr_rect.bottom), (hdr_rect.right, hdr_rect.bottom), 1)
         draw_diamond_pip(surf, hdr_rect.x + 18, hdr_rect.centery, radius=5, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
 
-        chan_title = f"SECTOR // {str(active_info.get('title', active_key)).upper()}"
+        chan_title = str(active_info.get("title", active_key)).upper()
         surf.blit(
             RenderCache.text(chan_title, size=14, color=PALETTE["text_primary"], bold=True, max_width=board_w - 140),
             (hdr_rect.x + 32, hdr_rect.y + 13),
@@ -94,7 +94,7 @@ class MissionBoardPanel:
         viewport = pygame.Rect(bx + 12, top_y + 54, max(40, board_w - 24), max(40, board_h - 64))
         if not sub_campaigns:
             self._mission_scroll.set_metrics(viewport, 0)
-            empty_t = RenderCache.text("NO OPERATIONS AVAILABLE IN THIS SECTOR.", size=13, color=PALETTE["text_muted"], bold=True)
+            empty_t = RenderCache.text("No stages available", size=13, color=PALETTE["text_muted"], bold=True)
             surf.blit(empty_t, (bx + (board_w - empty_t.get_width()) // 2, top_y + 110))
             return
 
@@ -146,7 +146,7 @@ class MissionBoardPanel:
             surf.blit(RenderCache.box(dw, 18, diff_col, border=PALETTE["ink_black"], border_w=1, radius=2), (dx, dy))
             surf.blit(d_surf, (dx + (dw - d_surf.get_width()) // 2, dy + (18 - d_surf.get_height()) // 2))
 
-            st_code = f"OP-{idx + 1:02d}"
+            st_code = f"{idx + 1:02d}"
             sc_surf = RenderCache.text(st_code, size=9, color=PALETTE["accent_gold"], bold=True)
             surf.blit(RenderCache.box(44, 18, (12, 16, 22, 225), border=PALETTE["border_subtle"], border_w=1, radius=2), (cx + 8, dy))
             surf.blit(sc_surf, (cx + 8 + (44 - sc_surf.get_width()) // 2, dy + (18 - sc_surf.get_height()) // 2))
@@ -160,7 +160,7 @@ class MissionBoardPanel:
             )
             deploy_col = PALETTE["accent_green"] if is_hov else PALETTE["accent_blue"]
             dep_txt = RenderCache.text(
-                "DEPLOY" if is_hov else "READY",
+                "OPEN" if is_hov else "VIEW",
                 size=9,
                 color=PALETTE["text_primary"] if is_hov else PALETTE["ink_black"],
                 bold=True,

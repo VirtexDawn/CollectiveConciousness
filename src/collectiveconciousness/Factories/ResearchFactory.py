@@ -95,8 +95,8 @@ class AlmanacFactory:
         draw_modal_frame(
             surf,
             modal,
-            title="UNIT ALMANAC  //  RESEARCH ARCHIVE",
-            subtitle="COMPLETE ATTRIBUTE TELEMETRY, TRAITS & ARMAMENT SPECIFICATIONS",
+            title="UNIT ALMANAC",
+            subtitle="UNIT DETAILS, TRAITS & ABILITIES",
             badge_text=f"DISCOVERED  {unlocked_cnt} / {len(self._units_list)}",
             badge_color=PALETTE["accent_gold"],
         )

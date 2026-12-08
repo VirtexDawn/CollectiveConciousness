@@ -195,7 +195,7 @@ class SettingsFactory:
         pygame.draw.line(surf, PALETTE["border_subtle"], (hdr.left, hdr.bottom), (hdr.right, hdr.bottom), 1)
         draw_diamond_pip(surf, hdr.x + 18, hdr.centery, radius=6, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
         surf.blit(
-            RenderCache.text(f"SYSTEM OPTIONS  //  {self.current_sub_tab.upper()}", size=16, color=PALETTE["text_primary"], bold=True),
+            RenderCache.text(f"SETTINGS  •  {self.current_sub_tab.upper()}", size=16, color=PALETTE["text_primary"], bold=True),
             (hdr.x + 34, hdr.y + 15),
         )
         self._close_rect = pygame.Rect(hdr.right - 96, hdr.y + 11, 84, 30)
@@ -211,12 +211,12 @@ class SettingsFactory:
             row = pygame.Rect(px, py, pw, 56)
             surf.blit(RenderCache.box(pw, 56, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), row.topleft)
             surf.blit(
-                RenderCache.text("NO GAMEPLAY MODIFIERS CONFIGURED", size=12, color=PALETTE["text_muted"], bold=True),
+                RenderCache.text("No gameplay options available", size=12, color=PALETTE["text_muted"], bold=True),
                 (px + 18, py + 19),
             )
         elif self.current_sub_tab == "Sound":
-            self._draw_slider_card(surf, px, py, pw, "music", f"MUSIC VOLUME  //  {int(round(self._music_val))}%", self._music_val)
-            self._draw_slider_card(surf, px, py + 104, pw, "sfx", f"SFX VOLUME  //  {int(round(self._sfx_val))}%", self._sfx_val)
+            self._draw_slider_card(surf, px, py, pw, "music", f"MUSIC VOLUME  •  {int(round(self._music_val))}%", self._music_val)
+            self._draw_slider_card(surf, px, py + 104, pw, "sfx", f"SFX VOLUME  •  {int(round(self._sfx_val))}%", self._sfx_val)
             self._draw_toggle_card(
                 surf,
                 px,

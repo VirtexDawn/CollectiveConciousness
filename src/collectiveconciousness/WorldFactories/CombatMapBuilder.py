@@ -24,9 +24,9 @@ from .WorldConstruct import (
 )
 
 try:
-    from ..Database.Database import MapConstruct, init_map_database_seeder, get_active_save_slot
+    from ..Database.Database import MapConstruct, init_map_database_seeder, get_active_party
 except ImportError:
-    from ..Database.Database import get_active_save_slot
+    from ..Database.Database import get_active_party
     from ..Database.MapSeeder import MapConstruct, init_map_database_seeder
 
 STAGGERED_PLAYER_SLOTS_6: List[List[float]] = [
@@ -172,7 +172,7 @@ class CombatMapBuilder:
             record = dict(raw_record)
             record["Information"] = dict(raw_record.get("Information") or {})
             record["Encounters"] = dict(raw_record.get("Encounters") or {})
-        title_base = str(item.get("title") or record.get("Information", {}).get("Name") or "TACTICAL ARENA").upper()
+        title_base = str(item.get("title") or record.get("Information", {}).get("Name") or "ARENA").upper()
         record["Information"]["Name"] = f"{title_base} // {active_sel_name.upper()}"
         enc = record["Encounters"]
         enc["Waves"] = ordered_waves
@@ -185,16 +185,10 @@ class CombatMapBuilder:
 
     @staticmethod
     def _resolve_active_player_squad(fallback: Optional[List[Any]] = None) -> List[int | str]:
-        try:
-            slot = get_active_save_slot() or {}
-            squad = slot.get("Squad") or slot.get("Loadout") or slot.get("ActiveSquad")
-            if isinstance(squad, list) and squad:
-                return squad[:MAX_COMBAT_SLOTS]
-        except Exception:
-            pass
-        if isinstance(fallback, list) and fallback:
-            return fallback[:MAX_COMBAT_SLOTS]
-        return [1000, 1001, 1002, 1003]
+        party = get_active_party()
+        if not party:
+            raise RuntimeError("Cannot start combat: the active save has no playable Heroes.")
+        return party[:MAX_COMBAT_SLOTS]
 
     @classmethod
     def from_campaign(cls, campaign_item: Optional[Dict[str, Any]] = None, wave_index: int = 0) -> WorldConstruct:
@@ -224,7 +218,7 @@ class CombatMapBuilder:
         encounters = record.get("Encounters") if isinstance(record.get("Encounters"), dict) else {}
 
         map_id = str(info.get("TargetKey") or info.get("MapID") or info.get("Name") or "Combat/CelestialSanctum")
-        title = str(info.get("Name") or "TACTICAL ARENA").upper()
+        title = str(info.get("Name") or "ARENA").upper()
         theme = get_theme(str(info.get("Theme") or "celestial_ruins"))
         if isinstance(info.get("ThemeOverrides"), dict):
             theme = EnvironmentTheme.from_dict(info["ThemeOverrides"], base=theme)
@@ -328,7 +322,7 @@ class CombatMapBuilder:
             formations.append(FormationSlot(f"EnemySlot_{idx}", "enemy", idx, float(pt[0]), 0.0, float(pt[1]), facing=-1))
 
         actors: List[StageActor] = []
-        player_refs = (encounters.get("DefaultPlayerSquad") or [1000, 1001, 1002, 1003])[:MAX_COMBAT_SLOTS]
+        player_refs = cls._resolve_active_player_squad(encounters.get("DefaultPlayerSquad"))
         waves = encounters.get("Waves") or [[1000, 1000, 1000, 1000]]
         safe_wave_idx = max(0, min(len(waves) - 1, wave_index))
         enemy_refs = (waves[safe_wave_idx] if waves else [])[:MAX_COMBAT_SLOTS]

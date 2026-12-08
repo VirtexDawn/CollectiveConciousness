@@ -10,14 +10,14 @@ from ..UIFactory import (
     draw_diamond_pip,
     draw_corner_brackets,
 )
-from ...Database.Database import UnitConstruct
-from .MenuConfig import SQUAD_PREVIEW_KEYS, to_roman
+from ...Database.Database import UnitConstruct, get_loadout_unit_keys
+from .MenuConfig import to_roman
 
 
 class TheaterRailPanel:
     def __init__(self, sfx_mgr=None):
         self.sfx_mgr = sfx_mgr
-        self._squad_units: List[Dict[str, Any]] = []
+        self._squad_units: List[Tuple[str, Dict[str, Any]]] = []
         self.reload_squad_preview()
         self._channel_rects: List[Tuple[str, pygame.Rect]] = []
         self._squad_rects: List[Tuple[str, pygame.Rect]] = []
@@ -25,9 +25,16 @@ class TheaterRailPanel:
 
     def reload_squad_preview(self):
         self._squad_units.clear()
-        for uk in SQUAD_PREVIEW_KEYS:
+        for uk in get_loadout_unit_keys():
             info = UnitConstruct(uk)
-            self._squad_units.append(info if isinstance(info, dict) else {"Name": uk, "key_name": uk})
+            self._squad_units.append((
+                uk,
+                info if isinstance(info, dict) else {
+                    "Name": uk,
+                    "key_name": uk,
+                    "sub_domain": "Hero",
+                },
+            ))
 
     def draw(
         self,
@@ -45,7 +52,7 @@ class TheaterRailPanel:
             (left_x, top_y),
         )
         draw_diamond_pip(surf, left_x + 16, top_y + 17, radius=5, fill=PALETTE["accent_gold"], border=PALETTE["accent_gold"])
-        surf.blit(RenderCache.text("THEATER OF OPERATIONS", size=12, color=PALETTE["text_primary"], bold=True), (left_x + 28, top_y + 8))
+        surf.blit(RenderCache.text("CAMPAIGNS", size=12, color=PALETTE["text_primary"], bold=True), (left_x + 28, top_y + 8))
 
         self._channel_rects.clear()
         self._squad_rects.clear()
@@ -105,7 +112,7 @@ class TheaterRailPanel:
                 RenderCache.box(left_w, squad_h, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=3),
                 (left_x, squad_y),
             )
-            surf.blit(RenderCache.text("ACTIVE STRIKE SQUAD", size=11, color=PALETTE["accent_gold"], bold=True), (left_x + 14, squad_y + 9))
+            surf.blit(RenderCache.text("ACTIVE SQUAD", size=11, color=PALETTE["accent_gold"], bold=True), (left_x + 14, squad_y + 9))
             inv_rect = pygame.Rect(left_x + left_w - 92, squad_y + 6, 82, 20)
             self._squad_header_rect = inv_rect
             inv_hov = inv_rect.collidepoint(mouse)
@@ -122,7 +129,7 @@ class TheaterRailPanel:
             slot_gap = 8
             slot_w = max(36, (left_w - 28 - slot_gap * 3) // 4)
             slot_h = 72
-            for idx, (u_key, u_data) in enumerate(zip(SQUAD_PREVIEW_KEYS, self._squad_units)):
+            for idx, (u_key, u_data) in enumerate(self._squad_units[:4]):
                 sx = left_x + 14 + idx * (slot_w + slot_gap)
                 sy = squad_y + 30
                 s_rect = pygame.Rect(sx, sy, slot_w, slot_h)

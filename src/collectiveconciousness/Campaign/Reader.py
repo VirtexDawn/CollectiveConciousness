@@ -137,7 +137,7 @@ class CampaignReader:
                 "CampaignID": cid,
                 "order": cid + 1,
                 "title": camp_name,
-                "subtitle": f"CAMPAIGN {cid:02d} // {len(ordered_subs)} OPERATIONS",
+                "subtitle": f"CAMPAIGN {cid:02d} • {len(ordered_subs)} STAGES",
                 "sub_campaigns": ordered_subs,
             }
             campaigns_out[camp_name] = camp_record

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+import re
 from collections import OrderedDict
 import pygame
 import pytweening
@@ -83,6 +84,10 @@ class RenderCache:
 
     MAX_BOX_CACHE = 768
     MAX_TEXT_CACHE = 2048
+
+    @staticmethod
+    def _normalize_ui_text(content: str) -> str:
+        return re.sub(r"\s+//\s+", " • ", str(content))
 
     @classmethod
     def font(cls, size: int, bold: bool = True, family: str = "Segoe UI") -> pygame.font.Font:
@@ -193,7 +198,7 @@ class RenderCache:
         max_width: Optional[int] = None,
         family: str = "Segoe UI",
     ) -> pygame.Surface:
-        txt = str(content)
+        txt = cls._normalize_ui_text(content)
         mw = int(max_width) if max_width is not None else 0
         key = (family, size, bold, color, txt, mw)
         surf = cls._text_cache.get(key)
@@ -236,27 +241,29 @@ class RenderCache:
         """Render teks menggunakan cached GPU texture quad."""
         gl = get_gl_renderer()
         mw = int(max_width or 0)
+        txt = cls._normalize_ui_text(content)
         if gl is not None:
-            tex_key = ("text_tex", family, size, bold, color, str(content), mw)
+            tex_key = ("text_tex", family, size, bold, color, txt, mw)
             cached_tex = gl.get_cached_texture(tex_key)
             if cached_tex is not None:
                 w, h = cached_tex.size
                 if w > 0 and h > 0:
                     gl.draw_texture(cached_tex, x, y, w, h, alpha_mult=alpha_mult)
                 return (w, h)
-            surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
+            surf = cls.text(txt, size=size, color=color, bold=bold, max_width=max_width, family=family)
             w, h = surf.get_size()
             if w > 0 and h > 0:
                 tex = gl.surface_to_texture(surf, cache_key=tex_key)
                 gl.draw_texture(tex, x, y, w, h, alpha_mult=alpha_mult)
             return (w, h)
-        surf = cls.text(content, size=size, color=color, bold=bold, max_width=max_width, family=family)
+        surf = cls.text(txt, size=size, color=color, bold=bold, max_width=max_width, family=family)
         return surf.get_size()
 
     @classmethod
     def wrap_lines(cls, content: str, size: int, max_width: int, bold: bool = False, family: str = "Segoe UI") -> List[str]:
         mw = max(40, int(max_width))
-        key = (family, size, bold, mw, str(content))
+        txt = cls._normalize_ui_text(content)
+        key = (family, size, bold, mw, txt)
         cached = cls._wrap_cache.get(key)
         if cached is not None:
             cls._wrap_cache.move_to_end(key)
@@ -265,7 +272,7 @@ class RenderCache:
         fnt = cls.font(size, bold=bold, family=family)
         size_fn = fnt.size
         lines: List[str] = []
-        for raw_para in str(content).splitlines() or [""]:
+        for raw_para in txt.splitlines() or [""]:
             words = raw_para.split(" ")
             cur = ""
             for w in words:
@@ -920,7 +927,7 @@ def extract_unit_arsenal(unit_data: Dict[str, Any], equipped_ids: Optional[List[
             return
 
         ab_id = entry.get("AbilityID") if entry.get("AbilityID") is not None else entry.get("WeaponID")
-        name = str(entry.get("Name") or entry.get("name") or "Unknown Armament").strip()
+        name = str(entry.get("Name") or entry.get("name") or "Unknown Weapon").strip()
         dedup_key = f"id_{ab_id}" if ab_id is not None else name.lower()
         if dedup_key in seen:
             return
@@ -939,7 +946,7 @@ def extract_unit_arsenal(unit_data: Dict[str, Any], equipped_ids: Optional[List[
             "range": entry.get("Range", entry.get("MaxRange", "—")),
             "cost": entry.get("Cost", entry.get("AP", 1)),
             "cooldown": entry.get("Cooldown", 0),
-            "desc": str(entry.get("Description") or entry.get("description") or entry.get("Effect") or "Standard tactical armament module.").strip(),
+            "desc": str(entry.get("Description") or entry.get("description") or entry.get("Effect") or "Standard equipment.").strip(),
         })
 
     for w_key in ("EquippedWeapons", "Weapons", "weapons"):

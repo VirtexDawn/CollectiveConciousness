@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 
 NAV_TABS: List[Dict[str, str]] = [
-    {"code": "01", "label": "DEPLOY", "page": "Lobby"},
+    {"code": "01", "label": "CAMPAIGNS", "page": "Lobby"},
     {"code": "02", "label": "INVENTORY", "page": "Loadout"},
     {"code": "03", "label": "ALMANAC", "page": "Research"},
-    {"code": "04", "label": "COMMANDER", "page": "Profile"},
-    {"code": "05", "label": "SYSTEM", "page": "Settings"},
+    {"code": "04", "label": "PROFILE", "page": "Profile"},
+    {"code": "05", "label": "SETTINGS", "page": "Settings"},
 ]
 
 DIFFICULTY_COLORS: Dict[str, Tuple[int, int, int]] = {
@@ -18,9 +18,6 @@ DIFFICULTY_COLORS: Dict[str, Tuple[int, int, int]] = {
     "Hard": (196, 56, 56),
     "Insane": (168, 36, 68),
 }
-
-SQUAD_PREVIEW_KEYS: List[str] = ["Trooper", "Chargeback", "Sparrow", "BattleAngel"]
-
 
 def to_roman(num: int) -> str:
     """Mengonversi bilangan bulat positif menjadi angka Romawi untuk lencana Theater."""

@@ -37,7 +37,7 @@ class CenterStageView:
         stage_cx = stage_left + stage_w // 2
         sel_unit = units_map.get(selected_unit_key) or {"Name": selected_unit_key}
         sel_name = str(sel_unit.get("Name") or selected_unit_key).upper()
-        sel_div = str(sel_unit.get("sub_domain") or "OPERATIVE").upper()
+        sel_div = str(sel_unit.get("sub_domain") or "UNIT").upper()
 
         div_surf = RenderCache.text(
             f"CLASS // {sel_div}  •  SLOT {slot_index:02d} ({slot_name})",
@@ -128,7 +128,7 @@ class CenterStageView:
         trait_col_h = sq_size * 3 + sq_gap * 2
         surf.blit(RenderCache.box(trait_col_w, trait_col_h, PALETTE["glass_panel"], border=PALETTE["border_subtle"], border_w=1, radius=3), (trait_col_x, mid_top_y))
         surf.blit(RenderCache.box(trait_col_w - 2, 26, PALETTE["glass_header"], radius=2), (trait_col_x + 1, mid_top_y + 1))
-        surf.blit(RenderCache.text(f"OPERATIVE TRAITS ({len(unit_traits)})", size=10, color=PALETTE["accent_gold"], bold=True), (trait_col_x + 10, mid_top_y + 7))
+        surf.blit(RenderCache.text(f"UNIT TRAITS ({len(unit_traits)})", size=10, color=PALETTE["accent_gold"], bold=True), (trait_col_x + 10, mid_top_y + 7))
         ty_cur = mid_top_y + 32
         if not unit_traits:
             surf.blit(RenderCache.text("NO PASSIVE TRAITS", size=10, color=PALETTE["text_muted"], bold=True), (trait_col_x + 10, ty_cur + 6))

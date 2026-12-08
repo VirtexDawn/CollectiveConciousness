@@ -10,18 +10,22 @@ from ..UIFactory import (
     draw_corner_brackets,
 )
 from .LoadoutData import MAX_EQUIPPED_WEAPONS_PER_UNIT
+from ...Database.Database import MAX_PARTY_SIZE
 
 
 class RightArmoryPanel:
     def __init__(self):
         self.scroll = SmoothScrollView()
         self.kit_scroll = SmoothScrollView()
+        self.party_scroll = SmoothScrollView()
         self.mode_tab_rects: List[Tuple[str, pygame.Rect]] = []
         self.weapon_btn_rects: List[Tuple[int, bool, pygame.Rect]] = []
+        self.party_btn_rects: List[Tuple[str, bool, pygame.Rect]] = []
 
     def reset_scroll(self):
         self.scroll.scroll_y = 0.0
         self.kit_scroll.scroll_y = 0.0
+        self.party_scroll.scroll_y = 0.0
 
     def draw(
         self,
@@ -36,8 +40,14 @@ class RightArmoryPanel:
         unit_desc: str,
         unit_traits: List[Dict[str, str]],
         unit_arsenal: List[Dict[str, Any]],
+        party_units: List[Dict[str, str]],
+        active_party: List[str],
+        equipped_map: Dict[str, List[int]],
+        selected_unit_key: str,
         mouse: Tuple[int, int],
     ):
+        party_units_map = {unit["key"]: unit for unit in party_units}
+        sel_name_key = selected_unit_key
         surf.blit(
             RenderCache.box(
                 panel_rect.width,
@@ -55,7 +65,7 @@ class RightArmoryPanel:
         pygame.draw.line(surf, PALETTE["border_subtle"], (panel_rect.left, panel_rect.y + hdr_h), (panel_rect.right, panel_rect.y + hdr_h), 1)
 
         self.mode_tab_rects.clear()
-        tab_specs = [("LOADOUT", "ARSENAL BAG"), ("KIT", "TRAITS & KIT"), ("SHOP", "SHOP")]
+        tab_specs = [("LOADOUT", "ARSENAL BAG"), ("KIT", "TRAITS & KIT"), ("PARTY", "PARTY"), ("SHOP", "SHOP")]
         tab_w = max(48, (panel_rect.width - 36) // len(tab_specs))
         for idx, (m_key, m_label) in enumerate(tab_specs):
             tr = pygame.Rect(panel_rect.x + 10 + idx * (tab_w + 8), panel_rect.y + 9, tab_w, 28)
@@ -78,13 +88,20 @@ class RightArmoryPanel:
 
         if sub_mode == "SHOP":
             self.weapon_btn_rects.clear()
+            self.party_btn_rects.clear()
             self.draw_shop_tab(surf, panel_rect, hdr_h)
             return
         if sub_mode == "KIT":
             self.weapon_btn_rects.clear()
+            self.party_btn_rects.clear()
             self.draw_traits_and_kit_tab(surf, panel_rect, hdr_h, sel_name, unit_desc, unit_traits, unit_arsenal)
             return
+        if sub_mode == "PARTY":
+            self.weapon_btn_rects.clear()
+            self.draw_party_tab(surf, panel_rect, hdr_h, party_units, active_party, status_toast, status_color, mouse)
+            return
 
+        self.party_btn_rects.clear()
         list_top = panel_rect.y + hdr_h + 8
         eq_strip = f"SLOTS OCCUPIED: {len(current_eq)} / {MAX_EQUIPPED_WEAPONS_PER_UNIT}"
         surf.blit(RenderCache.text(eq_strip, size=10, color=PALETTE["accent_gold"], bold=True), (panel_rect.x + 14, list_top))
@@ -118,7 +135,7 @@ class RightArmoryPanel:
 
         if not valid_weapons:
             self.scroll.set_metrics(viewport, 0)
-            emp = RenderCache.text("NO EQUIPMENT AVAILABLE IN ARMORY DATABASE", size=12, color=PALETTE["text_muted"], bold=True)
+            emp = RenderCache.text("No equipment available", size=12, color=PALETTE["text_muted"], bold=True)
             surf.blit(emp, (panel_rect.centerx - emp.get_width() // 2, panel_rect.centery))
             return
 
@@ -132,6 +149,13 @@ class RightArmoryPanel:
         surf.set_clip(viewport)
         for idx, (ab_id_int, w_data) in enumerate(valid_weapons):
             is_eq = ab_id_int in current_eq
+            owner = next(
+                (unit_key for unit_key, weapon_ids in equipped_map.items() if ab_id_int in weapon_ids),
+                None,
+            )
+            owner_unit = party_units_map.get(owner) if owner else None
+            owner_name = str(owner_unit.get("Name") or owner) if owner_unit else owner
+            is_owned_elsewhere = owner is not None and owner != sel_name_key
             cx = viewport.x + 2
             cy = viewport.y + 2 + idx * (card_h + gap_y) - int(round(self.scroll.scroll_y))
             c_rect = pygame.Rect(cx, cy, card_w, card_h)
@@ -166,7 +190,7 @@ class RightArmoryPanel:
             info_x = cx + 60
             info_w = max(80, card_w - 156)
             w_name = str(w_data.get("Name") or w_data.get("name") or "Equipment").upper()
-            raw_desc = str(w_data.get("Description") or "TACTICAL EQUIPMENT MODULE").strip()
+            raw_desc = str(w_data.get("Description") or "Equipment").strip()
             surf.blit(RenderCache.text(w_name, size=13, color=PALETTE["text_primary"], bold=True, max_width=info_w), (info_x, cy + 9))
             surf.blit(RenderCache.text(raw_desc, size=10, color=PALETTE["text_secondary"], bold=False, max_width=info_w), (info_x, cy + 31))
 
@@ -177,11 +201,13 @@ class RightArmoryPanel:
             cost = w_data.get("Cost", 1)
             stat_line = f"DMG {dmg}x{itr} • PEN {pen} • RNG {rng} • AP {cost}"
             surf.blit(RenderCache.text(stat_line, size=10, color=PALETTE["accent_gold"], bold=True, max_width=info_w), (info_x, cy + 68))
+            if is_owned_elsewhere and owner_name:
+                surf.blit(RenderCache.text(f"USED BY {owner_name.upper()}", size=9, color=PALETTE["text_muted"], bold=True, max_width=info_w), (info_x, cy + 84))
 
             btn_rect = pygame.Rect(cx + card_w - 88, cy + (card_h - 32) // 2, 80, 32)
-            enabled = is_eq or can_equip_more
-            btn_lbl = "UNEQUIP" if is_eq else ("EQUIP" if can_equip_more else "FULL")
-            btn_var = "red" if is_eq else ("blue" if can_equip_more else "default")
+            enabled = is_eq or (can_equip_more and not is_owned_elsewhere)
+            btn_lbl = "UNEQUIP" if is_eq else ("IN USE" if is_owned_elsewhere else ("EQUIP" if can_equip_more else "FULL"))
+            btn_var = "red" if is_eq else ("blue" if enabled else "default")
             draw_button(
                 surf,
                 btn_rect,
@@ -198,6 +224,85 @@ class RightArmoryPanel:
 
         surf.set_clip(prev_clip)
         self.scroll.draw_scrollbar(surf)
+
+    def draw_party_tab(
+        self,
+        surf: pygame.Surface,
+        panel_rect: pygame.Rect,
+        hdr_h: int,
+        party_units: List[Dict[str, str]],
+        active_party: List[str],
+        status_toast: str,
+        status_color: Tuple[int, int, int],
+        mouse: Tuple[int, int],
+    ):
+        self.party_btn_rects.clear()
+        list_top = panel_rect.y + hdr_h + 10
+        surf.blit(
+            RenderCache.text(f"ACTIVE PARTY: {len(active_party)} / {MAX_PARTY_SIZE}", size=11, color=PALETTE["accent_gold"], bold=True),
+            (panel_rect.x + 14, list_top),
+        )
+        surf.blit(
+            RenderCache.text("Choose the Heroes brought into combat", size=10, color=PALETTE["text_muted"]),
+            (panel_rect.x + 14, list_top + 18),
+        )
+        surf.blit(
+            RenderCache.text("At least one Hero must remain selected", size=9, color=PALETTE["text_muted"]),
+            (panel_rect.x + 14, list_top + 30),
+        )
+        if status_toast:
+            surf.blit(
+                RenderCache.text(status_toast.upper(), size=9, color=status_color, bold=True, max_width=panel_rect.width - 28),
+                (panel_rect.x + 14, list_top + 42),
+            )
+        viewport = pygame.Rect(
+            panel_rect.x + 10,
+            list_top + 58,
+            max(60, panel_rect.width - 20),
+            max(60, panel_rect.bottom - list_top - 60),
+        )
+        row_h = 58
+        self.party_scroll.set_metrics(viewport, len(party_units) * (row_h + 8) + 4)
+        previous_clip = surf.get_clip()
+        surf.set_clip(viewport)
+        for idx, unit in enumerate(party_units):
+            key = unit["key"]
+            is_active = key in active_party
+            can_toggle = (is_active and len(active_party) > 1) or (not is_active and len(active_party) < MAX_PARTY_SIZE)
+            cx = viewport.x + 2
+            cy = viewport.y + 2 + idx * (row_h + 8) - int(round(self.party_scroll.scroll_y))
+            rect = pygame.Rect(cx, cy, viewport.width - 14, row_h)
+            if rect.bottom < viewport.top or rect.top > viewport.bottom:
+                continue
+            surf.blit(
+                RenderCache.box(
+                    rect.width,
+                    rect.height,
+                    PALETTE["card_equipped"] if is_active else PALETTE["card_bg"],
+                    border=PALETTE["border_gold"] if is_active else PALETTE["border_subtle"],
+                    border_w=1,
+                    radius=3,
+                ),
+                rect.topleft,
+            )
+            surf.blit(
+                RenderCache.text(unit["name"].upper(), size=12, color=PALETTE["text_primary"], bold=True, max_width=max(60, rect.width - 110)),
+                (rect.x + 12, rect.y + 20),
+            )
+            button_rect = pygame.Rect(rect.right - 90, rect.y + 13, 80, 32)
+            draw_button(
+                surf,
+                button_rect,
+                "REMOVE" if is_active else "ADD",
+                mouse if viewport.collidepoint(mouse) else (-1, -1),
+                variant="red" if is_active else "blue",
+                disabled=not can_toggle,
+                font_size=10,
+            )
+            if can_toggle:
+                self.party_btn_rects.append((key, is_active, button_rect.clip(viewport)))
+        surf.set_clip(previous_clip)
+        self.party_scroll.draw_scrollbar(surf)
 
     def draw_traits_and_kit_tab(
         self,
@@ -252,7 +357,7 @@ class RightArmoryPanel:
         cur_y += 26
         if not traits:
             surf.blit(RenderCache.box(cw, 38, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (cx, cur_y))
-            surf.blit(RenderCache.text("NO PASSIVE TRAITS REGISTERED", size=11, color=PALETTE["text_muted"], bold=True), (cx + 12, cur_y + 11))
+            surf.blit(RenderCache.text("No traits available", size=11, color=PALETTE["text_muted"], bold=True), (cx + 12, cur_y + 11))
             cur_y += 46
         else:
             for tr in traits:
@@ -277,7 +382,7 @@ class RightArmoryPanel:
         cur_y += 26
         if not arsenal:
             surf.blit(RenderCache.box(cw, 38, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (cx, cur_y))
-            surf.blit(RenderCache.text("NO WEAPONS OR ABILITIES REGISTERED", size=11, color=PALETTE["text_muted"], bold=True), (cx + 12, cur_y + 11))
+            surf.blit(RenderCache.text("No weapons or abilities available", size=11, color=PALETTE["text_muted"], bold=True), (cx + 12, cur_y + 11))
         else:
             for ar in arsenal:
                 lines = RenderCache.wrap_lines(ar["desc"], size=11, max_width=max(40, cw - 24), bold=False)
@@ -321,8 +426,8 @@ class RightArmoryPanel:
         )
         surf.blit(RenderCache.box(tray.width, tray.height, PALETTE["glass_tray"], border=PALETTE["border_subtle"], border_w=1, radius=3), tray.topleft)
         draw_diamond_pip(surf, tray.centerx, tray.centery - 46, radius=10, fill=PALETTE["card_active"], border=PALETTE["accent_gold"], active=True)
-        t1 = RenderCache.text("ARMORY REQUISITION  //  STOREFRONT", size=15, color=PALETTE["accent_gold"], bold=True)
-        t2 = RenderCache.text("WEAPON & GEAR REQUISITION MODULE READY", size=11, color=PALETTE["text_muted"], bold=True)
+        t1 = RenderCache.text("SHOP", size=15, color=PALETTE["accent_gold"], bold=True)
+        t2 = RenderCache.text("Browse weapons and equipment", size=11, color=PALETTE["text_muted"], bold=True)
         surf.blit(t1, (tray.centerx - t1.get_width() // 2, tray.centery - 16))
         surf.blit(t2, (tray.centerx - t2.get_width() // 2, tray.centery + 12))
 
@@ -330,6 +435,8 @@ class RightArmoryPanel:
         if sub_mode == "LOADOUT" and self.scroll.handle_event(event):
             return True
         if sub_mode == "KIT" and self.kit_scroll.handle_event(event):
+            return True
+        if sub_mode == "PARTY" and self.party_scroll.handle_event(event):
             return True
         return False
 
@@ -356,4 +463,18 @@ class RightArmoryPanel:
                         sfx_mgr.play("UIClick")
                     on_toggle_weapon(ab_id, is_eq)
                     return True
+        return False
+
+    def handle_party_btn_click(
+        self,
+        pos: Tuple[int, int],
+        on_toggle_party: Callable[[str, bool], None],
+        sfx_mgr=None,
+    ) -> bool:
+        for unit_key, is_active, rect in self.party_btn_rects:
+            if rect.collidepoint(pos):
+                if sfx_mgr:
+                    sfx_mgr.play("UIClick")
+                on_toggle_party(unit_key, is_active)
+                return True
         return False

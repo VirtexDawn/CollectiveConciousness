@@ -8,7 +8,6 @@ from ..Database.Database import subscribe_data_change
 from .Menu import (
     NAV_TABS,
     DIFFICULTY_COLORS,
-    SQUAD_PREVIEW_KEYS,
     to_roman as _to_roman,
     MenuChromeBar,
     TheaterRailPanel,
@@ -162,7 +161,6 @@ class MainMenuFactory:
 __all__ = [
     "NAV_TABS",
     "DIFFICULTY_COLORS",
-    "SQUAD_PREVIEW_KEYS",
     "_to_roman",
     "MenuChromeBar",
     "TheaterRailPanel",

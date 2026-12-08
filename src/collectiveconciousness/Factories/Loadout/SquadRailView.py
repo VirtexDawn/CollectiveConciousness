@@ -8,13 +8,15 @@ from ..UIFactory import (
     resolve_portrait_path,
     draw_diamond_pip,
     draw_corner_brackets,
+    SmoothScrollView,
 )
-from .LoadoutData import FIXED_SQUAD_KEYS, MAX_EQUIPPED_WEAPONS_PER_UNIT
+from .LoadoutData import MAX_EQUIPPED_WEAPONS_PER_UNIT
 
 
 class SquadRailView:
     def __init__(self):
         self.op_tab_rects: List[Tuple[str, pygame.Rect]] = []
+        self.scroll = SmoothScrollView()
 
     def draw(
         self,
@@ -28,22 +30,35 @@ class SquadRailView:
         equipped_map: Dict[str, List[int]],
         mouse: Tuple[int, int],
     ):
-        op_gap = 10
-        unit_count = max(1, len(FIXED_SQUAD_KEYS))
-        op_h = max(58, min(102, (avail_h - 44 - op_gap * (unit_count - 1)) // unit_count))
-
         hdr_lbl = RenderCache.text("SQUAD", size=11, color=PALETTE["accent_gold"], bold=True)
         surf.blit(hdr_lbl, (rail_x + (rail_w - hdr_lbl.get_width()) // 2, top_y + 4))
 
         self.op_tab_rects.clear()
+        unit_keys = list(units_map)
+        viewport = pygame.Rect(rail_x, top_y + 24, rail_w, max(1, avail_h - 30))
+        if not unit_keys:
+            empty = RenderCache.text("NO HEROES", size=8, color=PALETTE["text_muted"], bold=True)
+            surf.blit(empty, (rail_x + (rail_w - empty.get_width()) // 2, viewport.y + 8))
+            self.scroll.set_metrics(viewport, viewport.height)
+            return
+
+        op_gap = 8
+        visible_count = min(5, len(unit_keys))
+        op_h = max(58, min(102, (viewport.height - op_gap * (visible_count - 1)) // visible_count))
+        content_height = len(unit_keys) * (op_h + op_gap) - op_gap
+        self.scroll.set_metrics(viewport, content_height)
+        previous_clip = surf.get_clip()
+        surf.set_clip(viewport)
         pip_span = max(0, (MAX_EQUIPPED_WEAPONS_PER_UNIT - 1) * 14)
 
-        for idx, u_key in enumerate(FIXED_SQUAD_KEYS):
+        for idx, u_key in enumerate(unit_keys):
             u_data = units_map.get(u_key) or {"Name": u_key, "key_name": u_key}
             is_sel = u_key == selected_unit_key
             eq_cnt = len(equipped_map.get(u_key, []))
-            oy = top_y + 24 + idx * (op_h + op_gap)
+            oy = viewport.y + idx * (op_h + op_gap) - int(round(self.scroll.scroll_y))
             o_rect = pygame.Rect(rail_x, oy, rail_w, op_h)
+            if o_rect.bottom <= viewport.top or o_rect.top >= viewport.bottom:
+                continue
             self.op_tab_rects.append((u_key, o_rect))
             is_hov = o_rect.collidepoint(mouse)
 
@@ -90,6 +105,8 @@ class SquadRailView:
                     fill=PALETTE["accent_gold"] if filled else PALETTE["ink_black"],
                     border=PALETTE["accent_gold"] if filled else PALETTE["border_subtle"],
                 )
+        surf.set_clip(previous_clip)
+        self.scroll.draw_scrollbar(surf)
 
     def handle_click(self, pos: Tuple[int, int], on_select: Callable[[str], None], sfx_mgr=None) -> bool:
         for u_key, rect in self.op_tab_rects:
@@ -99,3 +116,6 @@ class SquadRailView:
                 on_select(u_key)
                 return True
         return False
+
+    def handle_scroll_event(self, event: pygame.event.Event) -> bool:
+        return self.scroll.handle_event(event)

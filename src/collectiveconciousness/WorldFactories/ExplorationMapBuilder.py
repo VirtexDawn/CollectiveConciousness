@@ -21,8 +21,9 @@ from .WorldConstruct import (
 )
 
 try:
-    from ..Database.Database import MapConstruct, init_map_database_seeder
+    from ..Database.Database import MapConstruct, init_map_database_seeder, get_active_party
 except ImportError:
+    from ..Database.Database import get_active_party
     from ..Database.MapSeeder import MapConstruct, init_map_database_seeder
 
 
@@ -139,7 +140,7 @@ class ExplorationMapBuilder:
                     StageZone(
                         zone_id=f"BridgeWind_{seg_id}",
                         zone_type="wind_current",
-                        label="GALE BRIDGE // +MOVE SPEED",
+                        label="Gale Bridge • +Move Speed",
                         x=mid_x, y=float(p.get("Y", 0.0)), z=0.0,
                         radius_x=span * 0.5, radius_z=abs(half_d),
                         color=(0.42, 0.84, 0.96),
@@ -184,7 +185,10 @@ class ExplorationMapBuilder:
             arch = StageProp("archway", float(d_pos[0]), float(d_pos[1]), float(d_pos[2]) - 1.35, 2.15, 3.45, theme.pillar_primary, theme.trim_gold, glow_color=theme.trim_gold)
             props.append(PropSubdivider.bake_prop(arch))
 
-        lead_ref = spawn.get("UnitID") if "UnitID" in spawn else (spawn.get("Unit") or 1000)
+        party = get_active_party()
+        lead_ref = party[0] if party else (
+            spawn.get("UnitID") if "UnitID" in spawn else (spawn.get("Unit") or 1000)
+        )
         if spawn_side == "east":
             spos = spawn.get("EastEntry") or [float(e_pos[0]) - 2.3, 0.0, 0.0]
             initial_facing = -1
@@ -203,7 +207,7 @@ class ExplorationMapBuilder:
             triggers.append(
                 InteractableTrigger(
                     trigger_id="DoorPrev", trigger_type="ZoneTransition",
-                    label=f"BACK DOOR // MAP {prev_map_id}",
+                    label=f"Previous Area • {prev_map_id}",
                     x=float(w_pos[0]), y=float(w_pos[1]), z=float(w_pos[2]),
                     radius_x=float(w_rad[0]), radius_z=float(w_rad[1]),
                     auto_trigger=True, repeatable=True,
@@ -217,7 +221,7 @@ class ExplorationMapBuilder:
             triggers.append(
                 InteractableTrigger(
                     trigger_id="DoorNext", trigger_type="ZoneTransition",
-                    label=f"NEXT DOOR // MAP {next_map_id}",
+                    label=f"Next Area • {next_map_id}",
                     x=float(e_pos[0]), y=float(e_pos[1]), z=float(e_pos[2]),
                     radius_x=float(e_rad[0]), radius_z=float(e_rad[1]),
                     auto_trigger=True, repeatable=True,
@@ -229,7 +233,7 @@ class ExplorationMapBuilder:
             triggers.append(
                 InteractableTrigger(
                     trigger_id="DoorFinish", trigger_type="StageFinish",
-                    label="EXIT PORTAL // FINISH OPERATION",
+                    label="Exit Area",
                     x=float(e_pos[0]), y=float(e_pos[1]), z=float(e_pos[2]),
                     radius_x=float(e_rad[0]), radius_z=float(e_rad[1]),
                     auto_trigger=True, repeatable=False,
@@ -249,7 +253,7 @@ class ExplorationMapBuilder:
             triggers.append(
                 InteractableTrigger(
                     trigger_id=f"Talk_{npc_id}", trigger_type="NPC",
-                    label=f"TALK // {npc_name}",
+                    label=f"Talk to {npc_name}",
                     x=float(npos[0]), y=float(npos[1]), z=float(npos[2]),
                     radius_x=1.25, radius_z=1.0, auto_trigger=False, repeatable=True,
                     color=TRIGGER_COLORS["NPC"],
@@ -273,7 +277,7 @@ class ExplorationMapBuilder:
                     tx = span_start + (span_end - span_start) * ratio
                     triggers_doc[f"AutoCombat_{sel_key}"] = {
                         "Type": "CombatEncounter",
-                        "Label": f"COMBAT // {sel_key.upper()}",
+                        "Label": f"Encounter • {sel_key}",
                         "Position": [round(tx, 2), 0.0, 0.0],
                         "Radius": [1.35, 1.45],
                         "AutoTrigger": True,

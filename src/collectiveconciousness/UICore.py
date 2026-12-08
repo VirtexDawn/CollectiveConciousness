@@ -85,9 +85,10 @@ class _EpilepsyWarningScreen:
         self.is_active: bool = True
         self._on_complete = on_complete
         self._fade_out_started: bool = False
+        self._fade_tween: Optional[Any] = None
 
         # Animasi fade-in lembut via TweenService (bebas kedipan mendadak)
-        TweenService.TweenValue(
+        self._fade_tween = TweenService.TweenValue(
             0.0,
             1.0,
             setter=self._set_alpha,
@@ -106,7 +107,7 @@ class _EpilepsyWarningScreen:
         fade_out_dur = 0.80
         if not self._fade_out_started and self.elapsed >= (self.duration - fade_out_dur):
             self._fade_out_started = True
-            TweenService.TweenValue(
+            self._fade_tween = TweenService.TweenValue(
                 self.alpha,
                 0.0,
                 setter=self._set_alpha,
@@ -115,10 +116,18 @@ class _EpilepsyWarningScreen:
             )
 
         if self.elapsed >= self.duration:
-            self.is_active = False
-            self.alpha = 0.0
-            if callable(self._on_complete):
-                self._on_complete()
+            self.skip()
+
+    def skip(self):
+        if not self.is_active:
+            return
+
+        self.is_active = False
+        self.alpha = 0.0
+        if self._fade_tween is not None and self._fade_tween.IsPlaying:
+            self._fade_tween.Cancel()
+        if callable(self._on_complete):
+            self._on_complete()
 
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int]):
         if not self.is_active or self.alpha <= 0.005:
@@ -193,6 +202,14 @@ class _EpilepsyWarningScreen:
         fill_w = int(round(bar_w * progress))
         if fill_w > 0:
             canvas.blit(RenderCache.box(fill_w, bar_h, PALETTE["accent_gold"], radius=2), (bar_x, bar_y))
+
+        skip_hint = RenderCache.text(
+            "CLICK ANYWHERE TO CONTINUE",
+            size=10,
+            color=PALETTE["text_secondary"],
+            bold=True,
+        )
+        canvas.blit(skip_hint, (cx - skip_hint.get_width() // 2, bar_y - 22))
 
         canvas.set_alpha(int(round(255 * self.alpha)))
         surf.blit(canvas, ((w - panel_w) // 2, (h - panel_h) // 2))
@@ -453,15 +470,15 @@ class UICore:
     def _build_preload_tasks(self) -> List[LoadingTask]:
         portrait_paths, thumb_paths = self._collect_warmup_paths()
         return [
-            LoadingTask(label="SYNCING AUDIO & DATABASE INDEX", fn=lambda: self.music_mgr.sync_and_reload(force=False), weight=1.0),
-            LoadingTask(label="COMPILING MAIN MENU BACKDROP", fn=self._resolve_backdrop, weight=1.5),
+            LoadingTask(label="Loading audio and game data", fn=lambda: self.music_mgr.sync_and_reload(force=False), weight=1.0),
+            LoadingTask(label="Loading the main menu", fn=self._resolve_backdrop, weight=1.5),
             LoadingTask(
-                label="CACHING OPERATIVE PORTRAITS",
+                label="Loading character portraits",
                 fn=lambda: AssetCache.warmup(portrait_paths=portrait_paths, thumbnail_paths=[], tmx_paths=[]),
                 weight=1.5,
             ),
             LoadingTask(
-                label="INDEXING CAMPAIGN SECTORS",
+                label="Loading campaign images",
                 fn=lambda: AssetCache.warmup(portrait_paths=[], thumbnail_paths=thumb_paths, tmx_paths=[]),
                 weight=1.0,
             ),
@@ -475,7 +492,7 @@ class UICore:
         self.mark_ui_dirty()
 
     def launch_campaign_session(self, campaign_item: Dict[str, Any]):
-        title = str(campaign_item.get("title") or "SECTOR").upper()
+        title = str(campaign_item.get("title") or "CAMPAIGN")
         self.mark_ui_dirty()
 
         def _deploy_and_play_music():
@@ -485,14 +502,14 @@ class UICore:
 
         tasks = [
             LoadingTask(
-                label=f"CONSTRUCTING 2.5D WORLD // {title}",
+                label=f"Loading {title}",
                 fn=_deploy_and_play_music,
                 weight=2.0,
             ),
         ]
         self.loading_page.start_loading(
             tasks=tasks,
-            header_title=f"DEPLOYING // {title}",
+            header_title=f"Loading {title}",
         )
 
     def return_to_main_menu(self):
@@ -776,6 +793,9 @@ class UICore:
                         self.mark_ui_dirty()
 
                 if self._epilepsy_warning.is_active:
+                    if event.type == pygame.MOUSEBUTTONDOWN:
+                        self._epilepsy_warning.skip()
+                        self.mark_ui_dirty()
                     continue
                 if self.loading_page.is_active:
                     self.loading_page.handle_event(event, bounds)

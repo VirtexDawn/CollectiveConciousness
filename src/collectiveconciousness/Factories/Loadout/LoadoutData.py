@@ -3,19 +3,12 @@ from typing import Optional, Dict, List, Tuple, Any
 from ..UIFactory import PALETTE
 from ...Database.Database import (
     MAX_EQUIPPED_WEAPONS,
-    EQUIPPABLE_UNIT_KEYS,
+    get_loadout_unit_keys,
     UnitConstruct,
     WeaponConstruct,
     read_db,
 )
 
-FIXED_SQUAD_KEYS: List[str] = [
-    "Trooper" if k == "Warlord" else k for k in EQUIPPABLE_UNIT_KEYS
-] or ["Trooper", "Chargeback", "Sparrow", "BattleAngel"]
-if "Trooper" not in FIXED_SQUAD_KEYS:
-    FIXED_SQUAD_KEYS[0] = "Trooper"
-
-DEFAULT_UNIT_KEY: str = "Trooper" if "Trooper" in FIXED_SQUAD_KEYS else FIXED_SQUAD_KEYS[0]
 MAX_EQUIPPED_WEAPONS_PER_UNIT: int = MAX_EQUIPPED_WEAPONS
 NO_DESCRIPTION_PLACEHOLDER: str = "no description available"
 
@@ -74,9 +67,13 @@ def resolve_loadout_unit_description(*sources: Any, placeholder: str = NO_DESCRI
 
 def load_squad_units() -> Dict[str, Dict[str, Any]]:
     units_map: Dict[str, Dict[str, Any]] = {}
-    for u_key in FIXED_SQUAD_KEYS:
+    for u_key in get_loadout_unit_keys():
         u_info = UnitConstruct(u_key)
-        units_map[u_key] = u_info if isinstance(u_info, dict) else {"Name": u_key, "key_name": u_key}
+        units_map[u_key] = u_info if isinstance(u_info, dict) else {
+            "Name": u_key,
+            "key_name": u_key,
+            "sub_domain": "Hero",
+        }
     return units_map
 
 
@@ -115,16 +112,16 @@ def build_headline_and_matrix_stats(
         if isinstance(w, dict):
             eq_pwr += int(w.get("Damage", 0) or 0) * max(1, int(w.get("Iteration", 1) or 1))
 
-    def _pillar_vals(st: Optional[Dict[str, Any]], fallback: str) -> Tuple[str, str]:
+    def _pillar_vals(st: Optional[Dict[str, Any]]) -> Tuple[str, str]:
         if not st:
-            return fallback, ""
+            return "—", ""
         if abs(st["delta"]) > 1e-6:
             return st["base_str"], st["total_str"]
         return st["total_str"], ""
 
-    hp_b, hp_t = _pillar_vals(hp_st, "100")
-    ap_b, ap_t = _pillar_vals(ap_st, "4")
-    arm_b, arm_t = _pillar_vals(arm_st, "0")
+    hp_b, hp_t = _pillar_vals(hp_st)
+    ap_b, ap_t = _pillar_vals(ap_st)
+    arm_b, arm_t = _pillar_vals(arm_st)
 
     pillars: List[Tuple[str, str, str, Tuple[int, int, int]]] = [
         ("HEALTH", hp_b, hp_t, PALETTE["accent_green"]),

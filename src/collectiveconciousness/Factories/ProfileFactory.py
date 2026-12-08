@@ -104,8 +104,8 @@ class ProfileFactory:
         draw_modal_frame(
             surf,
             modal,
-            title="COMMANDER PROFILE  //  SAVE REGISTRY",
-            subtitle="SELECT, CREATE (+), OR RENAME SAVE SLOTS IN REALTIME",
+            title="PROFILES & SAVES",
+            subtitle="Select, create, or rename a save",
             badge_text=f"{len(slots)} / {MAX_SAVE_SLOTS} SLOTS",
             badge_color=PALETTE["accent_gold"],
         )

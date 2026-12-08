@@ -2,14 +2,10 @@
     "Name": "Save Slot [X]",
     "DateOfCreation": "00/00/0000",
     "Progression": {
-        "Weapons": {
-            "Trooper": [],
-            "Chargeback": [],
-            "Sparrow": [],
-            "BattleAngel": []
-        },
+        "Weapons": {},
+        "Party": [],
         "Armor": [],
-        "Almanac": [1000, 1001, 1002, 1003],
+        "Almanac": [],
         "Campaign": [0]
     },
     "Currencies": {

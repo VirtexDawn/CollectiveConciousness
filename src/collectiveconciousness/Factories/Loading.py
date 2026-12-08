@@ -68,7 +68,7 @@ class LoadingModule:
         self._total_weight: float = 1.0
         self._completed_weight: float = 0.0
         self._display_progress: float = 0.0
-        self._current_label: str = "INITIALIZING SYSTEM..."
+        self._current_label: str = "Loading..."
         self._header_title: str = "COLLECTIVE CONSCIOUSNESS"
 
         self._play_intro_after_preload: bool = False
@@ -128,7 +128,7 @@ class LoadingModule:
     ):
         self._setup_tasks(
             tasks=tasks,
-            header_title="COLLECTIVE CONSCIOUSNESS // SYSTEM BOOT",
+            header_title="COLLECTIVE CONSCIOUSNESS",
             play_intro=True,
             on_complete=on_complete,
             on_intro_start=on_intro_start,
@@ -137,7 +137,7 @@ class LoadingModule:
     def start_loading(
         self,
         tasks: List[LoadingTask],
-        header_title: str = "LOADING TACTICAL SECTOR",
+        header_title: str = "Loading",
         on_complete: Optional[Callable[[], None]] = None,
     ):
         self._setup_tasks(

@@ -11,14 +11,10 @@ _DEFAULT_SAVE_TEMPLATE_FALLBACK: Dict[str, Any] = {
     "Name": "Save Slot [X]",
     "DateOfCreation": "00/00/0000",
     "Progression": {
-        "Weapons": {
-            "Trooper": [],
-            "Chargeback": [],
-            "Sparrow": [],
-            "BattleAngel": [],
-        },
+        "Weapons": {},
+        "Party": [],
         "Armor": [],
-        "Almanac": [1000, 1001, 1002, 1003],
+        "Almanac": [],
         "Campaign": [0],
     },
     "Currencies": {
@@ -72,7 +68,49 @@ def _build_new_slot_payload(slot_index: int, custom_name: Optional[str] = None) 
         payload["Name"] = tpl_name.replace("[X]", str(slot_index))
     if not payload.get("DateOfCreation") or payload.get("DateOfCreation") == "00/00/0000":
         payload["DateOfCreation"] = datetime.now().strftime("%d/%m/%Y")
-    payload.setdefault("Progression", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Progression"]))
+    progression = payload.get("Progression")
+    if not isinstance(progression, dict):
+        progression = copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Progression"])
+    weapons = progression.get("Weapons")
+    if not isinstance(weapons, dict):
+        progression["Weapons"] = {}
+    party = progression.get("Party")
+    if not isinstance(party, list):
+        progression["Party"] = []
+    almanac = progression.get("Almanac")
+    if not isinstance(almanac, list):
+        almanac = []
+
+    from .StorageIO import read_db
+
+    hero_rows = read_db("units", sub_domain="Hero")
+    known_ids = {
+        int(value)
+        for value in almanac
+        if isinstance(value, (int, str)) and str(value).isdigit()
+    }
+    party_keys: List[str] = []
+    if isinstance(hero_rows, list):
+        for row in hero_rows:
+            if not isinstance(row, dict):
+                continue
+            hero_key = str(row.get("key_name") or row.get("Key") or "").strip()
+            if hero_key and len(party_keys) < 4:
+                party_keys.append(hero_key)
+            unit_id = row.get("UnitID") if row.get("UnitID") is not None else row.get("unit_id")
+            if isinstance(unit_id, int) and not isinstance(unit_id, bool):
+                if unit_id not in known_ids:
+                    almanac.append(unit_id)
+                    known_ids.add(unit_id)
+            elif isinstance(unit_id, str) and unit_id.isdigit() and int(unit_id) not in known_ids:
+                unit_id = int(unit_id)
+                almanac.append(unit_id)
+                known_ids.add(unit_id)
+
+    progression["Almanac"] = almanac
+    if not progression.get("Party"):
+        progression["Party"] = party_keys
+    payload["Progression"] = progression
     payload.setdefault("Currencies", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Currencies"]))
     payload.setdefault("Statistics", copy.deepcopy(_DEFAULT_SAVE_TEMPLATE_FALLBACK["Statistics"]))
     return payload

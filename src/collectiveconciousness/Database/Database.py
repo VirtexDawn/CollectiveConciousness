@@ -21,7 +21,7 @@ from .Config import (
     SCHEMA_VERSION,
     MAX_SAVE_SLOTS,
     MAX_EQUIPPED_WEAPONS,
-    EQUIPPABLE_UNIT_KEYS,
+    MAX_PARTY_SIZE,
     SUPPORTED_IMAGE_EXTS,
     PORTRAIT_PRIMARY_NAMES,
     db,
@@ -131,6 +131,9 @@ from .StorageIO import (
     write_db,
 )
 from .LoadoutEngine import (
+    get_loadout_unit_keys,
+    get_active_party,
+    set_active_party,
     _resolve_canonical_unit_key,
     _resolve_weapon_ability_id,
     _invalidate_unit_slot_cache,
@@ -192,7 +195,7 @@ __all__ = [
     'SCHEMA_VERSION',
     'MAX_SAVE_SLOTS',
     'MAX_EQUIPPED_WEAPONS',
-    'EQUIPPABLE_UNIT_KEYS',
+    'MAX_PARTY_SIZE',
     'SUPPORTED_IMAGE_EXTS',
     'PORTRAIT_PRIMARY_NAMES',
     'db',
@@ -252,6 +255,9 @@ __all__ = [
     'get_currency',
     'get_all_currencies',
     # Loadout Engine
+    'get_loadout_unit_keys',
+    'get_active_party',
+    'set_active_party',
     'get_equipped_weapons',
     'get_all_equipped_weapons',
     'get_unit_weapon_loadout',

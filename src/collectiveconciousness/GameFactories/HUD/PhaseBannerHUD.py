@@ -424,10 +424,10 @@ class PhaseBannerHUD:
         phase_up = (phase_label or "PLAYER PHASE").strip().upper()
         if "ENEMY" in phase_up:
             theme_key = "ENEMY"
-            eyebrow_txt = f"TURN {turn_number:02d}  //  HOSTILE INITIATIVE"
+            eyebrow_txt = f"TURN {turn_number:02d}  •  ENEMY TURN"
             main_txt = "ENEMY PHASE"
-            sub_left = "HOSTILE FORCES ADVANCING"
-            sub_right = "BRACE FOR IMPACT"
+            sub_left = "ENEMIES ARE TAKING THEIR TURN"
+            sub_right = "PLEASE WAIT"
             bg_tint = (34, 10, 16)
             ribbon_tint = (18, 6, 11)
             primary_col = (255, 84, 98)
@@ -435,10 +435,10 @@ class PhaseBannerHUD:
             glow_col = (218, 38, 54)
         elif "EXECUTION" in phase_up:
             theme_key = "EXECUTION"
-            eyebrow_txt = f"TURN {turn_number:02d}  //  FATE RESOLUTION"
-            main_txt = "EXECUTION PHASE"
-            sub_left = "RESOLVING QUEUED ORDERS"
-            sub_right = "TIMELINE LOCKED"
+            eyebrow_txt = f"TURN {turn_number:02d}  •  RESOLVING ACTIONS"
+            main_txt = "ACTIONS IN PROGRESS"
+            sub_left = "Resolving actions"
+            sub_right = "Please wait"
             bg_tint = (32, 20, 12)
             ribbon_tint = (18, 12, 8)
             primary_col = (255, 204, 88)
@@ -446,10 +446,10 @@ class PhaseBannerHUD:
             glow_col = (228, 146, 42)
         else:
             theme_key = "PLAYER"
-            eyebrow_txt = f"TURN {turn_number:02d}  //  TACTICAL COMMAND"
-            main_txt = "PLAYER PHASE"
-            sub_left = "COMMAND YOUR SQUAD"
-            sub_right = "SELECT CARDS & TARGETS"
+            eyebrow_txt = f"TURN {turn_number:02d}  •  YOUR TURN"
+            main_txt = "YOUR TURN"
+            sub_left = "Choose a card"
+            sub_right = "Select a target"
             bg_tint = (12, 22, 42)
             ribbon_tint = (8, 14, 28)
             primary_col = (255, 224, 118)

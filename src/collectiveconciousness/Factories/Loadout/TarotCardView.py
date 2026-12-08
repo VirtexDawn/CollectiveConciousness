@@ -12,8 +12,6 @@ from ..UIFactory import (
     draw_diamond_pip,
     draw_corner_brackets,
 )
-from .LoadoutData import FIXED_SQUAD_KEYS
-
 _TAROT_ROMAN_NUMERALS: Tuple[str, ...] = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 _MAX_FRONT_CACHE = 16
 _MAX_BACK_CACHE = 6
@@ -128,10 +126,7 @@ class TarotCardView:
         pygame.draw.rect(surf, PALETTE["border_gold"], (0, 0, w, h), width=2, border_radius=radius)
         pygame.draw.rect(surf, PALETTE["border_bright"], (5, 5, w - 10, h - 10), width=1, border_radius=max(4, radius - 2))
 
-        try:
-            squad_idx = FIXED_SQUAD_KEYS.index(unit_key)
-        except ValueError:
-            squad_idx = 0
+        squad_idx = next((idx for idx, key in enumerate(units_map) if key == unit_key), 0)
         roman = _TAROT_ROMAN_NUMERALS[squad_idx % len(_TAROT_ROMAN_NUMERALS)]
         sub_dom = str(u_data.get("sub_domain") or "ARCANA").upper()
         header_txt = f"{roman}  •  {sub_dom}"
@@ -172,7 +167,7 @@ class TarotCardView:
         raw_uid = u_data.get("UnitID")
         uid_val = raw_uid if (raw_uid is not None and raw_uid != "") else (squad_idx + 1000)
         u_name = str(u_data.get("Name") or unit_key).upper()
-        u_nick = str(u_data.get("Nickname") or f"OPERATIVE #{uid_val}").upper()
+        u_nick = str(u_data.get("Nickname") or f"UNIT #{uid_val}").upper()
         if u_nick == u_name:
             u_nick = f"UNIT // #{uid_val}"
 

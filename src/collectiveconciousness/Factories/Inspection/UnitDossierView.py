@@ -48,12 +48,12 @@ class UnitDossierView:
         surf.blit(RenderCache.box(hdr.width, hdr.height, PALETTE["glass_header"], radius=2), hdr.topleft)
         pygame.draw.line(surf, PALETTE["border_subtle"], (hdr.left, hdr.bottom), (hdr.right, hdr.bottom), 1)
         surf.blit(
-            RenderCache.text("DOSSIER // COMPLETE COMBAT SPECIFICATION", size=11, color=PALETTE["accent_gold"], bold=True),
+            RenderCache.text("UNIT DETAILS", size=11, color=PALETTE["accent_gold"], bold=True),
             (hdr.x + 14, hdr.y + 10),
         )
 
         badge_col = PALETTE["accent_green"] if is_unlocked else PALETTE["accent_red"]
-        b_txt = RenderCache.text("UNLOCKED" if is_unlocked else "CLASSIFIED", size=10, color=PALETTE["text_primary"], bold=True)
+        b_txt = RenderCache.text("UNLOCKED" if is_unlocked else "LOCKED", size=10, color=PALETTE["text_primary"], bold=True)
         bw = b_txt.get_width() + 18
         surf.blit(RenderCache.box(bw, 20, badge_col, radius=2), (hdr.right - bw - 10, hdr.y + 8))
         surf.blit(b_txt, (hdr.right - bw - 10 + (bw - b_txt.get_width()) // 2, hdr.y + 10))
@@ -115,13 +115,13 @@ class UnitDossierView:
 
         info_x = ix + port_w + 14
         info_w = cw - port_w - 14
-        u_div = str(unit.get("sub_domain") or "COMBAT UNIT").upper()
+        u_div = str(unit.get("sub_domain") or "UNIT").upper()
         u_name = str(unit.get("Name") or unit.get("name") or "UNKNOWN UNIT").upper()
         u_id = unit.get("UnitID") or unit.get("id") or (unit_index + 1)
 
         surf.blit(RenderCache.text(f"CLASS // {u_div}", size=11, color=PALETTE["accent_gold"], bold=True, max_width=info_w), (info_x, cur_y + 4))
         surf.blit(RenderCache.text(u_name, size=20, color=PALETTE["text_primary"], bold=True, max_width=info_w), (info_x, cur_y + 22))
-        id_str = f"REGISTRY ID: UNIT-{int(u_id):03d}" if str(u_id).isdigit() else f"REGISTRY ID: {u_id}"
+        id_str = f"UNIT ID: {int(u_id):03d}" if str(u_id).isdigit() else f"UNIT ID: {u_id}"
         surf.blit(RenderCache.text(id_str, size=11, color=PALETTE["text_muted"], bold=True), (info_x, cur_y + 50))
 
         summary_badges = [
@@ -158,11 +158,11 @@ class UnitDossierView:
         cur_y += desc_bilah_h + 14
 
         # --- BILAH 3: COMBAT ATTRIBUTES ---
-        surf.blit(RenderCache.text(f"COMBAT ATTRIBUTES  ({len(all_stats)} REGISTERED STATS)", size=11, color=PALETTE["accent_gold"], bold=True), (ix + 2, cur_y))
+        surf.blit(RenderCache.text(f"ATTRIBUTES  ({len(all_stats)})", size=11, color=PALETTE["accent_gold"], bold=True), (ix + 2, cur_y))
         cur_y += 22
         if not all_stats:
             surf.blit(RenderCache.box(cw, 36, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (ix, cur_y))
-            surf.blit(RenderCache.text("NO NUMERIC STATS RECORDED", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
+            surf.blit(RenderCache.text("No attributes available", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
             cur_y += 42
         else:
             s_gap = 6
@@ -184,7 +184,7 @@ class UnitDossierView:
         cur_y += 22
         if not traits:
             surf.blit(RenderCache.box(cw, 36, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (ix, cur_y))
-            surf.blit(RenderCache.text("NO PASSIVE TRAITS FOR THIS UNIT", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
+            surf.blit(RenderCache.text("No traits available", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
             cur_y += 44
         else:
             for tr in traits:
@@ -206,11 +206,11 @@ class UnitDossierView:
 
         cur_y += 4
         # --- BILAH 5: WEAPONS & COMBAT ABILITIES ---
-        surf.blit(RenderCache.text(f"WEAPONS & COMBAT ABILITIES  ({len(arsenal)})", size=11, color=PALETTE["accent_gold"], bold=True), (ix + 2, cur_y))
+        surf.blit(RenderCache.text(f"WEAPONS & ABILITIES  ({len(arsenal)})", size=11, color=PALETTE["accent_gold"], bold=True), (ix + 2, cur_y))
         cur_y += 22
         if not arsenal:
             surf.blit(RenderCache.box(cw, 36, PALETTE["card_bg"], border=PALETTE["border_subtle"], border_w=1, radius=3), (ix, cur_y))
-            surf.blit(RenderCache.text("NO WEAPONS OR ABILITIES RECORDED", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
+            surf.blit(RenderCache.text("No weapons or abilities available", size=11, color=PALETTE["text_muted"], bold=True), (ix + 12, cur_y + 10))
         else:
             for ar in arsenal:
                 a_lines = RenderCache.wrap_lines(ar["desc"], size=11, max_width=cw - 24, bold=False)

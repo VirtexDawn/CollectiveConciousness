@@ -624,8 +624,8 @@ class CombatCutinHUD:
             return
         txt_alpha_mult = txt_alpha / 255.0
 
-        arena_sel = str(world.metadata.get("arena_selection") or "COMBAT ENGAGEMENT").upper()
-        top_str = f"TACTICAL INTERCEPT  //  {arena_sel}"
+        arena_sel = str(world.metadata.get("arena_selection") or "ENCOUNTER").upper()
+        top_str = f"ENCOUNTER  •  {arena_sel}"
         top_tag = RenderCache.text(
             top_str,
             size=12,
@@ -648,7 +648,7 @@ class CombatCutinHUD:
 
         blink = 0.65 + 0.35 * math.sin(elapsed * 16.0)
         caut_col = (255, int(218 * blink + 32 * (1.0 - blink)), 74)
-        caut_str = "▲   CAUTION  //  ENGAGEMENT   ▲"
+        caut_str = "BATTLE START"
         caution_s = RenderCache.text(caut_str, size=22, color=caut_col, bold=True)
         cx_caut = sw // 2 - caution_s.get_width() // 2
         cy_caut = fy + 16
@@ -688,7 +688,7 @@ class CombatCutinHUD:
 
         enemies = [a for a in world.actors if a.faction == "enemy"]
         enemy_count = len(enemies)
-        lead_enemy = enemies[0].name.upper() if enemies else "HOSTILE VANGUARD"
+        lead_enemy = enemies[0].name.upper() if enemies else "ENEMY GROUP"
         main_headline = f'{world.sector_title}  -  "{lead_enemy}"'
         headline_s = RenderCache.text(
             main_headline,
@@ -737,9 +737,9 @@ class CombatCutinHUD:
                 f"{nm} x{counts[nm]}" if counts[nm] > 1 else nm
                 for nm in ordered_names
             ]
-            roster_line = f"HOSTILES ({enemy_count}):  " + "  •  ".join(roster_parts)
+            roster_line = f"ENEMIES ({enemy_count}):  " + "  •  ".join(roster_parts)
         else:
-            roster_line = "NO HOSTILE SIGNATURES DETECTED"
+            roster_line = "NO ENEMIES"
 
         roster_s = RenderCache.text(
             roster_line,

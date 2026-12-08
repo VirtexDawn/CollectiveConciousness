@@ -18,7 +18,7 @@ from .StageElements import (
 @dataclass
 class WorldConstruct:
     map_id: str = "Combat/CelestialSanctum"
-    sector_title: str = "TACTICAL ARENA"
+    sector_title: str = "ARENA"
     mode: str = "combat"
     theme: EnvironmentTheme = field(default_factory=lambda: get_theme("celestial_ruins"))
     platforms: List[PlatformSegment] = field(default_factory=list)

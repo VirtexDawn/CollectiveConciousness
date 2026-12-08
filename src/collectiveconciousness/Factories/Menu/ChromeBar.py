@@ -167,7 +167,7 @@ class MenuChromeBar:
         surf.blit(RenderCache.box(bar_w, bar_h, (18, 22, 28, 240), border=PALETTE["border_subtle"], border_w=1, radius=1), (bar_x, bar_y))
         surf.blit(RenderCache.box(max(6, int(bar_w * xp_ratio)), bar_h, PALETTE["accent_gold"], radius=1), (bar_x, bar_y))
 
-        p_lbl = RenderCache.text(f"CMD // {slot_name}", size=11, color=PALETTE["text_secondary"], bold=True, max_width=220)
+        p_lbl = RenderCache.text(slot_name, size=11, color=PALETTE["text_secondary"], bold=True, max_width=220)
         pw = p_lbl.get_width() + 20
         self._profile_pill_rect = pygame.Rect(bar_x - pw - 14, ty + 6, pw, 24)
         p_hov = self._profile_pill_rect.collidepoint(mouse)
@@ -190,7 +190,7 @@ class MenuChromeBar:
         kx += draw_keycap(surf, kx, by, "Q / E", "SWITCH TAB") + 20
         draw_keycap(surf, kx, by, "ESC", "RETURN LOBBY")
 
-        fps_surf = RenderCache.text(f"VER 0.4 // {fps} FPS", size=11, color=PALETTE["text_muted"], bold=True)
+        fps_surf = RenderCache.text(f"0.4  •  {fps} FPS", size=11, color=PALETTE["text_muted"], bold=True)
         surf.blit(fps_surf, (sw - fps_surf.get_width() - 24, by + 2))
 
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int], on_nav_click: Callable[[str], None]) -> bool:

@@ -22,7 +22,7 @@ SAVE_TEMPLATE_PATH = os.path.join(SEEDER_DIR, 'Player', 'SaveTemplate.json')
 SCHEMA_VERSION = "2.4.0"
 MAX_SAVE_SLOTS = 10
 MAX_EQUIPPED_WEAPONS: int = 3
-EQUIPPABLE_UNIT_KEYS: Tuple[str, ...] = ("Trooper", "Chargeback", "Sparrow", "BattleAngel")
+MAX_PARTY_SIZE: int = 6
 
 SUPPORTED_IMAGE_EXTS: Tuple[str, ...] = ('.png', '.webp', '.jpg', '.jpeg', '.bmp')
 PORTRAIT_PRIMARY_NAMES: Tuple[str, ...] = ('portrait',)

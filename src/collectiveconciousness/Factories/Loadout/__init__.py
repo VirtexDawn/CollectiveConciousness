@@ -1,6 +1,4 @@
 from .LoadoutData import (
-    FIXED_SQUAD_KEYS,
-    DEFAULT_UNIT_KEY,
     MAX_EQUIPPED_WEAPONS_PER_UNIT,
     NO_DESCRIPTION_PLACEHOLDER,
     resolve_loadout_unit_description,
@@ -14,8 +12,6 @@ from .CenterStageView import CenterStageView
 from .RightArmoryPanel import RightArmoryPanel
 
 __all__ = [
-    "FIXED_SQUAD_KEYS",
-    "DEFAULT_UNIT_KEY",
     "MAX_EQUIPPED_WEAPONS_PER_UNIT",
     "NO_DESCRIPTION_PLACEHOLDER",
     "resolve_loadout_unit_description",

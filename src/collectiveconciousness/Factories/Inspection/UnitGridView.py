@@ -46,7 +46,7 @@ class UnitGridView:
         if not units_list:
             self.scroll.set_metrics(viewport, 0)
             emp = RenderCache.text(
-                "NO UNITS AVAILABLE IN ALMANAC DATABASE",
+                "No units available",
                 size=13,
                 color=PALETTE["text_muted"],
                 bold=True,

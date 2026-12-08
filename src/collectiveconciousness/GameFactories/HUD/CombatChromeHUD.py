@@ -325,14 +325,14 @@ class CombatChromeHUD:
         phase = self.mechanic.state.phase_label
         queued = len(self.mechanic.state.confirmed_actions)
         if phase == "EXECUTION PHASE":
-            main_lbl = "SKIP EXEC"
-            sub_lbl = "RUNNING QUEUE"
+            main_lbl = "SKIP"
+            sub_lbl = "ACTIONS IN PROGRESS"
         elif phase == "PLAYER PHASE" and queued > 0:
             main_lbl = "EXECUTE"
             sub_lbl = f"{queued} ACTION{'S' if queued > 1 else ''} READY"
         else:
             main_lbl = "END TURN"
-            sub_lbl = "PASS PHASE"
+            sub_lbl = "END YOUR TURN"
 
         cached = self._get_cached_end_turn_surface(rect.width, rect.height, is_hov, pulse_step, main_lbl, sub_lbl)
         gl = get_gl_renderer()
@@ -430,7 +430,13 @@ class CombatChromeHUD:
             pill_rect.y,
         )
 
-        center_txt = f"TURN {turn_number:02d}  •  {phase_label}" if world.mode == "combat" else "SECTOR EXPLORATION"
+        phase_names = {
+            "PLAYER PHASE": "YOUR TURN",
+            "ENEMY PHASE": "ENEMY TURN",
+            "EXECUTION PHASE": "ACTIONS IN PROGRESS",
+        }
+        display_phase = phase_names.get(phase_label, phase_label)
+        center_txt = f"TURN {turn_number:02d}  •  {display_phase}" if world.mode == "combat" else "EXPLORATION"
         phase_s = RenderCache.text(center_txt, size=11, color=PALETTE["accent_gold"], bold=True)
         self._draw_text(
             surf,
@@ -447,7 +453,7 @@ class CombatChromeHUD:
             self._draw_combat_audio_visualizer(surf, gl, sw, bar_h)
 
         self.pause_btn_rect = pygame.Rect(sw - 196, 8, 96, 30)
-        draw_button(surf, self.pause_btn_rect, "ESC // MENU", mouse, variant="default", font_size=10)
+        draw_button(surf, self.pause_btn_rect, "MENU", mouse, variant="default", font_size=10)
 
         fps_txt = f"{fps} FPS"
         fps_s = RenderCache.text(fps_txt, size=10, color=PALETTE["text_muted"], bold=True)
@@ -489,9 +495,9 @@ class CombatChromeHUD:
         self.draw_arcane_end_turn_button(surf, self.end_turn_rect, mouse)
 
         if self.mechanic.is_puzzle_active():
-            draw_keycap(surf, 24, keycap_y, "SPACE", "EXECUTE ACTION PUZZLE")
+            draw_keycap(surf, 24, keycap_y, "SPACE", "START PUZZLE")
         elif self.mechanic.state.target_selection.is_selecting:
-            draw_keycap(surf, 24, keycap_y, "CLICK UNIT / TAB", "CYCLE & LOCK TARGET  •  RMB CANCEL")
+            draw_keycap(surf, 24, keycap_y, "CLICK UNIT / TAB", "CYCLE TARGET  •  RMB CANCEL")
         else:
             draw_keycap(surf, 24, keycap_y, "TAROT / 1-6", "TARGET & CONFIRM")
 
@@ -598,7 +604,7 @@ class CombatChromeHUD:
         self._draw_box_surface(surf, gl, modal_box, ("chrome_pause_modal", mw, mh), modal.x, modal.y)
         draw_corner_brackets(surf, modal, PALETTE["accent_gold"], length=10, thickness=2)
 
-        title_txt = "TACTICAL PAUSE // OPERATION"
+        title_txt = "PAUSED"
         t1 = RenderCache.text(title_txt, size=15, color=PALETTE["accent_gold"], bold=True)
         self._draw_text(
             surf,
@@ -615,6 +621,6 @@ class CombatChromeHUD:
         self.settings_btn_rect = pygame.Rect(modal.x + 48, modal.y + 138, mw - 96, 42)
         self.abort_btn_rect = pygame.Rect(modal.x + 48, modal.y + 194, mw - 96, 42)
 
-        draw_button(surf, self.resume_btn_rect, "RESUME OPERATION", mouse, variant="blue", font_size=12)
-        draw_button(surf, self.settings_btn_rect, "SYSTEM SETTINGS", mouse, variant="default", font_size=12)
+        draw_button(surf, self.resume_btn_rect, "RESUME", mouse, variant="blue", font_size=12)
+        draw_button(surf, self.settings_btn_rect, "SETTINGS", mouse, variant="default", font_size=12)
         draw_button(surf, self.abort_btn_rect, "RETURN TO MAIN MENU", mouse, variant="red", font_size=12)

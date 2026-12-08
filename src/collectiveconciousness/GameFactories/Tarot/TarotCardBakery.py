@@ -352,7 +352,7 @@ class TarotCardBakery:
         draw_diamond_pip(card, ax - 12, banner_y + 16, radius=4, fill=suit_col, border=outer_border, active=True)
         draw_diamond_pip(card, ax + arc_s.get_width() + 12, banner_y + 16, radius=4, fill=suit_col, border=outer_border, active=True)
 
-        char_label = actor.name if actor is not None else "NO OPERATIVE"
+        char_label = actor.name if actor is not None else "NO UNIT"
         name_s = RenderCache.text(char_label, size=22, color=PALETTE["text_primary"], bold=True, max_width=card_w - 60)
         card.blit(name_s, ((card_w - name_s.get_width()) // 2, banner_y + 32))
 

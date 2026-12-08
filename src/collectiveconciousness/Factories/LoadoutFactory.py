@@ -11,15 +11,15 @@ from .UIFactory import (
 )
 from ..Database.Database import (
     get_active_save_slot,
+    get_active_party,
     get_all_equipped_weapons,
     get_unit_weapon_loadout,
     equip_weapon,
     unequip_weapon,
+    set_active_party,
     subscribe_data_change,
 )
 from .Loadout import (
-    FIXED_SQUAD_KEYS,
-    MAX_EQUIPPED_WEAPONS_PER_UNIT,
     resolve_loadout_unit_description,
     load_squad_units,
     load_available_weapons,
@@ -36,7 +36,7 @@ class LoadoutFactory:
         self.tweens = tweens
         self.sfx_mgr = sfx_mgr
         self.sub_mode: str = "LOADOUT"
-        self.selected_unit_key: str = FIXED_SQUAD_KEYS[0]
+        self.selected_unit_key: str = ""
         self._tarot_view = TarotCardView(self.selected_unit_key)
         self._squad_rail = SquadRailView()
         self._center_stage = CenterStageView(self._tarot_view)
@@ -47,6 +47,7 @@ class LoadoutFactory:
         self._reload_units_map()
         self._all_weapons: List[Dict[str, Any]] = self._load_available_weapons()
         self._cached_equipped: Optional[Dict[str, List[int]]] = None
+        self._cached_party: Optional[List[str]] = None
         self._status_toast: str = ""
         self._status_color: Tuple[int, int, int] = PALETTE["accent_gold"]
         self._scroll = self._right_panel.scroll
@@ -84,9 +85,8 @@ class LoadoutFactory:
     def _reload_units_map(self):
         self._units_map.clear()
         self._units_map.update(load_squad_units())
-        if self._units_map and self.selected_unit_key not in self._units_map:
-            fallback = next((k for k in FIXED_SQUAD_KEYS if k in self._units_map), next(iter(self._units_map.keys())))
-            self.selected_unit_key = fallback
+        if self.selected_unit_key not in self._units_map:
+            self.selected_unit_key = next(iter(self._units_map), "")
         self._tarot_view.clear_front_cache()
 
     def _on_save_slot_event(self, payload: Dict[str, Any]):
@@ -95,12 +95,13 @@ class LoadoutFactory:
 
     def invalidate_cache(self):
         self._cached_equipped = None
+        self._cached_party = None
         self._reload_units_map()
         self._all_weapons = self._load_available_weapons()
 
     def set_sub_mode(self, mode: str):
         normalized = str(mode).upper()
-        if normalized in ("LOADOUT", "KIT", "SHOP"):
+        if normalized in ("LOADOUT", "KIT", "PARTY", "SHOP"):
             self.sub_mode = normalized
             self._status_toast = ""
             self._right_panel.reset_scroll()
@@ -109,7 +110,7 @@ class LoadoutFactory:
         self._tarot_view.trigger_flip(self.tweens, self.selected_unit_key, from_key=from_key)
 
     def select_operative(self, unit_key: str):
-        if unit_key in FIXED_SQUAD_KEYS and unit_key in self._units_map and self.selected_unit_key != unit_key:
+        if unit_key in self._units_map and self.selected_unit_key != unit_key:
             prev_key = (
                 self._tarot_view.flip_from_unit_key
                 if self._tarot_view.tarot_flip_t < 0.5
@@ -127,6 +128,23 @@ class LoadoutFactory:
         if self._cached_equipped is None:
             self._cached_equipped = get_all_equipped_weapons()
         return self._cached_equipped
+
+    def _get_active_party(self) -> List[str]:
+        if self._cached_party is None:
+            self._cached_party = get_active_party()
+        return self._cached_party
+
+    def _toggle_party_member(self, unit_key: str, is_active: bool):
+        party = self._get_active_party()
+        if is_active:
+            updated = [key for key in party if key != unit_key]
+        else:
+            updated = [*party, unit_key]
+        ok, message = set_active_party(updated)
+        self._status_toast = message
+        self._status_color = PALETTE["accent_green"] if ok else PALETTE["accent_red"]
+        if ok:
+            self._cached_party = updated
 
     def _build_headline_and_matrix_stats(
         self,
@@ -164,6 +182,10 @@ class LoadoutFactory:
         sw, sh = bounds
         mouse = pygame.mouse.get_pos()
         surf.blit(RenderCache.vignette(sw, sh, darkness=212), (0, 0))
+        if not self._units_map:
+            empty = RenderCache.text("NO HEROES AVAILABLE", size=14, color=PALETTE["text_muted"], bold=True)
+            surf.blit(empty, (sw // 2 - empty.get_width() // 2, sh // 2 - empty.get_height() // 2))
+            return
         top_y = 96 + y_offset
         bottom_limit = sh - 38
         avail_h = max(480, bottom_limit - top_y)
@@ -171,6 +193,11 @@ class LoadoutFactory:
         s_idx = int(active_slot.get("slot_index", 1))
         s_name = str(active_slot.get("Name", f"Save Slot {s_idx}")).upper()
         equipped_map = self._get_equipped_map()
+        active_party = self._get_active_party()
+        party_units = [
+            {"key": key, "name": str(unit.get("Name") or key)}
+            for key, unit in self._units_map.items()
+        ]
 
         rail_x = 22
         rail_w = 84
@@ -230,6 +257,10 @@ class LoadoutFactory:
             unit_desc=unit_desc,
             unit_traits=unit_traits,
             unit_arsenal=unit_arsenal,
+            party_units=party_units,
+            active_party=active_party,
+            equipped_map=equipped_map,
+            selected_unit_key=self.selected_unit_key,
             mouse=mouse,
         )
 
@@ -249,7 +280,11 @@ class LoadoutFactory:
         self.invalidate_cache()
 
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
+        if not self._units_map:
+            return False
         if self._right_panel.handle_scroll_event(event, self.sub_mode):
+            return True
+        if self._squad_rail.handle_scroll_event(event):
             return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = event.pos
@@ -268,6 +303,12 @@ class LoadoutFactory:
                 pos,
                 self.sub_mode,
                 self._on_toggle_weapon,
+                sfx_mgr=self.sfx_mgr,
+            ):
+                return True
+            if self._right_panel.handle_party_btn_click(
+                pos,
+                self._toggle_party_member,
                 sfx_mgr=self.sfx_mgr,
             ):
                 return True

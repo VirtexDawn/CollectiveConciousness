@@ -449,7 +449,7 @@ class UnitStatsHUD:
             self._draw_chamfered_corners(surf, gl, unit_rect, PALETTE["border_gold"], arm=12)
             prim.draw_star(surf, gl, float(unit_rect.centerx), float(unit_rect.y + 44), 11.0, fill=(64, 58, 44), border=PALETTE["border_gold"])
             prim.draw_text(
-                surf, gl, "NO OPERATIVE SELECTED", unit_rect.centerx, unit_rect.y + 68,
+                surf, gl, "NO UNIT SELECTED", unit_rect.centerx, unit_rect.y + 68,
                 size=14, color=PALETTE["text_muted"], bold=True, align="center",
             )
             prim.draw_text(
