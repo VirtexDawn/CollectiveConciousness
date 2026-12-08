@@ -13,6 +13,7 @@ from ..Database.Config import (
 from ..Factories.PageManager import AppContext, BaseRendererGroup
 from ..Factories.UIFactory import get_gl_renderer
 from ..Campaign.Reader import get_subcampaign_by_id
+from ..MathUtils import SafeDelta
 from .Camera25D import Camera25D
 from .CombatMapBuilder import CombatMapBuilder
 from .ExplorationMapBuilder import ExplorationMapBuilder
@@ -701,7 +702,7 @@ class WorldRenderer(BaseRendererGroup):
         ]
 
     def update(self, dt: float, bounds: Tuple[int, int]):
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         self._time += safe_dt
         self.world.wind_profile.update(self._time)
         if self.is_combat_entering:

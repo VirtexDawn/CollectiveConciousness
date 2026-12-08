@@ -24,6 +24,7 @@ from .Puzzle import (
     StabilizePrecisionLogic,
 )
 from ...SFXManager import get_sfx_manager
+from ...MathUtils import Clamp, SafeDelta
 
 
 @dataclass(frozen=True)
@@ -236,7 +237,7 @@ class ActionPuzzleController(
 
     def set_pointer_pos(self, nx: float, ny: float):
         """Hook opsional untuk koordinat pen/mouse ternormalisasi (0.0..1.0)."""
-        self._explicit_pointer = (max(0.0, min(1.0, float(nx))), max(0.0, min(1.0, float(ny))))
+        self._explicit_pointer = (Clamp(float(nx), 0.0, 1.0), Clamp(float(ny), 0.0, 1.0))
 
     def get_shake_offset(self) -> Tuple[int, int]:
         """Getaran teredam frekuensi rendah agar nyaman di mata."""
@@ -340,8 +341,8 @@ class ActionPuzzleController(
                     sw, sh = disp.get_size()
                     if sw > 0 and sh > 0:
                         mx, my = pygame.mouse.get_pos()
-                        session.pointer_nx = max(0.0, min(1.0, mx / float(sw)))
-                        session.pointer_ny = max(0.0, min(1.0, my / float(sh)))
+                        session.pointer_nx = Clamp(mx / float(sw), 0.0, 1.0)
+                        session.pointer_ny = Clamp(my / float(sh), 0.0, 1.0)
             except Exception:
                 pass
 
@@ -352,11 +353,13 @@ class ActionPuzzleController(
         match session.puzzle_type:
             case "CutPrecision" | "StabilizePrecision":
                 if session.pointer_trail:
-                    session.pointer_trail[:] = [
-                        (tx, ty, tlife - safe_dt)
-                        for tx, ty, tlife in session.pointer_trail
-                        if tlife - safe_dt > 0.0
-                    ]
+                    write_index = 0
+                    for tx, ty, trail_life in session.pointer_trail:
+                        next_life = trail_life - safe_dt
+                        if next_life > 0.0:
+                            session.pointer_trail[write_index] = (tx, ty, next_life)
+                            write_index += 1
+                    del session.pointer_trail[write_index:]
                 trail_x, trail_y = (
                     (session.stabilize_block_nx, session.stabilize_block_ny)
                     if session.puzzle_type == "StabilizePrecision"
@@ -435,26 +438,35 @@ class ActionPuzzleController(
 
         if session.particles:
             drag = max(0.0, 1.0 - 1.8 * safe_dt)
-            alive_p: List[PuzzleParticle] = []
-            for p in session.particles:
-                p.life -= safe_dt
-                if p.life > 0.0:
-                    p.vy += p.gravity * safe_dt
-                    p.nx += p.vx * safe_dt
-                    p.ny += p.vy * safe_dt
-                    p.vx *= drag
-                    alive_p.append(p)
-            session.particles[:] = alive_p
+            write_index = 0
+            for particle in session.particles:
+                particle.life -= safe_dt
+                if particle.life > 0.0:
+                    particle.vy += particle.gravity * safe_dt
+                    particle.nx += particle.vx * safe_dt
+                    particle.ny += particle.vy * safe_dt
+                    particle.vx *= drag
+                    session.particles[write_index] = particle
+                    write_index += 1
+            del session.particles[write_index:]
 
         if session.shockwaves:
-            for sw in session.shockwaves:
-                sw.life -= safe_dt
-            session.shockwaves[:] = [sw for sw in session.shockwaves if sw.life > 0.0]
+            write_index = 0
+            for shockwave in session.shockwaves:
+                shockwave.life -= safe_dt
+                if shockwave.life > 0.0:
+                    session.shockwaves[write_index] = shockwave
+                    write_index += 1
+            del session.shockwaves[write_index:]
 
         if session.slashes:
-            for sl in session.slashes:
-                sl.life -= safe_dt
-            session.slashes[:] = [sl for sl in session.slashes if sl.life > 0.0]
+            write_index = 0
+            for slash in session.slashes:
+                slash.life -= safe_dt
+                if slash.life > 0.0:
+                    session.slashes[write_index] = slash
+                    write_index += 1
+            del session.slashes[write_index:]
 
 
 
@@ -466,7 +478,7 @@ class ActionPuzzleController(
         if session is None:
             return False
 
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         session.elapsed += safe_dt
         self._update_vfx(session, safe_dt)
         holding, just_pressed = self._poll_live_inputs(session, safe_dt)

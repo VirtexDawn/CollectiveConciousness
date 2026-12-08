@@ -132,6 +132,7 @@ def get_soloud_module() -> Optional[Any]:
 
 
 from .Database import CacheEngine
+from .MathUtils import SafeDelta
 from .Database.Database import setup_database, seed_domain, read_db
 
 try:
@@ -763,7 +764,7 @@ class MusicManager:
         if not self._visualizer_enabled:
             return
 
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         self._viz_time += safe_dt
         if self._beat_cooldown > 0.0:
             self._beat_cooldown = max(0.0, self._beat_cooldown - safe_dt)

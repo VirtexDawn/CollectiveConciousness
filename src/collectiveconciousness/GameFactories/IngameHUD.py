@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pygame
+
+from ..MathUtils import SafeDelta
 from typing import List, Optional, Tuple
 
 from ..WorldFactories.Camera25D import Camera25D
@@ -14,7 +16,7 @@ from .HUD import (
     StageOverlayHUD,
     UnitStatsHUD,
 )
-from .TarotCardWidget import TarotCardWidget
+from .Tarot.TarotCardWidget import TarotCardWidget
 
 
 class _SubHudAttrProxy:
@@ -111,7 +113,7 @@ class IngameHUD:
         self.mark_dirty(anim_duration=0.45)
 
     def update(self, dt: float):
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         self.unit_stats_hud.update(safe_dt)
         self.tarot_widget.update(safe_dt)
         if self._anim_timer > 0.0:

@@ -19,6 +19,8 @@ from .Puzzle import (
     LinePrecisionRenderer,
     StabilizePrecisionRenderer,
 )
+from ...MathUtils import Saturate
+
 from .PuzzleModels import (
     ActionPuzzleSession,
     GRADE_COLORS,
@@ -37,6 +39,8 @@ class PuzzleRenderer(
 
     def __init__(self):
         self._backdrop_cache: Dict[Tuple[int, int], pygame.Surface] = {}
+        self._flash_cache: Dict[Tuple[int, int], pygame.Surface] = {}
+        self._particle_cache: Dict[Tuple[int, str, Tuple[int, int, int]], pygame.Surface] = {}
         self._white_px_surf: Optional[pygame.Surface] = None
         self._white_disc_surf: Optional[pygame.Surface] = None
         self._white_ring_surf: Optional[pygame.Surface] = None
@@ -369,7 +373,7 @@ class PuzzleRenderer(
 
         # 1. Backdrop fokus sinematik di tengah layar
         if session.entrance_timer > 0.0:
-            ent_u = max(0.0, min(1.0, 1.0 - (session.entrance_timer / 0.26)))
+            ent_u = Saturate(1.0 - (session.entrance_timer / 0.26))
         else:
             ent_u = 1.0
 
@@ -404,13 +408,19 @@ class PuzzleRenderer(
 
         # 5. Screen Flash Overlay saat ketukan SPACE / Start / Finisher
         if session.screen_flash_timer > 0.0 and session.screen_flash_max > 0.0:
-            ratio = max(0.0, min(1.0, session.screen_flash_timer / session.screen_flash_max))
+            ratio = Saturate(session.screen_flash_timer / session.screen_flash_max)
             flash_alpha = int(115 * (ratio ** 1.4))
             if flash_alpha > 4:
                 if gl is not None:
                     self._gl_draw_solid_rect(gl, 0, 0, sw, sh, (*session.screen_flash_color, flash_alpha))
                 else:
-                    flash_surf = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                    flash_key = (sw, sh)
+                    flash_surf = self._flash_cache.get(flash_key)
+                    if flash_surf is None:
+                        flash_surf = pygame.Surface(flash_key, pygame.SRCALPHA)
+                        if len(self._flash_cache) >= 6:
+                            self._flash_cache.clear()
+                        self._flash_cache[flash_key] = flash_surf
                     flash_surf.fill((*session.screen_flash_color, flash_alpha))
                     surf.blit(flash_surf, (0, 0))
 
@@ -545,13 +555,21 @@ class PuzzleRenderer(
                     self._gl_draw_disc(gl, float(px), float(py), float(sz), (*p.color, alpha))
             else:
                 p_box = sz * 3 + 4
-                p_surf = pygame.Surface((p_box, p_box), pygame.SRCALPHA)
+                particle_key = (p_box, p.shape, p.color)
+                p_surf = self._particle_cache.get(particle_key)
+                if p_surf is None:
+                    p_surf = pygame.Surface((p_box, p_box), pygame.SRCALPHA)
+                    pc = p_box // 2
+                    if p.shape == "diamond":
+                        pts = [(pc, pc - sz), (pc + sz, pc), (pc, pc + sz), (pc - sz, pc)]
+                        pygame.draw.polygon(p_surf, (*p.color, 255), pts)
+                    else:
+                        pygame.draw.circle(p_surf, (*p.color, 255), (pc, pc), sz)
+                    if len(self._particle_cache) >= 128:
+                        self._particle_cache.clear()
+                    self._particle_cache[particle_key] = p_surf
+                p_surf.set_alpha(alpha)
                 pc = p_box // 2
-                if p.shape == "diamond":
-                    pts = [(pc, pc - sz), (pc + sz, pc), (pc, pc + sz), (pc - sz, pc)]
-                    pygame.draw.polygon(p_surf, (*p.color, alpha), pts)
-                else:
-                    pygame.draw.circle(p_surf, (*p.color, alpha), (pc, pc), sz)
                 surf.blit(p_surf, (px - pc, py - pc))
 
     # ==========================================================================

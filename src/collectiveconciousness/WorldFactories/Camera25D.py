@@ -4,6 +4,8 @@ import math
 import random
 from typing import List, Optional, Tuple
 
+from ..MathUtils import SafeDelta
+
 
 class Camera25D:
     """Kamera Perspektif 2.5D dengan sudut diorama HD-2D (~30% ground di bawah layar)."""
@@ -69,7 +71,7 @@ class Camera25D:
         self._shake_trauma = min(1.0, self._shake_trauma + max(0.0, amount))
 
     def update(self, dt: float):
-        safe_dt = max(0.001, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt, Minimum=0.001)
         lerp = min(1.0, safe_dt * 7.5)
         self.x += (self.target_x - self.x) * lerp
         self.y += (self.target_y - self.y) * lerp

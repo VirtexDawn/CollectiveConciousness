@@ -5,6 +5,7 @@ import pygame
 from typing import Any, List, Optional, Tuple
 
 from ...Factories.UIFactory import PALETTE, get_gl_renderer
+from ...MathUtils import SafeDelta
 from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from ..GameMechanic import CombatState, ConfirmedAction, LoadoutCardData, TurnEconomy
 from ..HUD.GLPrimitives import SHARED_GL_PRIMITIVES
@@ -130,7 +131,7 @@ class TarotCardWidget:
         self.anim.trigger_ability_select(ability_idx, bool(self.state.target_selection.is_selecting))
 
     def update(self, dt: float):
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         self._time += safe_dt
         self._last_ticks = pygame.time.get_ticks()
         self.anim.update(safe_dt)

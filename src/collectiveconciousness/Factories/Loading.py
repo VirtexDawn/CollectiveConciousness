@@ -3,6 +3,7 @@ import random
 import pygame
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple, Any
+from ..MathUtils import SafeDelta, Saturate
 from .UIFactory import (
     PALETTE,
     RenderCache,
@@ -18,19 +19,19 @@ DEFAULT_INTRO_DURATION: float = 5.2
 
 
 def _ease_out_cubic(t: float) -> float:
-    t = max(0.0, min(1.0, t))
+    t = Saturate(t)
     return 1.0 - ((1.0 - t) ** 3)
 
 
 def _ease_in_out_cubic(t: float) -> float:
-    t = max(0.0, min(1.0, t))
+    t = Saturate(t)
     if t < 0.5:
         return 4.0 * t * t * t
     return 1.0 - ((-2.0 * t + 2.0) ** 3) / 2.0
 
 
 def _ease_out_back(t: float) -> float:
-    t = max(0.0, min(1.0, t))
+    t = Saturate(t)
     c1 = 1.70158
     c3 = c1 + 1.0
     return 1.0 + c3 * ((t - 1.0) ** 3) + c1 * ((t - 1.0) ** 2)
@@ -211,7 +212,7 @@ class LoadingModule:
         if self.state == "IDLE":
             return
 
-        safe_dt = max(0.001, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt, Minimum=0.001)
 
         for emb in self._embers:
             emb["y"] -= emb["speed"] * safe_dt

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pygame
+
+from ..MathUtils import SafeDelta
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from ..Factories.PageManager import AppContext, BaseRendererGroup
@@ -354,7 +356,7 @@ class IngameRenderer(BaseRendererGroup):
     # UPDATE, INPUT & DRAW
     # ==========================================================================
     def update(self, dt: float, bounds: Tuple[int, int]):
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         world = self.world_renderer.world
         cam = self.world_renderer.camera
 

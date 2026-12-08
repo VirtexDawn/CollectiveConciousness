@@ -3,6 +3,7 @@ import random
 import pygame
 from typing import Dict, List, Optional, Tuple
 from .UIFactory import get_gl_renderer
+from ..MathUtils import SafeDelta
 
 
 class CinematicBackdropFX:
@@ -178,7 +179,7 @@ class CinematicBackdropFX:
                 pygame.draw.polygon(target, (255, 224, 148, a), pts)
 
     def update(self, dt: float, bounds: Tuple[int, int] = (1600, 900)):
-        safe_dt = max(0.001, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt, Minimum=0.001)
         self._time += safe_dt
 
         sw, sh = max(1, bounds[0]), max(1, bounds[1])

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
 from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
+from ...MathUtils import SafeDelta
 
 
 @dataclass
@@ -271,7 +272,7 @@ class CombatFormationManager:
         if not self._slots["player"] and not self._slots["enemy"]:
             self.capture_formation(world)
 
-        safe_dt = max(0.0, min(0.05, float(dt)))
+        safe_dt = SafeDelta(dt)
         self.sync_casualties(world, mechanic=mechanic)
 
         # 1. Proses musuh yang gugur -> hapus permanen dari arena setelah timer selesai
