@@ -4,6 +4,7 @@ from .CombatState import (
     TargetSelectionState,
     ActionExecutionStep,
     CombatFeedbackEvent,
+    CombatStatusEffect,
     CombatState,
 )
 from .LoadoutService import LoadoutService
@@ -12,6 +13,8 @@ from .CombatResolver import CombatResolver
 from .ActionTimeline import ActionTimeline
 from .TurnEconomy import TurnEconomy
 from .CombatFormation import CombatFormationManager
+from .DodgePromptController import DodgePromptController
+from .EnemyCombatAI import EnemyCombatAI
 
 __all__ = [
     "LoadoutCardData",
@@ -19,6 +22,7 @@ __all__ = [
     "TargetSelectionState",
     "ActionExecutionStep",
     "CombatFeedbackEvent",
+    "CombatStatusEffect",
     "CombatState",
     "LoadoutService",
     "TargetSelector",
@@ -26,4 +30,6 @@ __all__ = [
     "ActionTimeline",
     "TurnEconomy",
     "CombatFormationManager",
+    "DodgePromptController",
+    "EnemyCombatAI",
 ]

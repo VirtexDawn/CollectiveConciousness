@@ -65,6 +65,21 @@ class LoadoutService:
                 return {}
         return {}
 
+    @staticmethod
+    def _parse_traits(raw: Any) -> List[tuple[int, int] | str]:
+        traits: List[tuple[int, int] | str] = []
+        if not isinstance(raw, list):
+            return traits
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                try:
+                    traits.append((int(item[0]), int(item[1])))
+                except (TypeError, ValueError):
+                    continue
+            elif isinstance(item, str) and item.strip():
+                traits.append(item.strip())
+        return traits
+
     def _ensure_db_loaded(self):
         if self._cache_loaded:
             return
@@ -104,11 +119,16 @@ class LoadoutService:
                 desc = str(info.get("Description") or data.get("Description") or "")
                 puzzle = str(info.get("Puzzle") or stats.get("Puzzle") or data.get("Puzzle") or "")
                 raw_targets = list(stats.get("Target") or data.get("Target") or ["Enemy"])
+                traits = self._parse_traits(stats.get("Trait", data.get("Trait", [])))
+                default_effect = "damage"
+                if "support" in cat.lower():
+                    default_effect = "guard" if aid == 3003 else "heal"
+                effect_type = str(
+                    stats.get("Effect", data.get("Effect", default_effect))
+                ).strip().lower()
 
                 if "support" in cat.lower():
-                    upper_targets = [str(t).upper() for t in raw_targets]
-                    is_guard = "SELF" in upper_targets and "ALLY" not in upper_targets
-                    stat_line = f"+{dmg} GUARD" if is_guard else f"+{dmg} HEAL"
+                    stat_line = f"+{dmg} GUARD" if effect_type == "guard" else f"+{dmg} HEAL"
                 else:
                     stat_line = f"{dmg} DMG x{itr}" if itr > 1 else f"{dmg} DMG"
 
@@ -126,6 +146,8 @@ class LoadoutService:
                     target_label=tgt_label,
                     raw_targets=raw_targets,
                     puzzle=puzzle,
+                    traits=traits,
+                    effect_type=effect_type,
                 )
 
             for row in Units.select():
@@ -135,11 +157,14 @@ class LoadoutService:
                 assigned_stats = stats.get("Assigned", {}) if isinstance(stats.get("Assigned"), dict) else {}
 
                 ab_ids = list(assigned_stats.get("Abilities") or default_stats.get("Abilities") or [])
+                traits = self._parse_traits(default_stats.get("Passive", []))
+                traits.extend(self._parse_traits(assigned_stats.get("Passives", [])))
                 pt = int(default_stats.get("Point", 1)) + int(assigned_stats.get("Point", 0))
                 entry: Dict[str, Any] = {
                     "unit_key": str(row.key_name or ""),
                     "abilities": ab_ids,
                     "point": max(0, pt),
+                    "traits": traits,
                 }
 
                 if row.key_name:
@@ -193,6 +218,11 @@ class LoadoutService:
         self._ensure_db_loaded()
         entry = self._unit_cache.get(actor.unit_key) or self._unit_cache.get(actor.name)
         ab_ids = self._resolve_actor_ability_ids(actor, entry)
+        if entry is not None:
+            actor.traits = [
+                trait for trait in entry.get("traits", [])
+                if isinstance(trait, tuple) and len(trait) == 2
+            ]
 
         cards: List[LoadoutCardData] = []
         for aid in ab_ids:

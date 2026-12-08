@@ -1,0 +1,19 @@
+{
+  "Enforcer": {
+    "rotation": [1000, 2000]
+  },
+  "Punk": {
+    "rotation": [1000, 2000]
+  },
+  "Rogue": {
+    "rules": [
+      {
+        "when": {
+          "self_hp_below_percent": 50
+        },
+        "use_ability": 3000
+      }
+    ],
+    "rotation": [2000, 1000]
+  }
+}

@@ -13,7 +13,7 @@
                 "Health": 80,
                 "Armor": 3,
                 "Point": 1,
-                "Abilities": [1000, 3003],
+                "Abilities": [1000, 2000, 3003],
                 "Passive": [[1000, 20]]
             },
             "Assigned": {
@@ -39,7 +39,7 @@
                 "Health": 80,
                 "Armor": 3,
                 "Point": 1,
-                "Abilities": [1000, 3003],
+                "Abilities": [1000, 2000],
                 "Passive": [[1000, 20]]
             },
             "Assigned": {
@@ -65,7 +65,7 @@
                 "Health": 80,
                 "Armor": 3,
                 "Point": 1,
-                "Abilities": [1000, 3003],
+                "Abilities": [1000, 2000, 3000],
                 "Passive": [[1000, 20]]
             },
             "Assigned": {

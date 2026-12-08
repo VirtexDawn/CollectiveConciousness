@@ -63,6 +63,20 @@ def spawn_actor_from_db(
     stats_blk = (stats_root.get("Default") or {}) if isinstance(stats_root, dict) else {}
 
     hp = int(stats_blk.get("Health", uinfo.get("HP", 80))) if is_dict else 80
+    armor = int(stats_blk.get("Armor", 0)) if is_dict else 0
+    attack = int(stats_blk.get("Attack", 10)) if is_dict else 10
+    traits = []
+    if is_dict:
+        assigned_stats = stats_root.get("Assigned", {}) if isinstance(stats_root, dict) else {}
+        raw_traits = list(stats_blk.get("Passive") or []) + list(
+            assigned_stats.get("Passives") or []
+        )
+        for trait in raw_traits:
+            if isinstance(trait, (list, tuple)) and len(trait) >= 2:
+                try:
+                    traits.append((int(trait[0]), int(trait[1])))
+                except (TypeError, ValueError):
+                    continue
     base_name = str(info_blk.get("Nickname") or info_blk.get("Name") or unit_key).upper() if is_dict else unit_key.upper()
     name = f"{base_name} #{slot_order + 1}" if faction == "enemy" else base_name
     try:
@@ -81,6 +95,9 @@ def spawn_actor_from_db(
         z=z,
         hp=hp,
         max_hp=hp,
+        armor=armor,
+        attack=attack,
+        traits=traits,
         facing=facing,
         portrait_path=portrait,
         accent_color=accent,

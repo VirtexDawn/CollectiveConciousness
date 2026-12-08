@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from typing import List, Optional, Set
 from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from ..ActionPuzzle import (
@@ -7,7 +8,7 @@ from ..ActionPuzzle import (
     get_grade_damage_multiplier,
     get_grade_penetration_multiplier,
 )
-from .CombatState import ActionExecutionStep, CombatFeedbackEvent
+from .CombatState import ActionExecutionStep, CombatFeedbackEvent, CombatState
 from .TargetSelector import TargetSelector
 
 
@@ -22,7 +23,11 @@ class CombatResolver:
         expect_enemy: bool,
         enforce_melee_frontline: bool = False,
     ) -> Optional[StageActor]:
-        target_faction = "enemy" if expect_enemy else "player"
+        target_faction = (
+            ("enemy" if source.faction == "player" else "player")
+            if expect_enemy and source is not None
+            else (source.faction if source is not None else "player")
+        )
         alive_pool = [
             a for a in world.actors
             if a.faction == target_faction and getattr(a, "hp", 0) > 0
@@ -53,27 +58,43 @@ class CombatResolver:
         card = step.card
         cat_low = card.category.strip().lower()
         is_melee = "melee" in cat_low
+        has_frontline_trait = any(
+            trait[0] == 3000 for trait in getattr(source, "traits", [])
+        ) or any(
+            isinstance(trait, tuple) and trait[0] == 3000 for trait in card.traits
+        )
+        is_hostile_target = TargetSelector.resolve_scope(card) == "ENEMY"
+        can_target_any = any(
+            isinstance(trait, str) and trait.strip().casefold() == "target-any"
+            for trait in card.traits
+        )
+        enforce_frontline = (
+            is_hostile_target and (is_melee or has_frontline_trait) and not can_target_any
+        )
         is_aoe = any(
             t.upper() in ("ALL_ENEMIES", "ALLENEMIES", "ALL_ALLIES", "ALLALLIES")
             for t in (card.raw_targets or [])
         )
 
         targets: List[StageActor] = []
+        scope = TargetSelector.resolve_scope(card)
+        if scope == "SELF":
+            return [source] if source is not None and getattr(source, "hp", 0) > 0 else []
         if is_aoe:
             for tid in step.target_ids:
                 t_actor = world.get_actor(tid)
                 if t_actor is not None and getattr(t_actor, "hp", 0) > 0:
                     targets.append(t_actor)
-            if is_melee and source is not None and targets:
+            if enforce_frontline and source is not None and targets:
                 targets = TargetSelector.filter_frontline_targets(world, source, targets)
         else:
-            expect_enemy = "support" not in cat_low
+            expect_enemy = scope == "ENEMY"
             single = cls._pick_alive_target(
                 world,
                 source=source,
                 preferred_ids=step.target_ids,
                 expect_enemy=expect_enemy,
-                enforce_melee_frontline=is_melee,
+                enforce_melee_frontline=enforce_frontline,
             )
             if single is not None:
                 targets.append(single)
@@ -106,6 +127,8 @@ class CombatResolver:
         iteration_num: int,
         hit_grade: Optional[str] = None,
         all_perfect_finisher: bool = False,
+        state: Optional[CombatState] = None,
+        incoming_damage_multiplier: float = 1.0,
     ) -> List[CombatFeedbackEvent]:
         events: List[CombatFeedbackEvent] = []
         source = world.get_actor(step.actor_id)
@@ -125,10 +148,7 @@ class CombatResolver:
 
         for target in targets:
             if "support" in cat_low:
-                is_guard = "GUARD" in card.stat_line.upper() or (
-                    target.actor_id == source.actor_id
-                    and "SELF" in [t.upper() for t in (card.raw_targets or [])]
-                )
+                is_guard = card.effect_type == "guard" or "GUARD" in card.stat_line.upper()
                 if is_guard:
                     gain = max(0, int(card.damage))
                     cur_guard = max(0, int(getattr(target, "guard", 0)))
@@ -144,6 +164,7 @@ class CombatResolver:
                             hit_grade=hit_grade,
                         )
                     )
+
                 else:
                     heal_amt = max(0, int(card.damage))
                     before_hp = int(target.hp)
@@ -162,7 +183,11 @@ class CombatResolver:
                     )
             else:
                 base_raw = max(0, int(card.damage))
-                raw_dmg = max(1 if base_raw > 0 else 0, int(round(base_raw * dmg_mult)))
+                scaled_raw = int(round(base_raw * dmg_mult * incoming_damage_multiplier))
+                raw_dmg = max(
+                    1 if base_raw > 0 and incoming_damage_multiplier >= 1.0 else 0,
+                    scaled_raw,
+                )
                 pen = max(0, int(round(int(card.penetration) * pen_mult)))
 
                 cur_guard = max(0, int(getattr(target, "guard", 0)))
@@ -202,6 +227,47 @@ class CombatResolver:
                         hit_grade=hit_grade,
                     )
                 )
+
+                suppression_chance = sum(
+                    trait[1]
+                    for trait in (
+                        list(card.traits)
+                        + [
+                            value for value in getattr(source, "traits", [])
+                            if isinstance(value, tuple)
+                        ]
+                    )
+                    if isinstance(trait, tuple) and trait[0] == 2000
+                )
+                already_stunned = state is not None and any(
+                    effect.effect_type == "stun"
+                    for effect in state.status_effects.get(target.actor_id, [])
+                )
+                if (
+                    state is not None
+                    and target.hp > 0
+                    and suppression_chance > 0
+                    and not already_stunned
+                    and random.random() < min(100, suppression_chance) / 100.0
+                ):
+                    state.apply_status_effect(
+                        target.actor_id,
+                        "stun",
+                        amount=0,
+                        duration_turns=1,
+                        source_actor_id=source.actor_id,
+                    )
+                    events.append(
+                        CombatFeedbackEvent(
+                            event_type="status",
+                            source_actor_id=source.actor_id,
+                            target_actor_id=target.actor_id,
+                            amount=0,
+                            iteration=iteration_num,
+                            label="STUNNED",
+                            hit_grade=hit_grade,
+                        )
+                    )
 
                 if target.hp == 0 and hp_before > 0:
                     events.append(

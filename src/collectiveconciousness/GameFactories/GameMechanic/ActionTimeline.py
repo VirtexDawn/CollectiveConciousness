@@ -6,12 +6,12 @@ from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from ..ActionPuzzle import (
     ActionPuzzleController,
     ActionPuzzleSession,
-    PuzzleHitGrade,
     PuzzleNodeState,
     PuzzleResultSummary,
 )
 from .CombatState import ActionExecutionStep, CombatFeedbackEvent, CombatState
 from .CombatResolver import CombatResolver
+from .DodgePromptController import DodgePromptController
 
 
 class ActionTimeline:
@@ -29,11 +29,13 @@ class ActionTimeline:
         on_feedback: Optional[Callable[[CombatFeedbackEvent], None]] = None,
         on_step_started: Optional[Callable[[ActionExecutionStep], None]] = None,
         on_timeline_finished: Optional[Callable[[], None]] = None,
+        dodge_prompt: Optional[DodgePromptController] = None,
     ):
         self.puzzle_controller: ActionPuzzleController = puzzle_controller or ActionPuzzleController()
         self.on_feedback = on_feedback
         self.on_step_started = on_step_started
         self.on_timeline_finished = on_timeline_finished
+        self.dodge_prompt = dodge_prompt
 
         self._bound_state: Optional[CombatState] = None
         self._bound_world: Optional[WorldConstruct] = None
@@ -44,6 +46,8 @@ class ActionTimeline:
         self._bound_state = state
         self._bound_world = world
         self.puzzle_controller.clear()
+        if self.dodge_prompt is not None:
+            self.dodge_prompt.clear()
 
         ordered = state.get_ordered_confirmed_actions()
         state.execution_queue = [
@@ -103,6 +107,8 @@ class ActionTimeline:
     def _pop_next_step(self, state: CombatState, world: WorldConstruct) -> bool:
         self.puzzle_controller.clear()
         if state.active_step is not None:
+            if self.dodge_prompt is not None:
+                self.dodge_prompt.finish()
             self._restore_step_origin(state.active_step, world)
 
         while state.execution_queue:
@@ -123,7 +129,8 @@ class ActionTimeline:
                         nxt.timer = self.MELEE_APPROACH_DURATION
 
                 state.active_step = nxt
-                world.selected_actor_id = actor.actor_id
+                if actor.faction == "player":
+                    world.selected_actor_id = actor.actor_id
                 if self.on_step_started:
                     self.on_step_started(nxt)
                 return True
@@ -198,6 +205,27 @@ class ActionTimeline:
 
         step = state.active_step
         assert step is not None
+        dodge_grade = self.dodge_prompt.update(dt) if self.dodge_prompt is not None else None
+
+        if step.stage == "dodge":
+            if dodge_grade is None:
+                return True
+            step.dodge_multiplier = DodgePromptController.damage_multiplier(dodge_grade)
+            targets = CombatResolver.resolve_step_targets(world, step)
+            target_names = ", ".join(target.name for target in targets) or "target"
+            state.add_log(
+                f"{target_names}: dodge {dodge_grade.lower()} "
+                f"(hit {step.current_iteration + 1}/{step.total_iterations}, {step.card.name})"
+            )
+            step.stage = "impact"
+            self._trigger_next_iteration(step, state, world)
+            if (
+                self.dodge_prompt is not None
+                and self.dodge_prompt.puzzle_type in ("StabilizePrecision", "CutPrecision")
+                and step.current_iteration < step.total_iterations
+            ):
+                step.timer = 0.0
+            return True
 
         if step.stage == "puzzle":
             self._update_melee_motion(step, world)
@@ -231,12 +259,52 @@ class ActionTimeline:
                     step.stage = "puzzle"
                     return True
 
+            source = world.get_actor(step.actor_id)
+            dodge_targets = CombatResolver.resolve_step_targets(world, step)
+            player_targets = [
+                target for target in dodge_targets
+                if target.faction == "player" and getattr(target, "hp", 0) > 0
+            ]
+            if (
+                source is not None
+                and source.faction == "enemy"
+                and step.card.effect_type == "damage"
+                and player_targets
+                and self.dodge_prompt is not None
+                and self.dodge_prompt.start(
+                    source,
+                    player_targets[0],
+                    total_hits=step.total_iterations,
+                    ability_name=step.card.name,
+                    puzzle_type=step.card.puzzle,
+                    category=step.card.category,
+                )
+            ):
+                step.stage = "dodge"
+                return True
+
             step.stage = "impact"
             self._trigger_next_iteration(step, state, world)
+            if (
+                self.dodge_prompt is not None
+                and self.dodge_prompt.puzzle_type in ("StabilizePrecision", "CutPrecision")
+                and step.current_iteration < step.total_iterations
+            ):
+                step.timer = 0.0
             return True
 
         if step.stage == "impact":
             if step.current_iteration < step.total_iterations:
+                source = world.get_actor(step.actor_id)
+                if (
+                    source is not None
+                    and source.faction == "enemy"
+                    and self.dodge_prompt is not None
+                    and self.dodge_prompt.sequence_active
+                    and self.dodge_prompt.start_hit(step.current_iteration + 1)
+                ):
+                    step.stage = "dodge"
+                    return True
                 self._trigger_next_iteration(step, state, world)
             else:
                 step.stage = "recovery"
@@ -269,9 +337,12 @@ class ActionTimeline:
             step.current_iteration,
             hit_grade=hit_grade,
             all_perfect_finisher=all_perfect_finisher,
+            state=state,
+            incoming_damage_multiplier=step.dodge_multiplier,
         )
         for ev in events:
             state.feedback_events.append(ev)
+            state.log_feedback(ev, world)
             if self.on_feedback:
                 self.on_feedback(ev)
 

@@ -12,6 +12,8 @@ from .GameMechanic import TurnEconomy
 from .HUD import (
     CombatChromeHUD,
     CombatCutinHUD,
+    CombatLogHUD,
+    DodgePromptHUD,
     PhaseBannerHUD,
     StageOverlayHUD,
     UnitStatsHUD,
@@ -62,6 +64,8 @@ class IngameHUD:
         self.stage_overlay_hud = StageOverlayHUD(mechanic=self.mechanic)
         self.combat_cutin_hud = CombatCutinHUD()
         self.combat_chrome_hud = CombatChromeHUD(mechanic=self.mechanic)
+        self.combat_log_hud = CombatLogHUD()
+        self.dodge_prompt_hud = DodgePromptHUD()
         self.phase_banner_hud = PhaseBannerHUD()
 
     def mark_dirty(self, anim_duration: float = 0.0):
@@ -188,6 +192,12 @@ class IngameHUD:
         fps: int,
     ):
         self.combat_chrome_hud.draw_top_bar(surf, bounds, world, turn_number, phase_label, gl_active, fps)
+
+    def draw_combat_log(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        self.combat_log_hud.draw(surf, bounds, self.mechanic.state.combat_log)
+
+    def draw_dodge_prompt(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        self.dodge_prompt_hud.draw(surf, bounds, self.mechanic.dodge_prompt)
 
     def draw_bottom_deck(
         self,

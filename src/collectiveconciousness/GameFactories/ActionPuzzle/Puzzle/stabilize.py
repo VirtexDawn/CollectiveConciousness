@@ -179,7 +179,7 @@ class StabilizePrecisionLogic:
                     if life_ratio >= self.STABILIZE_PERFECT_RATIO
                     else PuzzleHitGrade.GOOD
                 )
-                session.stabilize_catch_flash = 0.16
+                session.stabilize_catch_flash = 0.12
                 self._resolve_node(session, node, grade, accuracy_error=1.0 - life_ratio)
             elif node.fade_timer <= 0.0:
                 self._resolve_node(session, node, PuzzleHitGrade.MISS, accuracy_error=1.0)
@@ -209,8 +209,8 @@ class StabilizePrecisionRenderer:
         arena_rect = pygame.Rect(ax, ay, arena_w, arena_h)
 
         is_flashing = session.stabilize_catch_flash > 0.0
-        border_col = (255, 242, 152) if is_flashing else (118, 228, 255)
-        bg_col = (16, 24, 38, 232) if is_flashing else (10, 15, 26, 225)
+        border_col = (218, 198, 126) if is_flashing else (118, 228, 255)
+        bg_col = (12, 18, 29, 226) if is_flashing else (10, 15, 26, 225)
 
         arena_box = RenderCache.box(
             base_w,
@@ -368,8 +368,8 @@ class StabilizePrecisionRenderer:
 
         # Player Stabilizer Block (Kotak yang digerakkan dengan mouse)
         block_rect = pygame.Rect(bx - half_b, by - half_b, block_px, block_px)
-        blk_fill = (255, 242, 164, 210) if is_flashing else (108, 228, 255, 185)
-        blk_rim = (255, 252, 232) if is_flashing else (255, 224, 112)
+        blk_fill = (204, 194, 146, 205) if is_flashing else (108, 228, 255, 185)
+        blk_rim = (232, 220, 174) if is_flashing else (255, 224, 112)
 
         if gl is not None:
             self._gl_draw_solid_rect(gl, block_rect.x - 4, block_rect.y - 4, block_px + 8, block_px + 8, (118, 232, 255, 55))

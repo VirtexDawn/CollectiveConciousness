@@ -20,9 +20,12 @@ class TargetSelector:
             return "ALL_ENEMIES"
         if any(t in ("ALL_ALLIES", "ALLALLIES", "ALL_ALLY", "PARTY") for t in raw_upper):
             return "ALL_ALLIES"
+        has_ally = any(t in ("ALLY", "SINGLE_ALLY", "FRIENDLY") for t in raw_upper)
+        if has_ally and "SELF" in raw_upper:
+            return "ALLY"
         if any(t == "SELF" for t in raw_upper):
             return "SELF"
-        if any(t in ("ALLY", "SINGLE_ALLY", "FRIENDLY") for t in raw_upper):
+        if has_ally:
             return "ALLY"
         if "support" in cat_low:
             return "ALLY"
@@ -128,7 +131,16 @@ class TargetSelector:
             if a.faction == opposing_faction and getattr(a, "hp", 0) > 0
         ]
 
-        if is_melee:
+        has_frontline_trait = any(
+            trait[0] == 3000 for trait in getattr(source_actor, "traits", [])
+        ) or any(
+            isinstance(trait, tuple) and trait[0] == 3000 for trait in card.traits
+        )
+        can_target_any = any(
+            isinstance(trait, str) and trait.strip().casefold() == "target-any"
+            for trait in card.traits
+        )
+        if (is_melee or has_frontline_trait) and not can_target_any:
             return cls.filter_frontline_targets(world, source_actor, alive_enemies)
 
         return alive_enemies

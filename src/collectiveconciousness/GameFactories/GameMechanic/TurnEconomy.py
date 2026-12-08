@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Callable, List, Optional
 from ...WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from ..ActionPuzzle import ActionPuzzleController
@@ -14,6 +15,8 @@ from .LoadoutService import LoadoutService
 from .TargetSelector import TargetSelector
 from .ActionTimeline import ActionTimeline
 from .CombatFormation import CombatFormationManager
+from .DodgePromptController import DodgePromptController
+from .EnemyCombatAI import EnemyCombatAI
 
 
 class TurnEconomy:
@@ -24,9 +27,12 @@ class TurnEconomy:
         state: Optional[CombatState] = None,
         loadout_service: Optional[LoadoutService] = None,
         puzzle_controller: Optional[ActionPuzzleController] = None,
+        enemy_ai: Optional[EnemyCombatAI] = None,
     ):
         self.state: CombatState = state or CombatState()
         self.puzzle_controller: ActionPuzzleController = puzzle_controller or ActionPuzzleController()
+        self.dodge_prompt: DodgePromptController = DodgePromptController()
+        self.enemy_ai: EnemyCombatAI = enemy_ai or EnemyCombatAI()
         self.on_loadout_invalidated: Optional[Callable[[], None]] = None
         self.on_action_confirmed: Optional[Callable[[StageActor, ConfirmedAction], None]] = None
         self.on_turn_started: Optional[Callable[[int], None]] = None
@@ -46,6 +52,7 @@ class TurnEconomy:
             on_feedback=self._handle_feedback,
             on_step_started=self._handle_step_started,
             on_timeline_finished=self._handle_timeline_finished,
+            dodge_prompt=self.dodge_prompt,
         )
 
     def _handle_loadout_invalidated(self):
@@ -77,6 +84,15 @@ class TurnEconomy:
 
     def submit_puzzle_input(self) -> Optional[str]:
         return self.puzzle_controller.submit_input()
+
+    def is_dodge_prompt_active(self) -> bool:
+        return self.dodge_prompt.active
+
+    def is_dodge_sequence_active(self) -> bool:
+        return self.dodge_prompt.sequence_active
+
+    def submit_dodge_input(self) -> Optional[str]:
+        return self.dodge_prompt.submit()
 
     # --- Query Helper ---
     def get_unit_energy_generation(self, actor: Optional[StageActor]) -> int:
@@ -121,16 +137,139 @@ class TurnEconomy:
     def has_unconfirmed_player(self, world: Optional[WorldConstruct]) -> bool:
         if world is None:
             return False
-        allies = [a for a in world.actors if a.faction == "player" and getattr(a, "hp", 1) > 0]
+        allies = [
+            a for a in world.actors
+            if a.faction == "player"
+            and getattr(a, "hp", 1) > 0
+            and a.actor_id not in self.state.stunned_actor_ids
+        ]
         return any(not self.is_actor_confirmed(a) for a in allies)
+
+    def is_actor_stunned(self, actor: Optional[StageActor]) -> bool:
+        return actor is not None and actor.actor_id in self.state.stunned_actor_ids
+
+    def _emit_turn_feedback(self, event: CombatFeedbackEvent, world: WorldConstruct):
+        self.state.feedback_events.append(event)
+        self.state.log_feedback(event, world)
+        if self.on_feedback_emitted:
+            self.on_feedback_emitted(event)
+
+    def _process_faction_turn_start(self, world: WorldConstruct, faction: str):
+        self.state.stunned_actor_ids.clear()
+        for actor in world.actors:
+            if actor.faction != faction:
+                continue
+            if getattr(actor, "hp", 0) <= 0:
+                self.state.status_effects.pop(actor.actor_id, None)
+                continue
+
+            remaining_effects = []
+            for effect in self.state.status_effects.get(actor.actor_id, []):
+                if getattr(actor, "hp", 0) <= 0:
+                    break
+                if effect.effect_type == "stun":
+                    self.state.stunned_actor_ids.add(actor.actor_id)
+                    source_id = effect.source_actor_id or actor.actor_id
+                    self._emit_turn_feedback(
+                        CombatFeedbackEvent(
+                            event_type="status",
+                            source_actor_id=source_id,
+                            target_actor_id=actor.actor_id,
+                            amount=0,
+                            label="STUNNED",
+                        ),
+                        world,
+                    )
+                elif effect.effect_type == "dot":
+                    before_hp = int(actor.hp)
+                    actor.hp = max(0, before_hp - effect.amount)
+                    self._emit_turn_feedback(
+                        CombatFeedbackEvent(
+                            event_type="damage",
+                            source_actor_id=effect.source_actor_id or actor.actor_id,
+                            target_actor_id=actor.actor_id,
+                            amount=before_hp - int(actor.hp),
+                            label=f"DOT -{before_hp - int(actor.hp)}",
+                        ),
+                        world,
+                    )
+                elif effect.effect_type == "hot":
+                    before_hp = int(actor.hp)
+                    actor.hp = min(int(actor.max_hp), before_hp + effect.amount)
+                    self._emit_turn_feedback(
+                        CombatFeedbackEvent(
+                            event_type="heal",
+                            source_actor_id=effect.source_actor_id or actor.actor_id,
+                            target_actor_id=actor.actor_id,
+                            amount=int(actor.hp) - before_hp,
+                            label=f"HOT +{int(actor.hp) - before_hp}",
+                        ),
+                        world,
+                    )
+
+                effect.remaining_turns -= 1
+                if effect.remaining_turns > 0:
+                    remaining_effects.append(effect)
+            if getattr(actor, "hp", 0) <= 0:
+                self.state.status_effects.pop(actor.actor_id, None)
+                self.state.stunned_actor_ids.discard(actor.actor_id)
+                continue
+            if remaining_effects:
+                self.state.status_effects[actor.actor_id] = remaining_effects
+            else:
+                self.state.status_effects.pop(actor.actor_id, None)
+
+            loadout = self.get_character_loadout(actor)
+            regen_percent = sum(value for trait_id, value in actor.traits if trait_id == 1000)
+            for card in loadout:
+                regen_percent += sum(
+                    trait[1]
+                    for trait in card.traits
+                    if isinstance(trait, tuple) and trait[0] == 1000
+                )
+            if regen_percent > 0:
+                regen = max(1, math.ceil(actor.max_hp * regen_percent / 100))
+                before_hp = int(actor.hp)
+                actor.hp = min(int(actor.max_hp), before_hp + regen)
+                healed = int(actor.hp) - before_hp
+                if healed:
+                    self._emit_turn_feedback(
+                        CombatFeedbackEvent(
+                            event_type="heal",
+                            source_actor_id=actor.actor_id,
+                            target_actor_id=actor.actor_id,
+                            amount=healed,
+                            label=f"REGEN +{healed}",
+                        ),
+                        world,
+                    )
+
+    def apply_status_effect(
+        self,
+        actor_id: str,
+        effect_type: str,
+        amount: int,
+        duration_turns: int,
+        source_actor_id: str = "",
+    ):
+        self.state.apply_status_effect(
+            actor_id, effect_type, amount, duration_turns, source_actor_id
+        )
+        self.state.add_log(
+            f"{effect_type.upper()} applied to {actor_id} ({duration_turns} turns)"
+        )
 
     # --- Inisialisasi & Siklus Turn ---
     def init_combat(self, world: Optional[WorldConstruct]):
         self.puzzle_controller.clear()
+        self.dodge_prompt.clear()
+        self.enemy_ai.reset()
         gen = self.loadout_service.compute_squad_energy_generation(world)
         self.state.reset_for_combat(world, initial_energy_gen=gen)
         if world is not None and world.mode == "combat":
             self.formation.capture_formation(world)
+            self.state.add_log("Combat started")
+            self._process_faction_turn_start(world, "player")
 
     def ensure_combat_synced(self, world: Optional[WorldConstruct]):
         if world is None:
@@ -148,10 +287,21 @@ class TurnEconomy:
         self.puzzle_controller.clear()
         gen = self.compute_squad_energy_generation(world)
         self.state.phase_label = "PLAYER PHASE"
+        self.state.active_step = None
+        self.state.execution_queue.clear()
         self.state.squad_energy += gen
         self.state.stars_remaining_this_turn = self.state.turn_star_limit
         self.state.confirmed_actions.clear()
         self.state.target_selection.reset()
+        self.state.add_log(f"Turn {self.state.turn_number}: player phase")
+        if world is not None:
+            self._process_faction_turn_start(world, "player")
+            alive_allies = [
+                a for a in world.actors
+                if a.faction == "player" and getattr(a, "hp", 0) > 0
+            ]
+            if alive_allies and world.get_actor(world.selected_actor_id) not in alive_allies:
+                world.selected_actor_id = alive_allies[0].actor_id
         self.state.sync_to_world_metadata(world)
 
         if self.on_turn_started:
@@ -169,6 +319,8 @@ class TurnEconomy:
         if self.state.phase_label != "PLAYER PHASE":
             return False
         if actor is None or actor.faction != "player" or getattr(actor, "hp", 1) <= 0:
+            return False
+        if self.is_actor_stunned(actor):
             return False
 
         if self.is_actor_confirmed(actor):
@@ -224,6 +376,7 @@ class TurnEconomy:
             source_actor is None
             or source_actor.faction != "player"
             or getattr(source_actor, "hp", 1) <= 0
+            or self.is_actor_stunned(source_actor)
             or self.is_actor_confirmed(source_actor)
         ):
             return False
@@ -254,6 +407,8 @@ class TurnEconomy:
         if world.mode != "combat" or self.state.phase_label != "PLAYER PHASE":
             return "switch"
         if actor is None or actor.faction != "player" or getattr(actor, "hp", 1) <= 0:
+            return "switch"
+        if self.is_actor_stunned(actor):
             return "switch"
         if self.is_actor_confirmed(actor):
             return "switch"
@@ -307,6 +462,7 @@ class TurnEconomy:
             actor is None
             or actor.faction != "player"
             or getattr(actor, "hp", 1) <= 0
+            or self.is_actor_stunned(actor)
             or self.is_actor_confirmed(actor)
         ):
             return False
@@ -356,6 +512,13 @@ class TurnEconomy:
         self.state.selected_ability_by_actor[actor.actor_id] = ability_idx
         self.state.confirmed_actions[actor.actor_id] = confirmed
         self.state.target_selection.reset()
+        target_names = [
+            target.name
+            for target_id in target_ids
+            if (target := world.get_actor(target_id)) is not None
+        ]
+        targets_label = ", ".join(target_names) if target_names else "no valid target"
+        self.state.add_log(f"{actor.name}: {card.name} -> {targets_label}")
         self.state.sync_to_world_metadata(world)
 
         if self.on_action_confirmed:
@@ -370,6 +533,7 @@ class TurnEconomy:
             if world is not None and self.state.confirmed_actions:
                 self.state.phase_label = "EXECUTION PHASE"
                 self.timeline.start(self.state, world)
+                self.state.add_log(f"Turn {self.state.turn_number}: actions resolve")
             else:
                 self._enter_enemy_phase(world)
         elif self.state.phase_label == "EXECUTION PHASE":
@@ -380,6 +544,12 @@ class TurnEconomy:
                     pass
                 self.formation.sync_casualties(world, mechanic=self)
             self._enter_enemy_phase(world)
+        elif self.state.phase_label == "ENEMY PHASE":
+            if self.state.active_step is not None or self.state.execution_queue:
+                return self.state.phase_label
+            self.state.turn_number += 1
+            self.start_player_turn(world)
+            return self.state.phase_label
         else:
             self.state.turn_number += 1
             self.start_player_turn(world)
@@ -395,6 +565,68 @@ class TurnEconomy:
         self.state.phase_label = "ENEMY PHASE"
         self.state.active_step = None
         self.state.execution_queue.clear()
+        self.state.confirmed_actions.clear()
+        self.state.add_log(f"Turn {self.state.turn_number}: enemy phase")
+        if world is not None:
+            self._process_faction_turn_start(world, "enemy")
+            self.formation.sync_casualties(world, mechanic=self)
+            enemy_attack = LoadoutCardData(
+                ability_id=-1,
+                name="Basic Attack",
+                category="Melee",
+                cost=0,
+                damage=1,
+                penetration=0,
+                iteration=1,
+                stat_line="DMG",
+                description="",
+                target_label="ENEMY",
+                raw_targets=["Enemy"],
+            )
+            for enemy in world.actors:
+                if (
+                    enemy.faction != "enemy"
+                    or getattr(enemy, "hp", 0) <= 0
+                    or self.is_actor_stunned(enemy)
+                ):
+                    continue
+                loadout = self.get_character_loadout(enemy)
+                decision = self.enemy_ai.choose_action(enemy, world, loadout)
+                if decision is not None:
+                    attack, target = decision
+                    ability_idx = next(
+                        (idx for idx, card in enumerate(loadout) if card.ability_id == attack.ability_id),
+                        -1,
+                    )
+                else:
+                    targets = TargetSelector.get_valid_targets(world, enemy, enemy_attack)
+                    if not targets:
+                        continue
+                    target = min(targets, key=lambda actor: (actor.hp, actor.actor_id))
+                    ability_idx = -1
+                    attack = LoadoutCardData(
+                        ability_id=enemy_attack.ability_id,
+                        name=enemy_attack.name,
+                        category=enemy_attack.category,
+                        cost=enemy_attack.cost,
+                        damage=max(1, int(getattr(enemy, "attack", 10))),
+                        penetration=enemy_attack.penetration,
+                        iteration=enemy_attack.iteration,
+                        stat_line=enemy_attack.stat_line,
+                        description=enemy_attack.description,
+                        target_label=enemy_attack.target_label,
+                        raw_targets=list(enemy_attack.raw_targets),
+                    )
+                self.state.confirmed_actions[enemy.actor_id] = ConfirmedAction(
+                    actor_id=enemy.actor_id,
+                    ability_idx=ability_idx,
+                    card=attack,
+                    target_ids=[target.actor_id],
+                    order_index=self.state.next_confirm_order(),
+                )
+                self.state.add_log(f"{enemy.name}: Basic Attack -> {target.name}")
+            if self.state.confirmed_actions:
+                self.timeline.start(self.state, world)
         if self.on_execution_finished:
             self.on_execution_finished()
 
@@ -407,9 +639,21 @@ class TurnEconomy:
         if self.state.phase_label == "EXECUTION PHASE":
             still_running = self.timeline.update(dt, self.state, world)
             if not still_running:
+                self.formation.sync_casualties(world, mechanic=self)
                 self._enter_enemy_phase(world)
                 self.state.sync_to_world_metadata(world)
                 if self.on_phase_changed:
                     self.on_phase_changed(self.state.phase_label)
+        elif self.state.phase_label == "ENEMY PHASE":
+            if self.state.active_step is not None or self.state.execution_queue:
+                still_running = self.timeline.update(dt, self.state, world)
+                if not still_running:
+                    self.formation.sync_casualties(world, mechanic=self)
+                    self.state.turn_number += 1
+                    self.start_player_turn(world)
+            else:
+                self.formation.sync_casualties(world, mechanic=self)
+                self.state.turn_number += 1
+                self.start_player_turn(world)
 
         self.formation.update(dt, world, mechanic=self)

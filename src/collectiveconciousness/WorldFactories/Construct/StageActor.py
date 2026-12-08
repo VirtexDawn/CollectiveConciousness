@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional, Tuple
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
 
 
 @dataclass
@@ -15,6 +15,10 @@ class StageActor:
     z: float
     hp: int = 100
     max_hp: int = 100
+    armor: int = 0
+    guard: int = 0
+    attack: int = 10
+    traits: List[Tuple[int, int]] = field(default_factory=list)
     sp: int = 3
     max_sp: int = 5
     ap: int = 4

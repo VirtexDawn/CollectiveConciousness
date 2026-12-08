@@ -20,6 +20,16 @@ class LoadoutCardData:
     target_label: str
     raw_targets: List[str] = field(default_factory=list)
     puzzle: str = ""
+    traits: List[Tuple[int, int] | str] = field(default_factory=list)
+    effect_type: str = "damage"
+
+
+@dataclass
+class CombatStatusEffect:
+    effect_type: str
+    amount: int
+    remaining_turns: int
+    source_actor_id: str = ""
 
 
 @dataclass
@@ -64,6 +74,7 @@ class ActionExecutionStep:
     approach_pos: Optional[Tuple[float, float, float]] = None
     uses_puzzle: bool = False
     puzzle_summary: Optional[PuzzleResultSummary] = None
+    dodge_multiplier: float = 1.0
 
 
 @dataclass
@@ -96,7 +107,56 @@ class CombatState:
     execution_queue: List[ActionExecutionStep] = field(default_factory=list)
     active_step: Optional[ActionExecutionStep] = None
     feedback_events: List[CombatFeedbackEvent] = field(default_factory=list)
+    status_effects: Dict[str, List[CombatStatusEffect]] = field(default_factory=dict)
+    stunned_actor_ids: set[str] = field(default_factory=set)
+    combat_log: List[str] = field(default_factory=list)
     _confirm_counter: int = 0
+
+    def add_log(self, message: str):
+        if message:
+            self.combat_log.append(message)
+            del self.combat_log[:-40]
+
+    def apply_status_effect(
+        self,
+        actor_id: str,
+        effect_type: str,
+        amount: int,
+        duration_turns: int,
+        source_actor_id: str = "",
+    ):
+        normalized_type = effect_type.strip().lower()
+        if normalized_type not in ("dot", "hot", "stun"):
+            raise ValueError(f"Unsupported combat status effect: {effect_type}")
+        if duration_turns <= 0:
+            raise ValueError("Combat status duration must be greater than zero")
+        self.status_effects.setdefault(actor_id, []).append(
+            CombatStatusEffect(
+                effect_type=normalized_type,
+                amount=max(0, int(amount)),
+                remaining_turns=max(1, int(duration_turns)),
+                source_actor_id=source_actor_id,
+            )
+        )
+
+    def log_feedback(self, event: CombatFeedbackEvent, world: WorldConstruct):
+        source = world.get_actor(event.source_actor_id)
+        target = world.get_actor(event.target_actor_id)
+        source_name = source.name if source is not None else "Combat"
+        target_name = target.name if target is not None else event.target_actor_id
+        if event.event_type == "damage":
+            description = event.label if event.label.startswith("DOT ") else f"-{event.amount} HP"
+        elif event.event_type == "heal":
+            description = (
+                event.label
+                if event.label.startswith(("HOT ", "REGEN "))
+                else f"+{event.amount} HP"
+            )
+        elif event.event_type == "guard":
+            description = f"+{event.amount} GUARD"
+        else:
+            description = event.label or event.event_type.upper()
+        self.add_log(f"{source_name} -> {target_name}: {description}")
 
     def next_confirm_order(self) -> int:
         self._confirm_counter += 1
@@ -118,6 +178,9 @@ class CombatState:
         self.execution_queue.clear()
         self.active_step = None
         self.feedback_events.clear()
+        self.status_effects.clear()
+        self.stunned_actor_ids.clear()
+        self.combat_log.clear()
         self._confirm_counter = 0
         self.sync_to_world_metadata(world)
 

@@ -32,6 +32,7 @@
         "Iteration": 1,
         "ArmorPenetration": 0,
         "Cost": 1,
+        "Effect": "Guard",
         "Trait": ["Target-Any"],
         "Target": ["Self"]
     }

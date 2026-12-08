@@ -409,7 +409,8 @@ class PuzzleRenderer(
         # 5. Screen Flash Overlay saat ketukan SPACE / Start / Finisher
         if session.screen_flash_timer > 0.0 and session.screen_flash_max > 0.0:
             ratio = Saturate(session.screen_flash_timer / session.screen_flash_max)
-            flash_alpha = int(115 * (ratio ** 1.4))
+            flash_scale = 0.60 if session.puzzle_type == "StabilizePrecision" else 1.0
+            flash_alpha = int(115 * flash_scale * (ratio ** 1.4))
             if flash_alpha > 4:
                 if gl is not None:
                     self._gl_draw_solid_rect(gl, 0, 0, sw, sh, (*session.screen_flash_color, flash_alpha))

@@ -95,7 +95,8 @@ class IngameRenderer(BaseRendererGroup):
         actor_states = tuple(
             (
                 a.actor_id, getattr(a, "hp", 0), getattr(a, "max_hp", 0),
-                getattr(a, "shield", 0), getattr(a, "ap", 0), getattr(a, "energy", 0),
+                getattr(a, "shield", 0), getattr(a, "guard", 0),
+                getattr(a, "ap", 0), getattr(a, "energy", 0),
                 round(float(a.x), 3), round(float(a.y), 3), self.mechanic.is_actor_confirmed(a),
             )
             for a in world.actors
@@ -105,6 +106,14 @@ class IngameRenderer(BaseRendererGroup):
             self.turn_number, self.phase_label, self.is_paused,
             self.hud.selected_ability_idx, ts.is_selecting, ts.source_actor_id,
             tuple(ts.selected_target_ids), self.mechanic.state.active_step is not None,
+            tuple(self.mechanic.state.combat_log),
+            (
+                self.mechanic.is_dodge_sequence_active(),
+                self.mechanic.is_dodge_prompt_active(),
+                self.mechanic.dodge_prompt.current_hit,
+                round(self.mechanic.dodge_prompt.progress, 3),
+                self.mechanic.dodge_prompt.last_grade,
+            ),
             actor_states,
         )
 
@@ -118,6 +127,7 @@ class IngameRenderer(BaseRendererGroup):
             self.world_renderer.is_combat_entering
             or self._caution_active
             or self._phase_announce_active
+            or self.mechanic.is_dodge_sequence_active()
             or (puzzle_active and not gl_hud_active)
             or (self.feel.has_active_shakes and not (puzzle_active and gl_hud_active))
             or (bool(self.mechanic.state.feedback_events) and not gl_hud_active)
@@ -172,6 +182,8 @@ class IngameRenderer(BaseRendererGroup):
         self.mark_hud_dirty(anim_duration=self.PHASE_ANNOUNCE_DURATION)
 
     def _on_phase_changed(self, new_phase: str):
+        if new_phase == "ENEMY PHASE":
+            self.hud.set_tarot_cards_retracted(True)
         self._trigger_phase_announcement(new_phase)
 
     def _on_execution_step_started(self, step: ActionExecutionStep):
@@ -313,7 +325,11 @@ class IngameRenderer(BaseRendererGroup):
 
         next_actor = ordered[0]
         if prefer_unconfirmed:
-            unconfirmed = [a for a in ordered if not self.mechanic.is_actor_confirmed(a)]
+            unconfirmed = [
+                a for a in ordered
+                if not self.mechanic.is_actor_confirmed(a)
+                and not self.mechanic.is_actor_stunned(a)
+            ]
             if unconfirmed:
                 next_actor = unconfirmed[0]
         self._select_actor(next_actor)
@@ -436,6 +452,11 @@ class IngameRenderer(BaseRendererGroup):
             return False
 
         if world.mode == "combat" and event.key == pygame.K_SPACE:
+            if self.mechanic.is_dodge_prompt_active():
+                grade = self.mechanic.submit_dodge_input()
+                self.mark_hud_dirty(anim_duration=0.25)
+                self._play_action_sfx(grade in ("PERFECT", "GOOD", "GRAZE"))
+                return True
             if self.mechanic.is_puzzle_active():
                 session = self.mechanic.puzzle_controller.active_session
                 active_step = self.mechanic.state.active_step
@@ -457,6 +478,10 @@ class IngameRenderer(BaseRendererGroup):
                         cam.target_z = sum(float(t.z) for t in targets) / len(targets)
                 elif grade is not None:
                     self._play_action_sfx(grade != "MISS")
+                return True
+            if self.phase_label == "PLAYER PHASE":
+                self._handle_main_tarot_click()
+                return True
             return True
 
         if event.key == pygame.K_BACKSPACE and self.mechanic.cancel_target_selection():
@@ -653,6 +678,7 @@ class IngameRenderer(BaseRendererGroup):
             surf, bounds, world=world, turn_number=self.turn_number,
             phase_label=self.phase_label, gl_active=gl_active, fps=fps,
         )
+        self.hud.draw_combat_log(surf, bounds)
         self.hud.draw_bottom_deck(surf, bounds, world=world, selected_actor=selected_actor)
 
         if world.mode == "combat" and self._phase_announce_active:
@@ -662,6 +688,7 @@ class IngameRenderer(BaseRendererGroup):
             )
 
         self.hud.draw_action_puzzle_overlay(surf, bounds, world=world)
+        self.hud.draw_dodge_prompt(surf, bounds)
 
         if self.is_paused:
             self.hud.draw_pause_modal(surf, bounds)
