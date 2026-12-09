@@ -4,14 +4,90 @@
 ![Stage](https://img.shields.io/badge/build-Test-blue?style=flat-square)
 
 > [!WARNING]
-> **Pre-Alpha Build:** This project is currently in active early development. Mechanics, UI, and save structures are experimental and subject to change.
+> **Build Pra-Alfa:** Proyek ini masih dalam tahap awal pengembangan aktif. Mekanika, antarmuka, dan struktur penyimpanan masih bersifat eksperimental dan dapat berubah sewaktu-waktu.
 
 ---
 
-## Loadout and Combat Party
+## Loadout dan Party Tempur
 
-Use the **PARTY** tab in Loadout to choose which database Heroes enter combat. 
+Gunakan tab **PARTY** di menu Loadout untuk memilih Hero dari database yang akan bertarung.
 
-* **Party Size:** Each save slot stores its own party; it must contain at least **1 Hero** and supports up to **6 Heroes**.
-* **Combat Override:** Combat uses your custom selection instead of the encounter's default player squad.
-* **Weapon Exclusivity:** Weapons are exclusive across characters. If older save data assigns one weapon to multiple characters, the first character in database order keeps it and later duplicates are unequipped when Loadout reads the save.
+* **Ukuran Party:** Setiap slot penyimpanan menyimpan party-nya sendiri. Party harus berisi setidaknya **1 Hero** dan dapat menampung hingga **6 Hero**.
+* **Pengaturan Party Tempur:** Pertarungan menggunakan pilihan party buatanmu, bukan skuad pemain bawaan dari encounter.
+* **Eksklusivitas Senjata:** Setiap senjata hanya dapat digunakan oleh satu karakter. Jika data penyimpanan lama menetapkan senjata yang sama kepada beberapa karakter, karakter pertama berdasarkan urutan di database akan tetap memilikinya. Duplikat berikutnya akan dilepas saat Loadout membaca data penyimpanan.
+
+## Persiapan
+
+### Persyaratan
+
+- **Python 3.13 atau lebih baru** — sesuai dengan persyaratan `requires-python` di `pyproject.toml`.
+- **uv** — untuk membuat environment dan memasang dependensi dari `uv.lock`.
+- **Terminal dan koneksi internet** untuk memasang dependensi pertama kali.
+- **Komputer desktop dengan dukungan grafis dan audio** untuk menjalankan game.
+
+Dependensi Python aplikasi (termasuk Pygame CE, Pygame GUI, ModernGL, NumPy, OpenCV, dan SoundDevice) dikelola oleh `uv`; kamu tidak perlu memasangnya satu per satu.
+
+### Instalasi uv
+
+Di Windows, instal uv melalui salah satu cara berikut:
+
+```powershell
+winget install --id astral-sh.uv -e
+```
+
+Atau gunakan installer resmi uv di PowerShell:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Setelah instalasi, buka terminal baru dan pastikan `uv` tersedia:
+
+```powershell
+uv --version
+```
+
+### Menyiapkan Proyek
+
+Clone repositori, lalu jalankan perintah berikut dari folder proyek:
+
+```powershell
+uv sync --locked
+```
+
+Perintah ini membuat virtual environment di `.venv` (jika belum ada) dan memasang versi dependensi yang tercatat di `uv.lock`. Karena itu, membuat atau mengaktifkan virtual environment secara manual **tidak wajib**; perintah `uv run` berikutnya akan menggunakan environment proyek tersebut.
+
+Jika ingin mengaktifkannya secara manual di PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Untuk menonaktifkan environment:
+
+```powershell
+deactivate
+```
+
+### Menjalankan aplikasi
+
+Jalankan dari folder proyek:
+
+```powershell
+uv run python src/main.py
+```
+
+Di Windows, kamu juga dapat menjalankan `run.bat` melalui File Explorer atau terminal.
+
+Untuk memeriksa integritas database tanpa membuka game:
+
+```powershell
+uv run python src/main.py --test-db
+```
+
+### Pemecahan Masalah
+
+- Pastikan perintah `python --version` menunjukkan Python 3.13 atau lebih baru dan `uv --version` berhasil dijalankan.
+- Jika baru menginstal uv, buka terminal baru agar perubahan pada `PATH` dapat diterapkan.
+- Jika dependensi belum terpasang atau environment perlu disinkronkan ulang, jalankan `uv sync --locked` dari folder proyek.
+- Jangan menghapus atau mengubah `uv.lock` saat menyiapkan proyek; file tersebut menjaga agar versi dependensi tetap konsisten.
