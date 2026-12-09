@@ -1,10 +1,10 @@
 # CollectiveConsciousness
 
 ![Status](https://img.shields.io/badge/status-pre--alpha-orange?style=flat-square)
-![Stage](https://img.shields.io/badge/build-AI%20Test-blue?style=flat-square)
+![Stage](https://img.shields.io/badge/build-Test-blue?style=flat-square)
 
 > [!WARNING]
-> **Pre-Alpha Build:** This project is currently in active early development (AI Test). Mechanics, UI, and save structures are experimental and subject to change.
+> **Pre-Alpha Build:** This project is currently in active early development. Mechanics, UI, and save structures are experimental and subject to change.
 
 ---
 
