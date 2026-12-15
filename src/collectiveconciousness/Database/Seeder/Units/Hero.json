@@ -3,18 +3,18 @@
         "Information": {
             "Name": "Regulus Smith",
             "Nickname": "Regulus",
-            "Description": "",
+            "Description": "A steady frontline trooper who recovers a little health each turn.",
             "UnitID": 1000,
             "Class": ["Trooper"],
             "Gender": 1
         },
         "Stats": {
             "Default": {
-                "Health": 80,
+                "Health": 18,
                 "Armor": 3,
                 "Point": 1,
                 "Abilities": [1000, 3003],
-                "Passive": [[1000, 20]]
+                "Passive": [[1000, 5]]
             },
             "Assigned": {
                 "Abilities": [],
@@ -29,18 +29,18 @@
         "Information": {
             "Name": "Alessia Aletheia",
             "Nickname": "Alessia",
-            "Description": "",
+            "Description": "A durable breach fighter with a small chance to suppress on any attack.",
             "UnitID": 1001,
             "Class": ["Chargeback"],
             "Gender": 2
         },
         "Stats": {
             "Default": {
-                "Health": 80,
-                "Armor": 3,
+                "Health": 40,
+                "Armor": 4,
                 "Point": 1,
-                "Abilities": [1000, 3003],
-                "Passive": [[1000, 20]]
+                "Abilities": [1002, 3003],
+                "Passive": [[2000, 5]]
             },
             "Assigned": {
                 "Abilities": [],
@@ -55,18 +55,18 @@
         "Information": {
             "Name": "Leo Phantera",
             "Nickname": "Leo",
-            "Description": "",
+            "Description": "A fast skirmisher who trades armor for mobility and efficient attacks.",
             "UnitID": 1002,
             "Class": ["Sparrow"],
             "Gender": 1
         },
         "Stats": {
             "Default": {
-                "Health": 80,
-                "Armor": 3,
-                "Point": 1,
-                "Abilities": [1000, 3003],
-                "Passive": [[1000, 20]]
+                "Health": 25,
+                "Armor": 1,
+                "Point": 2,
+                "Abilities": [1003, 2000],
+                "Passive": []
             },
             "Assigned": {
                 "Abilities": [],
@@ -81,18 +81,153 @@
         "Information": {
             "Name": "Samsara Angel",
             "Nickname": "Sarah",
-            "Description": "",
+            "Description": "A versatile veteran with a light suppression bonus and a mixed loadout.",
             "UnitID": 1003,
             "Class": ["BattleAngel"],
             "Gender": 2
         },
         "Stats": {
             "Default": {
-                "Health": 80,
+                "Health": 30,
                 "Armor": 3,
+                "Point": 2,
+                "Abilities": [1001, 2002, 3003],
+                "Passive": [[2000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Aegis": {
+        "Information": {
+            "Name": "Aegis Voss",
+            "Nickname": "Aegis",
+            "Description": "A shield-first vanguard built to hold a dangerous frontline.",
+            "UnitID": 1004,
+            "Class": ["Vanguard"],
+            "Gender": 1,
+            "Portrait": "Bastion/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 40,
+                "Armor": 7,
+                "Point": 2,
+                "Abilities": [1002, 3005],
+                "Passive": [[1000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Mira": {
+        "Information": {
+            "Name": "Mira Quell",
+            "Nickname": "Mira",
+            "Description": "A mobile skirmisher who favors fast attacks over armor.",
+            "UnitID": 1005,
+            "Class": ["Skirmisher"],
+            "Gender": 2,
+            "Portrait": "Sparrow/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 25,
+                "Armor": 1,
+                "Point": 2,
+                "Abilities": [1003, 2002, 3001],
+                "Passive": []
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Patch": {
+        "Information": {
+            "Name": "Dorian Kade",
+            "Nickname": "Patch",
+            "Description": "A combat medic who keeps the squad moving with emergency supplies.",
+            "UnitID": 1006,
+            "Class": ["Combat Medic"],
+            "Gender": 1,
+            "Portrait": "CombatMedic/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 30,
+                "Armor": 2,
+                "Point": 2,
+                "Abilities": [2003, 3004, 3005],
+                "Passive": [[1000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Rhea": {
+        "Information": {
+            "Name": "Rhea Sol",
+            "Nickname": "Rhea",
+            "Description": "A suppressive-fire specialist who controls enemy momentum.",
+            "UnitID": 1007,
+            "Class": ["Suppressor"],
+            "Gender": 2,
+            "Portrait": "Remnant/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 25,
+                "Armor": 2,
+                "Point": 2,
+                "Abilities": [2004, 2000],
+                "Passive": [[2000, 10]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Cassian": {
+        "Information": {
+            "Name": "Cassian Rook",
+            "Nickname": "Rook",
+            "Description": "A steady rifleman equipped to answer both armored and exposed threats.",
+            "UnitID": 1008,
+            "Class": ["Rifleman"],
+            "Gender": 1,
+            "Portrait": "Trooper/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 30,
+                "Armor": 4,
                 "Point": 1,
-                "Abilities": [1000, 1001, 2000, 2001, 3003],
-                "Passive": [[1000, 20]]
+                "Abilities": [2002, 2003, 3003],
+                "Passive": []
             },
             "Assigned": {
                 "Abilities": [],

@@ -1,0 +1,7 @@
+{
+    "Maps": [3001],
+    "CombatArena": {
+        "Roadblock": [2000, 2001]
+    },
+    "Combat": [1103]
+}

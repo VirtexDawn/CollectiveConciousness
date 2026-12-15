@@ -1,0 +1,33 @@
+{
+    "EmberfallRoad": {
+        "Information": {"MapID": 3001, "Name": "Emberfall Road", "Theme": "verdant_outpost"},
+        "Spawn": {"UnitID": 1000, "WestEntry": [-14.0, 0.0, 0.0], "EastEntry": [14.2, 0.0, 0.0]},
+        "Doors": {
+            "WestDoor": {"Position": [-15.8, 0.0, 0.0], "Radius": [1.0, 1.3]},
+            "EastDoor": {"Position": [16.5, 0.0, 0.0], "Radius": [1.1, 1.4]}
+        },
+        "Stage": {
+            "Platforms": {
+                "Roadside": {"X": [-16.5, -5.0], "HalfDepth": 1.85, "HasCarpet": false},
+                "AshenBridge": {"X": [-5.0, 6.0], "HalfDepth": 1.05, "Kind": "Bridge"},
+                "Outpost": {"X": [6.0, 17.5], "HalfDepth": 1.8, "HasCarpet": false}
+            },
+            "Props": [
+                {"Type": "Foliage", "X": [-12.0, -8.0, 11.0, 15.0], "Z": -1.5},
+                {"Type": "Banner", "X": [-2.0, 9.0], "Style": "Crimson"},
+                {"Type": "Brazier", "X": [12.5]}
+            ]
+        },
+        "NPCs": {},
+        "Triggers": {
+            "RoadSupplies": {
+                "Type": "Chest",
+                "Label": "SEARCH // ABANDONED SUPPLIES",
+                "Position": [-1.0, 0.0, -0.5],
+                "Radius": [1.0, 1.0],
+                "AutoTrigger": false,
+                "Repeatable": false
+            }
+        }
+    }
+}

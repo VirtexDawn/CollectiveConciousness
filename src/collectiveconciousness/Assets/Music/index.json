@@ -50,6 +50,57 @@
             "Url": "BlockTales/TrinityCouncil.ogg"
         }
     },
+    "Chapter_2": {
+        "AshfallProtocol": {
+            "Name": "Red Sun",
+            "Source": "Metal Gear Rising: Revengeance",
+            "Url": "MGRR/RedSun.flac"
+        },
+        "CinderRoad": {
+            "Name": "Devil Trigger (Metal Cover)",
+            "Source": "RichaadEB",
+            "Url": "DMC/DevilTrigger.ogg"
+        },
+        "BlackglassBastion": {
+            "Name": "Devil Trigger (Metal Cover) - Instrumental",
+            "Source": "RichaadEB",
+            "Url": "DMC/DevilTrigger_Instrumental.ogg"
+        }
+    },
+    "Chapter_3": {
+        "CitadelReclamation": {
+            "Name": "Trinity Council",
+            "Source": "Miaw",
+            "Url": "BlockTales/TrinityCouncil.ogg"
+        },
+        "Causeway": {
+            "Name": "Mighty Wind (Metal)",
+            "Source": "Fate",
+            "Url": "Fate/MightyWind_Metal.ogg"
+        },
+        "Bastion": {
+            "Name": "Red Sun",
+            "Source": "Metal Gear Rising: Revengeance",
+            "Url": "MGRR/RedSun.flac"
+        }
+    },
+    "Chapter_4": {
+        "LastObservatory": {
+            "Name": "Pandemic Planet",
+            "Source": "Touhou",
+            "Url": "Touhou/PandemicPlanet1.ogg"
+        },
+        "AstralBridge": {
+            "Name": "Pandemic Planet (Alternative)",
+            "Source": "Touhou",
+            "Url": "Touhou/PandemicPlanet2.ogg"
+        },
+        "Observatory": {
+            "Name": "Trinity Council",
+            "Source": "Miaw",
+            "Url": "BlockTales/TrinityCouncil.ogg"
+        }
+    },
     "Credits": {
         "BuruhTani": {
             "Name": "Buruh Tani | Pembebasan | Violin cover",

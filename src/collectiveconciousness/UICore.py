@@ -336,6 +336,9 @@ class UICore:
             world_renderer=self.world_renderer,
             on_return_main_menu=self.return_to_main_menu,
         )
+        self.world_renderer.on_stage_completed = (
+            lambda _camp: self.ingame_renderer.show_victory_screen()
+        )
         self.gameplay_group = GameplayPageGroup(
             self.app_ctx,
             world_renderer=self.world_renderer,

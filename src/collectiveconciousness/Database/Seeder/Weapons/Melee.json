@@ -10,9 +10,9 @@
         "Stats": {
             "Damage": 3,
             "Iteration": 3,
-            "Penetration": 3,
+            "Penetration": 2,
             "Cost": 1,
-            "Trait": [[1000, 10]],
+            "Trait": [],
             "Target": ["Enemy"]
         }
     },
@@ -20,16 +20,50 @@
         "Information": {
             "AbilityID": 1001,
             "Name": "Katana Combo",
-            "Description": "Swings 12x.",
+            "Description": "A six-hit combo that chips away at unarmored targets.",
             "Icon": "Katana",
             "Puzzle": "CutPrecision"
         },
         "Stats": {
-            "Damage": 1,
-            "Iteration": 12,
-            "Penetration": 3,
+            "Damage": 2,
+            "Iteration": 6,
+            "Penetration": 2,
+            "Cost": 2,
+            "Trait": [],
+            "Target": ["Enemy"]
+        }
+    },
+    "Warhammer": {
+        "Information": {
+            "AbilityID": 1002,
+            "Name": "Breach Hammer",
+            "Description": "A deliberate crushing blow that can suppress armored targets.",
+            "Icon": "ShieldBreak",
+            "Puzzle": "LinePrecision"
+        },
+        "Stats": {
+            "Damage": 8,
+            "Iteration": 1,
+            "Penetration": 8,
+            "Cost": 2,
+            "Trait": [[2000, 10]],
+            "Target": ["Enemy"]
+        }
+    },
+    "TwinDaggers": {
+        "Information": {
+            "AbilityID": 1003,
+            "Name": "Twin Daggers",
+            "Description": "A quick three-hit combo with little armor penetration.",
+            "Icon": "Ambush",
+            "Puzzle": "CutPrecision"
+        },
+        "Stats": {
+            "Damage": 3,
+            "Iteration": 3,
+            "Penetration": 1,
             "Cost": 1,
-            "Trait": [[1000, 10]],
+            "Trait": [],
             "Target": ["Enemy"]
         }
     }

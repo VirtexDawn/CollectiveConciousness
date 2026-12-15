@@ -1,0 +1,47 @@
+{
+    "CelestialAntechamber": {
+        "Information": {"MapID": 1112, "Name": "Celestial Antechamber", "Theme": "celestial_ruins"},
+        "Atmosphere": {"DistantVista": "observatory_spires", "Starfield": true, "AstrolabeBackdrop": {"Enabled": true, "Rings": 2}},
+        "Stage": {
+            "HalfWidth": 8.6,
+            "HalfDepth": 2.1,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": true, "Count": 4, "SpanX": 7.5, "Chandeliers": false}},
+            "Props": [
+                {"Type": "StainedGlass", "X": [-4.4, 4.4], "Style": "Gold"},
+                {"Type": "Obelisk", "X": [0], "Style": "Gold"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2004, 2005, 2006]]}
+    },
+    "AstralBridge": {
+        "Information": {"MapID": 1113, "Name": "Astral Bridge", "Theme": "astral_sanctum"},
+        "Atmosphere": {"DistantVista": "bridge_over_starfield", "Starfield": true, "CloudSea": true},
+        "Stage": {
+            "HalfWidth": 9.4,
+            "HalfDepth": 1.9,
+            "HasCarpet": false,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}, "RearBalustrade": false},
+            "Props": [
+                {"Type": "Balustrade", "X": [-6.8, 6.8], "Z": -1.7, "Width": 2.8, "Style": "Astral"},
+                {"Type": "StainedGlass", "X": [0], "Z": -3.4, "Style": "Sapphire"},
+                {"Type": "Chain", "X": [-4.2, 4.2], "Y": -2.6}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2002, 2004, 2006]]}
+    },
+    "EclipseThrone": {
+        "Information": {"MapID": 1114, "Name": "Eclipse Throne", "Theme": "celestial_dusk"},
+        "Atmosphere": {"DistantVista": "eclipsed_observatory", "Starfield": true, "AstrolabeBackdrop": {"Enabled": true, "Rings": 6, "Sunbeams": true}, "Particles": {"Type": "EclipseEmbers", "Count": 80, "Color": [0.98, 0.34, 0.20]}},
+        "Stage": {
+            "HalfWidth": 10.4,
+            "HalfDepth": 2.35,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": true, "Count": 6, "SpanX": 9.0, "Height": 5.2}},
+            "Props": [
+                {"Type": "Obelisk", "X": [-8.4, 8.4], "Style": "Crimson", "Height": 3.4},
+                {"Type": "Banner", "X": [-5.2, 0.0, 5.2], "Style": "Sovereign", "Height": 3.2},
+                {"Type": "Brazier", "X": [-6.6, 6.6], "Height": 1.45}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2004, 2005, 2006, 2007]]}
+    }
+}

@@ -1,0 +1,7 @@
+{
+    "Maps": [3004],
+    "CombatArena": {
+        "BridgeSentinels": [2002, 2004, 2006]
+    },
+    "Combat": [1113]
+}

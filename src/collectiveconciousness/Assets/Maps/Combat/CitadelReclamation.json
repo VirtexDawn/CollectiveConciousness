@@ -1,0 +1,47 @@
+{
+    "FallenGate": {
+        "Information": {"MapID": 1109, "Name": "Fallen Gate", "Theme": "verdant_outpost"},
+        "Atmosphere": {"DistantVista": "broken_citadel_gate", "Particles": {"Type": "Leaves", "Count": 32, "Color": [0.52, 0.72, 0.42]}},
+        "Stage": {
+            "HalfWidth": 8.8,
+            "HalfDepth": 2.2,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": true, "Count": 4, "SpanX": 7.4, "Chandeliers": false}},
+            "Props": [
+                {"Type": "Foliage", "X": [-7.0, 7.0], "Height": 1.35},
+                {"Type": "Archway", "X": [0], "Z": -3.0, "Width": 3.2, "Style": "Ruined"},
+                {"Type": "Banner", "X": [-4.5, 4.5], "Style": "Emerald"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2000, 2001, 2003, 2005]]}
+    },
+    "BrokenCauseway": {
+        "Information": {"MapID": 1110, "Name": "Broken Causeway", "Theme": "celestial_dusk"},
+        "Atmosphere": {"DistantVista": "high_citadel_bridge", "Wind": {"Strength": 3.6, "Direction": -1.0, "GustFrequency": 1.6, "WindStreaks": true}, "CloudSea": true},
+        "Stage": {
+            "HalfWidth": 9.2,
+            "HalfDepth": 2.1,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}, "RearBalustrade": false},
+            "Props": [
+                {"Type": "Balustrade", "X": [-6.8, 6.8], "Z": -1.8, "Width": 2.6, "Style": "Bridge"},
+                {"Type": "Chain", "X": [-3.2, 3.2], "Y": -2.7},
+                {"Type": "Banner", "X": [0], "Style": "Violet"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2001, 2004, 2005]]}
+    },
+    "CitadelKeep": {
+        "Information": {"MapID": 1111, "Name": "Citadel Keep", "Theme": "obsidian_citadel"},
+        "Atmosphere": {"DistantVista": "citadel_keep_silhouette", "Starfield": true, "Particles": {"Type": "Embers", "Count": 46, "Color": [0.96, 0.38, 0.22]}},
+        "Stage": {
+            "HalfWidth": 10.2,
+            "HalfDepth": 2.3,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": true, "Count": 6, "SpanX": 9.0, "Height": 5.0}},
+            "Props": [
+                {"Type": "Obelisk", "X": [-8.2, 8.2], "Style": "Crimson"},
+                {"Type": "Banner", "X": [-5.0, 0.0, 5.0], "Style": "Sovereign"},
+                {"Type": "Brazier", "X": [-6.5, 6.5]}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2004, 2005, 2006, 2007]]}
+    }
+}

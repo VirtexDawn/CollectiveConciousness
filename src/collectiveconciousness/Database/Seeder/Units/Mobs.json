@@ -3,18 +3,18 @@
         "Information": {
             "Name": "Enforcer",
             "Nickname": "Enforcer",
-            "Description": "",
+            "Description": "A disciplined frontline fighter with modest suppression capability.",
             "UnitID": 2000,
             "Class": ["Enforcer"],
             "Gender": 0
         },
         "Stats": {
             "Default": {
-                "Health": 80,
-                "Armor": 3,
+                "Health": 88,
+                "Armor": 4,
                 "Point": 1,
                 "Abilities": [1000, 2000, 3003],
-                "Passive": [[1000, 20]]
+                "Passive": [[2000, 5]]
             },
             "Assigned": {
                 "Abilities": [],
@@ -29,18 +29,18 @@
         "Information": {
             "Name": "Punk",
             "Nickname": "Punk",
-            "Description": "",
+            "Description": "A lightly armored raider who relies on quick, close-range attacks.",
             "UnitID": 2001,
             "Class": ["Punk"],
             "Gender": 0
         },
         "Stats": {
             "Default": {
-                "Health": 80,
-                "Armor": 3,
+                "Health": 58,
+                "Armor": 1,
                 "Point": 1,
-                "Abilities": [1000, 2000],
-                "Passive": [[1000, 20]]
+                "Abilities": [1003, 2000],
+                "Passive": []
             },
             "Assigned": {
                 "Abilities": [],
@@ -55,18 +55,153 @@
         "Information": {
             "Name": "Rogue",
             "Nickname": "Rogue",
-            "Description": "Wong Kentir",
+            "Description": "A reckless ambusher who uses incendiaries to pressure exposed targets.",
             "UnitID": 2002,
             "Class": ["Rogue"],
             "Gender": 0
         },
         "Stats": {
             "Default": {
-                "Health": 80,
-                "Armor": 3,
+                "Health": 64,
+                "Armor": 1,
                 "Point": 1,
-                "Abilities": [1000, 2000, 3000],
-                "Passive": [[1000, 20]]
+                "Abilities": [1003, 2005],
+                "Passive": []
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Scavenger": {
+        "Information": {
+            "Name": "Scavenger",
+            "Nickname": "Scrapper",
+            "Description": "A lightly equipped raider who relies on quick, close-range attacks.",
+            "UnitID": 2003,
+            "Class": ["Raider"],
+            "Gender": 0,
+            "Portrait": "Rebel/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 58,
+                "Armor": 1,
+                "Point": 1,
+                "Abilities": [1003, 2003],
+                "Passive": []
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "RiotBrute": {
+        "Information": {
+            "Name": "Riot Brute",
+            "Nickname": "Brute",
+            "Description": "A heavily armored enforcer who advances behind brute force.",
+            "UnitID": 2004,
+            "Class": ["Heavy"],
+            "Gender": 0,
+            "Portrait": "Bastion/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 116,
+                "Armor": 6,
+                "Point": 1,
+                "Abilities": [1002, 3003],
+                "Passive": []
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Redline": {
+        "Information": {
+            "Name": "Redline",
+            "Nickname": "Redline",
+            "Description": "A fragile marksman who threatens high-armor targets from range.",
+            "UnitID": 2005,
+            "Class": ["Marksman"],
+            "Gender": 0,
+            "Portrait": "Commando/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 60,
+                "Armor": 0,
+                "Point": 1,
+                "Abilities": [2002, 2000],
+                "Passive": []
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "Suppressor": {
+        "Information": {
+            "Name": "Suppressor",
+            "Nickname": "Suppressor",
+            "Description": "A durable gunner who pins opponents down with sustained fire.",
+            "UnitID": 2006,
+            "Class": ["Gunner"],
+            "Gender": 0,
+            "Portrait": "Enforcer/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 82,
+                "Armor": 2,
+                "Point": 1,
+                "Abilities": [2004, 2001],
+                "Passive": [[2000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "FieldMedic": {
+        "Information": {
+            "Name": "Field Medic",
+            "Nickname": "Medic",
+            "Description": "A low-threat support unit that sustains nearby allies.",
+            "UnitID": 2007,
+            "Class": ["Support"],
+            "Gender": 0,
+            "Portrait": "CombatMedic/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 68,
+                "Armor": 1,
+                "Point": 1,
+                "Abilities": [3000, 3001, 2000],
+                "Passive": [[1000, 5]]
             },
             "Assigned": {
                 "Abilities": [],

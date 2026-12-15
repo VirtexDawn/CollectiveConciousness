@@ -20,6 +20,7 @@ from collectiveconciousness.GameFactories.GameMechanic import (
 )
 from collectiveconciousness.GameFactories.IngameRenderer import IngameRenderer
 from collectiveconciousness.WorldFactories.WorldConstruct import StageActor, WorldConstruct
+from collectiveconciousness.WorldFactories.WorldRenderer import WorldRenderer
 
 
 class _EmptyLoadoutService(LoadoutService):
@@ -164,6 +165,43 @@ class CombatReworkTests(unittest.TestCase):
             CombatResolver.resolve_iteration(self.world, step, 1, state=state)
 
         self.assertEqual(state.status_effects["enemy-front"][0].effect_type, "stun")
+
+    def test_weapon_dot_applies_once_and_ticks_at_the_target_faction_turn(self):
+        card = _card("Ranged", ["Enemy"], damage=5)
+        card.status_effect_type = "dot"
+        card.status_effect_damage = 4
+        card.status_effect_duration = 2
+        card.iteration = 3
+        step = ActionExecutionStep(
+            "enemy-front", 0, card, ["player"], total_iterations=3
+        )
+        state = CombatState()
+
+        CombatResolver.resolve_iteration(self.world, step, 1, state=state)
+        CombatResolver.resolve_iteration(self.world, step, 2, state=state)
+
+        effects = state.status_effects["player"]
+        self.assertEqual(len(effects), 1)
+        self.assertEqual(effects[0].effect_type, "dot")
+        self.assertEqual(effects[0].amount, 4)
+        self.assertEqual(effects[0].remaining_turns, 2)
+
+        mechanic = TurnEconomy(state=state, loadout_service=_EmptyLoadoutService())
+        mechanic.start_player_turn(self.world)
+
+        self.assertEqual(self.player.hp, 86)
+        self.assertEqual(effects[0].remaining_turns, 1)
+        self.assertTrue(any("DOT -4" in message for message in state.combat_log))
+
+    def test_reapplying_dot_from_same_source_refreshes_instead_of_stacking(self):
+        state = CombatState()
+        state.apply_status_effect("player", "dot", 4, 2, "enemy-front")
+        state.apply_status_effect("player", "dot", 3, 3, "enemy-front")
+
+        effects = state.status_effects["player"]
+        self.assertEqual(len(effects), 1)
+        self.assertEqual(effects[0].amount, 4)
+        self.assertEqual(effects[0].remaining_turns, 3)
 
     def test_dot_hot_and_character_regen_tick_at_faction_turn_start(self):
         self.player.hp = 50
@@ -534,6 +572,145 @@ class CombatReworkTests(unittest.TestCase):
         self.assertTrue(handled)
         renderer._handle_main_tarot_click.assert_not_called()
         renderer.mechanic.submit_puzzle_input.assert_called_once_with()
+
+
+class VictoryFlowTests(unittest.TestCase):
+    def test_defeated_enemies_advance_to_the_next_combat_wave(self):
+        renderer = object.__new__(WorldRenderer)
+        renderer.world = SimpleNamespace(
+            mode="combat",
+            map_id=42,
+            metadata={"Waves": [[2000], [2001]], "WaveIndex": 0},
+        )
+        renderer._current_map_ref = None
+        renderer._current_wave_index = 0
+        renderer._saved_exploration_state = None
+        renderer.load_map = Mock()
+
+        continued = WorldRenderer.complete_active_combat(renderer)
+
+        self.assertTrue(continued)
+        renderer.load_map.assert_called_once_with(42, wave_index=1)
+
+    def test_final_combat_completion_returns_false_for_victory_screen(self):
+        renderer = object.__new__(WorldRenderer)
+        renderer.world = SimpleNamespace(mode="combat", metadata={"Waves": [[2000]], "WaveIndex": 0})
+        renderer._saved_exploration_state = None
+        renderer._current_wave_index = 0
+        renderer._mark_subcampaign_completed = Mock()
+        renderer.on_stage_completed = Mock()
+        renderer._active_campaign = {"title": "Test"}
+
+        continued = WorldRenderer.complete_active_combat(renderer)
+
+        self.assertFalse(continued)
+        renderer._mark_subcampaign_completed.assert_called_once_with()
+        renderer.on_stage_completed.assert_called_once_with({"title": "Test"})
+
+    def test_combat_encounter_returns_to_exploration_instead_of_finishing_campaign(self):
+        renderer = object.__new__(WorldRenderer)
+        renderer.world = SimpleNamespace(mode="combat", metadata={"Waves": [[2000]], "WaveIndex": 0})
+        renderer._current_wave_index = 0
+        renderer._current_map_ref = None
+        renderer._map_seq_index = 0
+        renderer._saved_exploration_state = {
+            "seq_index": 1,
+            "player_pos": (2.0, 0.0, 3.0),
+            "trigger_id": "encounter",
+        }
+        renderer._cleared_triggers = set()
+        renderer._load_exploration_sequence_step = Mock()
+        renderer._mark_subcampaign_completed = Mock()
+        renderer.on_stage_completed = Mock()
+
+        continued = WorldRenderer.complete_active_combat(renderer)
+
+        self.assertTrue(continued)
+        self.assertEqual(renderer._cleared_triggers, {"encounter"})
+        renderer._load_exploration_sequence_step.assert_called_once_with(
+            1,
+            spawn_side="west",
+            restore_pos=(2.0, 0.0, 3.0),
+        )
+        renderer._mark_subcampaign_completed.assert_not_called()
+        renderer.on_stage_completed.assert_not_called()
+
+    def test_combat_victory_requires_at_least_one_enemy_and_all_must_be_defeated(self):
+        renderer = IngameRenderer.__new__(IngameRenderer)
+        renderer.world_renderer = SimpleNamespace(
+            is_combat_entering=False,
+            complete_active_combat=Mock(return_value=False),
+        )
+        renderer.show_victory_screen = Mock()
+
+        no_enemies = WorldConstruct(mode="combat", actors=[_actor("player", "player", -1)])
+        renderer._check_combat_victory(no_enemies)
+        renderer.world_renderer.complete_active_combat.assert_not_called()
+
+        active_enemy = _actor("enemy", "enemy", 1, hp=1)
+        renderer._check_combat_victory(
+            WorldConstruct(mode="combat", actors=[_actor("player", "player", -1), active_enemy])
+        )
+        renderer.world_renderer.complete_active_combat.assert_not_called()
+
+        active_enemy.hp = 0
+        renderer._check_combat_victory(
+            WorldConstruct(mode="combat", actors=[_actor("player", "player", -1), active_enemy])
+        )
+        renderer.world_renderer.complete_active_combat.assert_called_once_with(victory=True)
+        renderer.show_victory_screen.assert_called_once_with()
+
+    def test_combat_defeat_requires_a_player_squad_and_all_players_ko(self):
+        renderer = IngameRenderer.__new__(IngameRenderer)
+        renderer.world_renderer = SimpleNamespace(is_combat_entering=False)
+        renderer.show_defeat_screen = Mock()
+
+        no_players = WorldConstruct(mode="combat", actors=[_actor("enemy", "enemy", 1)])
+        self.assertFalse(renderer._check_combat_defeat(no_players))
+        renderer.show_defeat_screen.assert_not_called()
+
+        one_alive = WorldConstruct(
+            mode="combat",
+            actors=[
+                _actor("player-1", "player", -1, hp=0),
+                _actor("player-2", "player", -2, hp=1),
+            ],
+        )
+        self.assertFalse(renderer._check_combat_defeat(one_alive))
+        renderer.show_defeat_screen.assert_not_called()
+
+        all_ko = WorldConstruct(
+            mode="combat",
+            actors=[
+                _actor("player-1", "player", -1, hp=0),
+                _actor("player-2", "player", -2, hp=0),
+                _actor("enemy", "enemy", 1, hp=100),
+            ],
+        )
+        self.assertTrue(renderer._check_combat_defeat(all_ko))
+        renderer.show_defeat_screen.assert_called_once_with()
+
+    def test_exploration_and_combat_entry_do_not_trigger_defeat(self):
+        renderer = IngameRenderer.__new__(IngameRenderer)
+        renderer.world_renderer = SimpleNamespace(is_combat_entering=True)
+        renderer.show_defeat_screen = Mock()
+        all_ko = WorldConstruct(
+            mode="exploration",
+            actors=[_actor("player", "player", -1, hp=0)],
+        )
+
+        self.assertFalse(renderer._check_combat_defeat(all_ko))
+        renderer.show_defeat_screen.assert_not_called()
+
+    def test_result_screen_returns_to_menu_after_six_seconds(self):
+        renderer = IngameRenderer.__new__(IngameRenderer)
+        renderer._result_screen_active = True
+        renderer._result_screen_elapsed = 5.92
+        renderer._return_to_menu = Mock()
+
+        renderer.update(0.09, (1280, 720))
+        renderer._return_to_menu.assert_called_once_with()
+        self.assertFalse(renderer._result_screen_active)
 
 
 if __name__ == "__main__":

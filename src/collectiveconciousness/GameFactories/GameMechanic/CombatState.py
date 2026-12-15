@@ -22,6 +22,9 @@ class LoadoutCardData:
     puzzle: str = ""
     traits: List[Tuple[int, int] | str] = field(default_factory=list)
     effect_type: str = "damage"
+    status_effect_type: str = ""
+    status_effect_damage: int = 0
+    status_effect_duration: int = 0
 
 
 @dataclass
@@ -79,7 +82,7 @@ class ActionExecutionStep:
 
 @dataclass
 class CombatFeedbackEvent:
-    event_type: str  # "damage" | "guard" | "heal" | "ko"
+    event_type: str  # "damage" | "guard" | "heal" | "status" | "ko"
     source_actor_id: str
     target_actor_id: str
     amount: int
@@ -130,11 +133,22 @@ class CombatState:
             raise ValueError(f"Unsupported combat status effect: {effect_type}")
         if duration_turns <= 0:
             raise ValueError("Combat status duration must be greater than zero")
+        safe_amount = max(0, int(amount))
+        safe_duration = max(1, int(duration_turns))
+        if normalized_type == "dot":
+            for existing in self.status_effects.get(actor_id, []):
+                if (
+                    existing.effect_type == normalized_type
+                    and existing.source_actor_id == source_actor_id
+                ):
+                    existing.amount = max(existing.amount, safe_amount)
+                    existing.remaining_turns = safe_duration
+                    return
         self.status_effects.setdefault(actor_id, []).append(
             CombatStatusEffect(
                 effect_type=normalized_type,
-                amount=max(0, int(amount)),
-                remaining_turns=max(1, int(duration_turns)),
+                amount=safe_amount,
+                remaining_turns=safe_duration,
                 source_actor_id=source_actor_id,
             )
         )

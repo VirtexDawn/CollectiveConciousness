@@ -1,0 +1,47 @@
+{
+    "CinderRoad": {
+        "Information": {"MapID": 1103, "Name": "Cinder Road", "Theme": "verdant_outpost"},
+        "Atmosphere": {"DistantVista": "smoke_choked_road", "Wind": {"Strength": 2.4, "Direction": -1.0, "GustFrequency": 1.8, "WindStreaks": true}, "Particles": {"Type": "Ash", "Count": 48, "Color": [0.62, 0.48, 0.38]}},
+        "Stage": {
+            "HalfWidth": 8.6,
+            "HalfDepth": 2.15,
+            "HasCarpet": false,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}, "RearBalustrade": false},
+            "Props": [
+                {"Type": "Foliage", "X": [-7.0, -5.0, 5.0, 7.0], "Z": -1.5},
+                {"Type": "Banner", "X": [-3.5, 3.5], "Style": "Crimson"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2000, 2001]]}
+    },
+    "Ironworks": {
+        "Information": {"MapID": 1104, "Name": "Ironworks", "Theme": "obsidian_citadel"},
+        "Atmosphere": {"DistantVista": "industrial_silhouette", "Particles": {"Type": "Sparks", "Count": 52, "Color": [1.0, 0.52, 0.18]}},
+        "Stage": {
+            "HalfWidth": 9.2,
+            "HalfDepth": 2.25,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}},
+            "Props": [
+                {"Type": "Chain", "X": [-6.5, -2.2, 2.2, 6.5], "Y": -2.5, "Z": 1.0},
+                {"Type": "Brazier", "X": [-7.0, 7.0]},
+                {"Type": "Balustrade", "X": [0], "Z": -1.8, "Width": 4.0, "Style": "Iron"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2003, 2004, 2006]]}
+    },
+    "BlackglassBastion": {
+        "Information": {"MapID": 1105, "Name": "Blackglass Bastion", "Theme": "celestial_dusk"},
+        "Atmosphere": {"DistantVista": "volcanic_fortress", "Starfield": true, "Particles": {"Type": "Cinders", "Count": 64, "Color": [1.0, 0.34, 0.14]}},
+        "Stage": {
+            "HalfWidth": 10.0,
+            "HalfDepth": 2.35,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": true, "Count": 4, "SpanX": 8.6, "Height": 4.8, "Chandeliers": false}},
+            "Props": [
+                {"Type": "Obelisk", "X": [-8.0, 8.0], "Style": "Crimson"},
+                {"Type": "Banner", "X": [-4.0, 4.0], "Style": "Sovereign"},
+                {"Type": "Brazier", "X": [-6.2, 6.2]}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2004, 2005, 2006, 2007]]}
+    }
+}

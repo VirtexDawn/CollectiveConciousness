@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import pygame
 
 from ..MathUtils import SafeDelta
@@ -7,7 +8,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from ..Factories.PageManager import AppContext, BaseRendererGroup
 from ..Factories.UIFactory import get_gl_renderer
-from ..WorldFactories.WorldConstruct import StageActor
+from ..WorldFactories.WorldConstruct import StageActor, WorldConstruct
 from ..WorldFactories.WorldRenderer import WorldRenderer
 from .CombatFeel import CombatFeelController
 from .GameMechanic import ActionExecutionStep, CombatFeedbackEvent, CombatResolver, TurnEconomy
@@ -21,6 +22,7 @@ class IngameRenderer(BaseRendererGroup):
     CAUTION_DURATION: float = 2.45
     PHASE_ANNOUNCE_DURATION: float = 1.55
     CONFIRM_SWITCH_DELAY: float = 0.62
+    RESULT_SCREEN_DURATION: float = 6.0
 
     def __init__(
         self,
@@ -58,6 +60,11 @@ class IngameRenderer(BaseRendererGroup):
         self._hud_dirty: bool = True
         self._last_hud_snapshot: Optional[Tuple[Any, ...]] = None
         self._last_hud_hover_signature: Tuple[Any, ...] = ()
+        self._result_screen_active: bool = False
+        self._result_screen_elapsed: float = 0.0
+        self._result_screen_title: str = "VICTORY"
+        self._result_screen_detail: str = "ALL HOSTILES ELIMINATED"
+        self._result_screen_color: Tuple[int, int, int] = (255, 232, 173)
 
     @property
     def chrome_hud(self) -> Optional[Any]:
@@ -243,10 +250,62 @@ class IngameRenderer(BaseRendererGroup):
         if self.on_return_main_menu:
             self.on_return_main_menu()
 
+    def _show_result_screen(
+        self,
+        title: str,
+        detail: str,
+        color: Tuple[int, int, int],
+    ):
+        if self._result_screen_active:
+            return
+        self._result_screen_active = True
+        self._result_screen_elapsed = 0.0
+        self._result_screen_title = title
+        self._result_screen_detail = detail
+        self._result_screen_color = color
+        self.is_paused = False
+        self.mechanic.cancel_target_selection()
+        self.mark_hud_dirty()
+
+    def show_victory_screen(self):
+        self._show_result_screen(
+            "VICTORY",
+            "ALL HOSTILES ELIMINATED",
+            (255, 232, 173),
+        )
+
+    def show_defeat_screen(self):
+        self._show_result_screen(
+            "DEFEAT",
+            "YOUR SQUAD HAS BEEN ELIMINATED",
+            (255, 142, 148),
+        )
+
+    def _check_combat_defeat(self, world: WorldConstruct) -> bool:
+        if world.mode != "combat" or self.world_renderer.is_combat_entering:
+            return False
+        players = [actor for actor in world.actors if actor.faction == "player"]
+        if not players or any(getattr(actor, "hp", 0) > 0 for actor in players):
+            return False
+        self.show_defeat_screen()
+        return True
+
+    def _check_combat_victory(self, world: WorldConstruct):
+        if world.mode != "combat" or self.world_renderer.is_combat_entering:
+            return
+        enemies = [actor for actor in world.actors if actor.faction == "enemy"]
+        if not enemies or any(getattr(actor, "hp", 0) > 0 for actor in enemies):
+            return
+        continued = self.world_renderer.complete_active_combat(victory=True)
+        if not continued:
+            self.show_victory_screen()
+
     def on_enter(self, payload: Optional[Dict[str, Any]] = None):
         super().on_enter(payload)
         self.feel.clear(self.world_renderer.world)
         self.is_paused = False
+        self._result_screen_active = False
+        self._result_screen_elapsed = 0.0
         self._bind_pause_context_hooks()
         chrome = self.chrome_hud
         if chrome is not None:
@@ -373,6 +432,15 @@ class IngameRenderer(BaseRendererGroup):
     # ==========================================================================
     def update(self, dt: float, bounds: Tuple[int, int]):
         safe_dt = SafeDelta(dt)
+        if self._result_screen_active:
+            raw_dt = float(dt)
+            if math.isfinite(raw_dt):
+                self._result_screen_elapsed += max(0.0, raw_dt)
+            if self._result_screen_elapsed >= self.RESULT_SCREEN_DURATION:
+                self._result_screen_active = False
+                self._return_to_menu()
+            return
+
         world = self.world_renderer.world
         cam = self.world_renderer.camera
 
@@ -425,9 +493,12 @@ class IngameRenderer(BaseRendererGroup):
                 self._cycle_next_actor(prefer_unconfirmed=True)
 
         if not self.is_paused:
+            self.mechanic.ensure_combat_synced(world)
             self.mechanic.update(safe_dt, world)
             if self.feel.apply_shakes(safe_dt, world):
                 self._hud_dirty = True
+            if not self._check_combat_defeat(world):
+                self._check_combat_victory(world)
 
         self.hud.update(safe_dt)
 
@@ -603,6 +674,9 @@ class IngameRenderer(BaseRendererGroup):
         return self.is_paused
 
     def handle_event(self, event: pygame.event.Event, bounds: Tuple[int, int]) -> bool:
+        if self._result_screen_active:
+            return True
+
         if self.world_renderer.is_combat_entering:
             return True
 
@@ -648,6 +722,10 @@ class IngameRenderer(BaseRendererGroup):
         return self.is_paused
 
     def draw(self, surf: pygame.Surface, bounds: Tuple[int, int], fps: int = 60):
+        if self._result_screen_active:
+            self._draw_result_screen(surf, bounds)
+            return
+
         world = self.world_renderer.world
         selected_actor = self._get_selected_actor()
         gl_active = bool(self.world_renderer.is_moderngl_active or get_gl_renderer() is not None)
@@ -699,3 +777,33 @@ class IngameRenderer(BaseRendererGroup):
         if target_dsp != self._last_dsp_preset:
             self._last_dsp_preset = target_dsp
             self.ctx.music_mgr.set_dsp_preset(target_dsp)
+
+    def _draw_result_screen(self, surf: pygame.Surface, bounds: Tuple[int, int]):
+        width, height = bounds
+        overlay = pygame.Surface(bounds, pygame.SRCALPHA)
+        overlay.fill((5, 9, 18, 220))
+        surf.blit(overlay, (0, 0))
+
+        panel = pygame.Rect(0, 0, max(1, min(720, width - 48)), min(300, max(1, height - 48)))
+        panel.center = (width // 2, height // 2)
+        pygame.draw.rect(surf, (14, 23, 36), panel, border_radius=14)
+        pygame.draw.rect(surf, (218, 183, 104), panel, width=2, border_radius=14)
+
+        title_font = pygame.font.Font(None, 76)
+        detail_font = pygame.font.Font(None, 32)
+        timer_font = pygame.font.Font(None, 27)
+        title = title_font.render(self._result_screen_title, True, self._result_screen_color)
+        detail = detail_font.render(self._result_screen_detail, True, (221, 231, 240))
+        remaining = max(0, math.ceil(self.RESULT_SCREEN_DURATION - self._result_screen_elapsed))
+        timer = timer_font.render(f"RETURNING TO MAIN MENU IN {remaining}", True, (158, 177, 197))
+        surf.blit(title, title.get_rect(center=(panel.centerx, panel.y + 82)))
+        surf.blit(detail, detail.get_rect(center=(panel.centerx, panel.y + 154)))
+        surf.blit(timer, timer.get_rect(center=(panel.centerx, panel.y + 220)))
+
+        bar = pygame.Rect(panel.x + 52, panel.bottom - 42, panel.width - 104, 8)
+        pygame.draw.rect(surf, (42, 55, 70), bar, border_radius=4)
+        progress = min(1.0, self._result_screen_elapsed / self.RESULT_SCREEN_DURATION)
+        fill = bar.copy()
+        fill.width = int(bar.width * progress)
+        if fill.width > 0:
+            pygame.draw.rect(surf, self._result_screen_color, fill, border_radius=4)

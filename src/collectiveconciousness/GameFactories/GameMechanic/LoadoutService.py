@@ -120,6 +120,10 @@ class LoadoutService:
                 puzzle = str(info.get("Puzzle") or stats.get("Puzzle") or data.get("Puzzle") or "")
                 raw_targets = list(stats.get("Target") or data.get("Target") or ["Enemy"])
                 traits = self._parse_traits(stats.get("Trait", data.get("Trait", [])))
+                raw_status_effect = stats.get("StatusEffect", data.get("StatusEffect", {}))
+                status_effect = (
+                    raw_status_effect if isinstance(raw_status_effect, dict) else {}
+                )
                 default_effect = "damage"
                 if "support" in cat.lower():
                     default_effect = "guard" if aid == 3003 else "heal"
@@ -148,6 +152,9 @@ class LoadoutService:
                     puzzle=puzzle,
                     traits=traits,
                     effect_type=effect_type,
+                    status_effect_type=str(status_effect.get("Type", "")).strip().lower(),
+                    status_effect_damage=max(0, int(status_effect.get("Damage", 0))),
+                    status_effect_duration=max(0, int(status_effect.get("Duration", 0))),
                 )
 
             for row in Units.select():

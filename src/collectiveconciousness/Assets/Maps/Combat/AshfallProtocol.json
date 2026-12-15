@@ -1,0 +1,47 @@
+{
+    "SignalTower": {
+        "Information": {"MapID": 1106, "Name": "Signal Tower", "Theme": "astral_sanctum"},
+        "Atmosphere": {"DistantVista": "storm_signal_tower", "Wind": {"Strength": 3.0, "Direction": 1.0, "GustFrequency": 2.0, "WindStreaks": true}},
+        "Stage": {
+            "HalfWidth": 8.2,
+            "HalfDepth": 2.0,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}},
+            "Props": [
+                {"Type": "Obelisk", "X": [0], "Z": -1.4, "Height": 3.2, "Style": "Sapphire"},
+                {"Type": "Balustrade", "X": [-6.5, 6.5], "Z": -1.8, "Style": "Signal"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2000, 2001, 2003]]}
+    },
+    "CinderMarket": {
+        "Information": {"MapID": 1107, "Name": "Cinder Market", "Theme": "verdant_outpost"},
+        "Atmosphere": {"DistantVista": "abandoned_market", "Particles": {"Type": "Ash", "Count": 32, "Color": [0.72, 0.48, 0.32]}},
+        "Stage": {
+            "HalfWidth": 8.8,
+            "HalfDepth": 2.1,
+            "HasCarpet": false,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}, "RearBalustrade": false},
+            "Props": [
+                {"Type": "Banner", "X": [-6.0, 0.0, 6.0], "Style": "Emerald"},
+                {"Type": "Brazier", "X": [-7.2, 7.2]},
+                {"Type": "Foliage", "X": [-3.5, 3.5], "Width": 1.5, "Height": 0.8}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2001, 2003, 2005]]}
+    },
+    "FurnaceCore": {
+        "Information": {"MapID": 1108, "Name": "Furnace Core", "Theme": "obsidian_citadel"},
+        "Atmosphere": {"DistantVista": "molten_reactor", "Particles": {"Type": "Embers", "Count": 72, "Color": [1.0, 0.36, 0.12]}},
+        "Stage": {
+            "HalfWidth": 9.6,
+            "HalfDepth": 2.25,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": false}},
+            "Props": [
+                {"Type": "Brazier", "X": [-7.5, -3.8, 3.8, 7.5], "Height": 1.5},
+                {"Type": "Chain", "X": [-5.5, 5.5], "Y": -2.4},
+                {"Type": "StainedGlass", "X": [0], "Z": -3.6, "Style": "Crimson"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2004, 2005, 2006, 2007]]}
+    }
+}

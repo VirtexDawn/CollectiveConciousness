@@ -1,0 +1,53 @@
+{
+    "CadetYard": {
+        "Information": {
+            "MapID": 1100,
+            "Name": "Cadet Yard",
+            "Theme": "verdant_outpost"
+        },
+        "Atmosphere": {
+            "DistantVista": "training_barracks",
+            "Particles": {"Type": "DustMotes", "Count": 28, "Color": [0.82, 0.76, 0.58]}
+        },
+        "Stage": {
+            "HalfWidth": 7.6,
+            "HalfDepth": 2.0,
+            "HasCarpet": false,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": false}, "RearBalustrade": false},
+            "Props": [
+                {"Type": "Banner", "X": [-5.2, 5.2], "Z": -2.0, "Style": "Blue"},
+                {"Type": "Balustrade", "X": [-6.4, 6.4], "Z": -1.72, "Width": 1.1, "Height": 0.62, "Style": "Training"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2000, 2001]]}
+    },
+    "RangeDeck": {
+        "Information": {"MapID": 1101, "Name": "Range Deck", "Theme": "astral_sanctum"},
+        "Atmosphere": {"Starfield": true, "DistantVista": "orbital_range"},
+        "Stage": {
+            "HalfWidth": 8.4,
+            "HalfDepth": 2.15,
+            "Architecture": {"CenterDais": false, "Colonnade": {"Enabled": true, "Count": 4, "SpanX": 7.0, "Chandeliers": false}},
+            "Props": [
+                {"Type": "Obelisk", "X": [-6.6, 6.6], "Z": -1.35, "Style": "Sapphire"},
+                {"Type": "StainedGlass", "X": [0], "Z": -3.4, "Style": "Sapphire", "Width": 1.8}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2000, 2001, 2003]]}
+    },
+    "LiveFireYard": {
+        "Information": {"MapID": 1102, "Name": "Live Fire Yard", "Theme": "celestial_ruins"},
+        "Atmosphere": {"DistantVista": "fortified_training_hall", "Particles": {"Type": "Embers", "Count": 24, "Color": [0.96, 0.56, 0.24]}},
+        "Stage": {
+            "HalfWidth": 9.0,
+            "HalfDepth": 2.3,
+            "Architecture": {"CenterDais": true, "Colonnade": {"Enabled": false}},
+            "Props": [
+                {"Type": "Brazier", "X": [-7.2, 7.2]},
+                {"Type": "Banner", "X": [-3.6, 3.6], "Style": "Crimson"},
+                {"Type": "Archway", "X": [0], "Z": -3.1, "Width": 3.0, "Style": "Drill"}
+            ]
+        },
+        "Encounters": {"DefaultPlayerSquad": [1000, 1001, 1002, 1003], "Waves": [[2002, 2003, 2004]]}
+    }
+}

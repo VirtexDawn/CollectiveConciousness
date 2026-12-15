@@ -1,7 +1,5 @@
 {
     "Name": "Tutorial",
     "CampaignID": 0,
-    "SubCampaign": [
-        0, 1
-    ]
+    "SubCampaign": [0, 1, 2]
 }

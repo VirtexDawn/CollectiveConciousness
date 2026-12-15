@@ -1,26 +1,26 @@
 {
     "Medkit": {
         "AbilityID": 3000,
-        "Damage": 45,
+        "Damage": 14,
         "Iteration": 1,
-        "ArmorPenetration": 5,
+        "ArmorPenetration": 0,
         "Cost": 2,
         "Trait": ["Target-Any"],
         "Target": ["Ally", "Self"]
     },
     "Bandage": {
         "AbilityID": 3001,
-        "Damage": 12,
+        "Damage": 5,
         "Iteration": 2,
-        "ArmorPenetration": 3,
+        "ArmorPenetration": 0,
         "Cost": 1,
         "Trait": ["Target-Any"],
         "Target": ["Ally", "Self"]
     },
     "Advanced IFAK": {
         "AbilityID": 3002,
-        "Damage": 35,
-        "Iteration": 3,
+        "Damage": 8,
+        "Iteration": 2,
         "ArmorPenetration": 0,
         "Cost": 3,
         "Trait": ["Target-Any"],
@@ -28,12 +28,31 @@
     },
     "Hunker Down": {
         "AbilityID": 3003,
-        "Damage": 30,
+        "Damage": 10,
         "Iteration": 1,
         "ArmorPenetration": 0,
         "Cost": 1,
         "Effect": "Guard",
         "Trait": ["Target-Any"],
         "Target": ["Self"]
+    },
+    "Trauma Injector": {
+        "AbilityID": 3004,
+        "Damage": 10,
+        "Iteration": 1,
+        "ArmorPenetration": 0,
+        "Cost": 1,
+        "Trait": ["Target-Any"],
+        "Target": ["Ally", "Self"]
+    },
+    "Portable Barrier": {
+        "AbilityID": 3005,
+        "Damage": 16,
+        "Iteration": 1,
+        "ArmorPenetration": 0,
+        "Cost": 2,
+        "Effect": "Guard",
+        "Trait": ["Target-Any"],
+        "Target": ["Ally", "Self"]
     }
 }

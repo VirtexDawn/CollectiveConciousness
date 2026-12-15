@@ -228,6 +228,36 @@ class CombatResolver:
                     )
                 )
 
+                if (
+                    state is not None
+                    and iteration_num == 1
+                    and target.hp > 0
+                    and card.status_effect_type == "dot"
+                    and card.status_effect_damage > 0
+                    and card.status_effect_duration > 0
+                ):
+                    state.apply_status_effect(
+                        target.actor_id,
+                        card.status_effect_type,
+                        amount=card.status_effect_damage,
+                        duration_turns=card.status_effect_duration,
+                        source_actor_id=source.actor_id,
+                    )
+                    events.append(
+                        CombatFeedbackEvent(
+                            event_type="status",
+                            source_actor_id=source.actor_id,
+                            target_actor_id=target.actor_id,
+                            amount=card.status_effect_damage,
+                            iteration=iteration_num,
+                            label=(
+                                f"DOT {card.status_effect_damage} "
+                                f"x{card.status_effect_duration}"
+                            ),
+                            hit_grade=hit_grade,
+                        )
+                    )
+
                 suppression_chance = sum(
                     trait[1]
                     for trait in (

@@ -3,16 +3,16 @@
         "Information": {
             "AbilityID": 2000,
             "Name": "Submachine Gun",
-            "Description": "Shoot 10x",
+            "Description": "A quick four-round burst with moderate power per shot.",
             "Icon": "SMG",
             "Puzzle": "DirectPrecision"
         },
         "Stats": {
-            "Damage": 1,
-            "Iteration": 6,
-            "Penetration": 3,
+            "Damage": 3,
+            "Iteration": 4,
+            "Penetration": 2,
             "Cost": 1,
-            "Trait": [[1000, 10]],
+            "Trait": [],
             "Target": ["Enemy"]
         }
     },
@@ -20,17 +20,90 @@
         "Information": {
             "AbilityID": 2001,
             "Name": "AK47",
-            "Description": "Shoot 30x",
+            "Description": "A difficult twelve-round burst with a high damage ceiling.",
             "Icon": "SMG",
             "Puzzle": "StabilizePrecision"
         },
         "Stats": {
-            "Damage": 1,
-            "Iteration": 30,
-            "Penetration": 3,
-            "Cost": 1,
-            "Trait": [[1000, 10]],
+            "Damage": 4,
+            "Iteration": 12,
+            "Penetration": 4,
+            "Cost": 3,
+            "Trait": [],
             "Target": ["Enemy"]
+        }
+    },
+    "MarksmanRifle": {
+        "Information": {
+            "AbilityID": 2002,
+            "Name": "Marksman Rifle",
+            "Description": "A precise, armor-piercing shot with a chance to suppress.",
+            "Icon": "BattleRifle",
+            "Puzzle": "DirectPrecision"
+        },
+        "Stats": {
+            "Damage": 8,
+            "Iteration": 1,
+            "Penetration": 7,
+            "Cost": 2,
+            "Trait": [[2000, 15]],
+            "Target": ["Enemy"]
+        }
+    },
+    "CombatShotgun": {
+        "Information": {
+            "AbilityID": 2003,
+            "Name": "Combat Shotgun",
+            "Description": "A heavy four-hit spread that punishes exposed targets.",
+            "Icon": "CombatShotgun",
+            "Puzzle": "DirectPrecision"
+        },
+        "Stats": {
+            "Damage": 4,
+            "Iteration": 4,
+            "Penetration": 1,
+            "Cost": 2,
+            "Trait": [],
+            "Target": ["Enemy"]
+        }
+    },
+    "LMG": {
+        "Information": {
+            "AbilityID": 2004,
+            "Name": "Light Machine Gun",
+            "Description": "A difficult ten-round suppressive burst with a high damage ceiling.",
+            "Icon": "LMG",
+            "Puzzle": "StabilizePrecision"
+        },
+        "Stats": {
+            "Damage": 3,
+            "Iteration": 10,
+            "Penetration": 4,
+            "Cost": 3,
+            "Trait": [[2000, 5]],
+            "Target": ["Enemy"]
+        }
+    },
+    "IncendiaryGrenade": {
+        "Information": {
+            "AbilityID": 2005,
+            "Name": "Incendiary Grenade",
+            "Description": "Deals light blast damage and burns the target for two turns.",
+            "Icon": "Molotov",
+            "Puzzle": "DirectPrecision"
+        },
+        "Stats": {
+            "Damage": 5,
+            "Iteration": 1,
+            "Penetration": 2,
+            "Cost": 2,
+            "Trait": [],
+            "Target": ["Enemy"],
+            "StatusEffect": {
+                "Type": "dot",
+                "Damage": 3,
+                "Duration": 2
+            }
         }
     }
 }

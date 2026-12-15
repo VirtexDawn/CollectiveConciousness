@@ -472,7 +472,15 @@ class WorldRenderer(BaseRendererGroup):
                 world.default_camera_pos = (lead.x, lead.y + 3.25, 9.8)
         self.set_world(world)
 
-    def complete_active_combat(self, victory: bool = True):
+    def complete_active_combat(self, victory: bool = True) -> bool:
+        if victory and self.world.mode == "combat":
+            waves = self.world.metadata.get("Waves")
+            wave_index = int(self.world.metadata.get("WaveIndex", self._current_wave_index))
+            if isinstance(waves, list) and wave_index + 1 < len(waves):
+                map_ref = self._current_map_ref or self.world.map_id
+                self.load_map(map_ref, wave_index=wave_index + 1)
+                return True
+
         if self._saved_exploration_state is not None:
             saved = self._saved_exploration_state
             self._saved_exploration_state = None
@@ -483,11 +491,12 @@ class WorldRenderer(BaseRendererGroup):
                 spawn_side="west",
                 restore_pos=saved.get("player_pos"),
             )
-            return
+            return True
         if victory:
             self._mark_subcampaign_completed()
             if self.on_stage_completed:
                 self.on_stage_completed(self._active_campaign)
+        return False
 
     def load_map(self, map_ref: int | str, wave_index: int = 0):
         self._current_map_ref = map_ref
