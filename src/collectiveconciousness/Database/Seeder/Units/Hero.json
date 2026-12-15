@@ -10,7 +10,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 18,
+                "Health": 75,
                 "Armor": 3,
                 "Point": 1,
                 "Abilities": [1000, 3003],
@@ -36,7 +36,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 40,
+                "Health": 70,
                 "Armor": 4,
                 "Point": 1,
                 "Abilities": [1002, 3003],
@@ -62,7 +62,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 25,
+                "Health": 80,
                 "Armor": 1,
                 "Point": 2,
                 "Abilities": [1003, 2000],
@@ -88,7 +88,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 30,
+                "Health": 75,
                 "Armor": 3,
                 "Point": 2,
                 "Abilities": [1001, 2002, 3003],
@@ -115,7 +115,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 40,
+                "Health": 80,
                 "Armor": 7,
                 "Point": 2,
                 "Abilities": [1002, 3005],
@@ -142,7 +142,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 25,
+                "Health": 65,
                 "Armor": 1,
                 "Point": 2,
                 "Abilities": [1003, 2002, 3001],
@@ -169,7 +169,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 30,
+                "Health": 60,
                 "Armor": 2,
                 "Point": 2,
                 "Abilities": [2003, 3004, 3005],
@@ -196,7 +196,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 25,
+                "Health": 65,
                 "Armor": 2,
                 "Point": 2,
                 "Abilities": [2004, 2000],
@@ -223,7 +223,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 30,
+                "Health": 75,
                 "Armor": 4,
                 "Point": 1,
                 "Abilities": [2002, 2003, 3003],

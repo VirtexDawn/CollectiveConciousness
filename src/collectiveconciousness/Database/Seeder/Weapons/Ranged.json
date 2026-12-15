@@ -8,8 +8,8 @@
             "Puzzle": "DirectPrecision"
         },
         "Stats": {
-            "Damage": 3,
-            "Iteration": 4,
+            "Damage": 1,
+            "Iteration": 12,
             "Penetration": 2,
             "Cost": 1,
             "Trait": [],
@@ -25,7 +25,7 @@
             "Puzzle": "StabilizePrecision"
         },
         "Stats": {
-            "Damage": 4,
+            "Damage": 2,
             "Iteration": 12,
             "Penetration": 4,
             "Cost": 3,
@@ -43,7 +43,7 @@
         },
         "Stats": {
             "Damage": 8,
-            "Iteration": 1,
+            "Iteration": 2,
             "Penetration": 7,
             "Cost": 2,
             "Trait": [[2000, 15]],
@@ -59,8 +59,8 @@
             "Puzzle": "DirectPrecision"
         },
         "Stats": {
-            "Damage": 4,
-            "Iteration": 4,
+            "Damage": 6,
+            "Iteration": 3,
             "Penetration": 1,
             "Cost": 2,
             "Trait": [],
@@ -76,8 +76,8 @@
             "Puzzle": "StabilizePrecision"
         },
         "Stats": {
-            "Damage": 3,
-            "Iteration": 10,
+            "Damage": 1,
+            "Iteration": 30,
             "Penetration": 4,
             "Cost": 3,
             "Trait": [[2000, 5]],
@@ -103,6 +103,67 @@
                 "Type": "dot",
                 "Damage": 3,
                 "Duration": 2
+            }
+        }
+    },
+    "OverheatCannon": {
+        "Information": {
+            "AbilityID": 2006,
+            "Name": "Overheat Cannon",
+            "Description": "A three-shell thermal barrage that burns its target.",
+            "Icon": "CombatShotgun",
+            "Puzzle": "StabilizePrecision"
+        },
+        "Stats": {
+            "Damage": 6,
+            "Iteration": 3,
+            "Penetration": 3,
+            "Cost": 2,
+            "Trait": [[2000, 5]],
+            "Target": ["Enemy"],
+            "StatusEffect": {
+                "Type": "dot",
+                "Damage": 2,
+                "Duration": 2
+            }
+        }
+    },
+    "BastionCannon": {
+        "Information": {
+            "AbilityID": 2007,
+            "Name": "Bastion Cannon",
+            "Description": "A deliberate armor-piercing siege shot.",
+            "Icon": "BattleRifle",
+            "Puzzle": "DirectPrecision"
+        },
+        "Stats": {
+            "Damage": 10,
+            "Iteration": 1,
+            "Penetration": 6,
+            "Cost": 3,
+            "Trait": [[2000, 10]],
+            "Target": ["Enemy"]
+        }
+    },
+    "EclipseRay": {
+        "Information": {
+            "AbilityID": 2008,
+            "Name": "Eclipse Ray",
+            "Description": "A sustained beam that leaves a lingering burn.",
+            "Icon": "BattleRifle",
+            "Puzzle": "StabilizePrecision"
+        },
+        "Stats": {
+            "Damage": 5,
+            "Iteration": 4,
+            "Penetration": 3,
+            "Cost": 3,
+            "Trait": [[2000, 5]],
+            "Target": ["Enemy"],
+            "StatusEffect": {
+                "Type": "dot",
+                "Damage": 2,
+                "Duration": 3
             }
         }
     }

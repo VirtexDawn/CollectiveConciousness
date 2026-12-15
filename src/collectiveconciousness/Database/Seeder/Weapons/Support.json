@@ -54,5 +54,15 @@
         "Effect": "Guard",
         "Trait": ["Target-Any"],
         "Target": ["Ally", "Self"]
+    },
+    "Aegis Protocol": {
+        "AbilityID": 3006,
+        "Damage": 12,
+        "Iteration": 1,
+        "ArmorPenetration": 0,
+        "Cost": 2,
+        "Effect": "Guard",
+        "Trait": ["Target-Any"],
+        "Target": ["Self"]
     }
 }

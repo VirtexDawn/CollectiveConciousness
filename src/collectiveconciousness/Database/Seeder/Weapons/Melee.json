@@ -25,8 +25,8 @@
             "Puzzle": "CutPrecision"
         },
         "Stats": {
-            "Damage": 2,
-            "Iteration": 6,
+            "Damage": 6,
+            "Iteration": 3,
             "Penetration": 2,
             "Cost": 2,
             "Trait": [],
@@ -42,7 +42,7 @@
             "Puzzle": "LinePrecision"
         },
         "Stats": {
-            "Damage": 8,
+            "Damage": 18,
             "Iteration": 1,
             "Penetration": 8,
             "Cost": 2,
@@ -60,10 +60,27 @@
         },
         "Stats": {
             "Damage": 3,
-            "Iteration": 3,
+            "Iteration": 24,
             "Penetration": 1,
             "Cost": 1,
             "Trait": [],
+            "Target": ["Enemy"]
+        }
+    },
+    "Glassbreaker": {
+        "Information": {
+            "AbilityID": 1004,
+            "Name": "Glassbreaker Rush",
+            "Description": "A relentless four-hit assault that can suppress exposed targets.",
+            "Icon": "ShieldBreak",
+            "Puzzle": "CutPrecision"
+        },
+        "Stats": {
+            "Damage": 5,
+            "Iteration": 4,
+            "Penetration": 4,
+            "Cost": 2,
+            "Trait": [[2000, 5]],
             "Target": ["Enemy"]
         }
     }

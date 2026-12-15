@@ -15,5 +15,17 @@
       }
     ],
     "rotation": [2000, 1000]
+  },
+  "FurnaceOverseer": {
+    "rotation": [2006, 3003]
+  },
+  "BlackglassReaver": {
+    "rotation": [2002, 1004]
+  },
+  "CitadelBastion": {
+    "rotation": [3006, 2007]
+  },
+  "EclipseOracle": {
+    "rotation": [2008, 3006]
   }
 }

@@ -16,6 +16,22 @@ Gunakan tab **PARTY** di menu Loadout untuk memilih Hero dari database yang akan
 * **Pengaturan Party Tempur:** Pertarungan menggunakan pilihan party buatanmu, bukan skuad pemain bawaan dari encounter.
 * **Eksklusivitas Senjata:** Setiap senjata hanya dapat digunakan oleh satu karakter. Jika data penyimpanan lama menetapkan senjata yang sama kepada beberapa karakter, karakter pertama berdasarkan urutan di database akan tetap memilikinya. Duplikat berikutnya akan dilepas saat Loadout membaca data penyimpanan.
 
+## Roadmap
+
+CollectiveConsciousness masih terus dikembangkan. Beberapa hal yang ingin dieksplorasi berikutnya:
+
+- **Spritesheet karakter:** Mengganti portrait statis dengan spritesheet agar karakter dapat tampil dengan animasi dan pose yang lebih hidup selama permainan.
+- **SFX senjata:** Menambahkan efek suara yang khas untuk tiap senjata agar aksi dan perbedaan role terasa lebih jelas.
+- **Dialog dan cerita:** Mengembangkan dialog karakter serta cerita campaign untuk memberi konteks pada misi dan membuat dunia game terasa lebih utuh.
+
+Roadmap ini merupakan gambaran arah pengembangan, bukan jadwal atau janji rilis. Urutan dan cakupannya dapat berubah seiring perkembangan proyek.
+
+## Fork dan Kontribusi
+
+Ingin mencoba ide sendiri, menyesuaikan game, atau melanjutkan pengembangannya? Silakan fork repositori ini—fork sangat disambut dan merupakan cara yang disarankan untuk membuat perubahan sendiri. Kamu bebas mengeksplorasi proyek ini di fork-mu. Jika ingin membagikan perubahan kembali, pull request dan masukan juga terbuka.
+
+Sebelum mendistribusikan atau menggunakan ulang proyek maupun asetnya, periksa lisensi dan ketentuan yang berlaku.
+
 ## Persiapan
 
 ### Persyaratan

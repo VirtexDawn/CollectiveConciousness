@@ -116,7 +116,7 @@
         },
         "Stats": {
             "Default": {
-                "Health": 116,
+                "Health": 120,
                 "Armor": 6,
                 "Point": 1,
                 "Abilities": [1002, 3003],
@@ -202,6 +202,114 @@
                 "Point": 1,
                 "Abilities": [3000, 3001, 2000],
                 "Passive": [[1000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "FurnaceOverseer": {
+        "Information": {
+            "Name": "Furnace Overseer",
+            "Nickname": "Cinder Warden",
+            "Description": "A furnace-armored commander whose thermal shells leave lasting burns.",
+            "UnitID": 2008,
+            "Class": ["Boss", "Artillery"],
+            "Gender": 0,
+            "Portrait": "Bastion/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 164,
+                "Armor": 3,
+                "Point": 1,
+                "Abilities": [2006, 3003],
+                "Passive": [[1000, 3]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "BlackglassReaver": {
+        "Information": {
+            "Name": "Blackglass Reaver",
+            "Nickname": "Glass Reaver",
+            "Description": "A mobile duelist who alternates suppressive fire with a punishing close-range rush.",
+            "UnitID": 2009,
+            "Class": ["Boss", "Duelist"],
+            "Gender": 0,
+            "Portrait": "Commando/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 148,
+                "Armor": 4,
+                "Point": 1,
+                "Abilities": [2002, 1004],
+                "Passive": [[2000, 5]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "CitadelBastion": {
+        "Information": {
+            "Name": "Citadel Bastion",
+            "Nickname": "Iron Bastion",
+            "Description": "A slow siege guardian that layers a personal barrier between cannon shots.",
+            "UnitID": 2010,
+            "Class": ["Boss", "Guardian"],
+            "Gender": 0,
+            "Portrait": "Bastion/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 196,
+                "Armor": 8,
+                "Point": 1,
+                "Abilities": [3006, 2007],
+                "Passive": [[1000, 2]]
+            },
+            "Assigned": {
+                "Abilities": [],
+                "Passives": [],
+                "Health": 0,
+                "Armor": 0,
+                "Point": 0
+            }
+        }
+    },
+    "EclipseOracle": {
+        "Information": {
+            "Name": "Eclipse Oracle",
+            "Nickname": "The Oracle",
+            "Description": "A fragile but relentless seer whose eclipse beam burns through prolonged encounters.",
+            "UnitID": 2011,
+            "Class": ["Boss", "Artillery"],
+            "Gender": 0,
+            "Portrait": "CombatMedic/Portrait.jpg"
+        },
+        "Stats": {
+            "Default": {
+                "Health": 164,
+                "Armor": 2,
+                "Point": 1,
+                "Abilities": [2008, 3006],
+                "Passive": [[2000, 5]]
             },
             "Assigned": {
                 "Abilities": [],
